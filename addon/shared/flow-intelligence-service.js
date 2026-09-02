@@ -37,6 +37,9 @@ const RESOURCE_TYPES = Object.freeze({
   dynamicChoiceSets: "Dynamic Choice",
   textTemplates: "Text Template"
 });
+const NON_ELEMENT_METADATA_KEYS = new Set([
+  ...Object.keys(ELEMENTS), ...Object.keys(RESOURCE_TYPES), "start"
+]);
 
 function array(value) {
   return value == null ? [] : (Array.isArray(value) ? value : [value]);
@@ -200,6 +203,35 @@ function normalizeResources(metadata, refs) {
   return resources;
 }
 
+function normalizeUnsupportedElements(metadata) {
+  const elements = [];
+  Object.entries(metadata).forEach(([metadataKey, value]) => {
+    if (NON_ELEMENT_METADATA_KEYS.has(metadataKey)) return;
+    array(value).forEach((entry, index) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
+      const name = text(entry.name) || text(entry.label);
+      const hasElementShape = name && (entry.locationX != null || entry.locationY != null
+        || entry.connector != null || entry.faultConnector != null || entry.defaultConnector != null);
+      if (!hasElementShape) return;
+      elements.push(Object.freeze({
+        id: `unsupported:${metadataKey}:${name}`,
+        key: `unsupported:${metadataKey}`,
+        type: "Unsupported / Unknown",
+        name,
+        label: text(entry.label) || name || `${metadataKey}-${index + 1}`,
+        metadataType: metadataKey,
+        actionType: null,
+        actionName: null,
+        flowName: null,
+        object: null,
+        connectors: Object.freeze(readConnectors(metadataKey, entry)),
+        raw: entry
+      }));
+    });
+  });
+  return elements;
+}
+
 /** Parse Salesforce's structured Flow Metadata object into a small UI model. */
 export function parseFlowMetadata({flowVersion, definition, orgId = null, scannerCore = null} = {}) {
   if (!flowVersion || !flowVersion.Id || !flowVersion.Metadata || typeof flowVersion.Metadata !== "object") {
@@ -267,6 +299,7 @@ export function parseFlowMetadata({flowVersion, definition, orgId = null, scanne
       result.otherMetadata.forEach(item => refs.otherMetadata.add(item));
     });
   }
+  elements.push(...normalizeUnsupportedElements(metadata));
   const resources = normalizeResources(metadata, refs);
   const definitionId = text(flowVersion.DefinitionId) || text(definition?.DurableId)
     || text(definition?.Id) || text(definition?.DefinitionId) || text(flowVersion.Definition?.Id);
@@ -310,6 +343,66 @@ export function parseFlowMetadata({flowVersion, definition, orgId = null, scanne
     scannerParseLimitation,
     rawMetadata: metadata
   });
+}
+
+/** Build measurable Flow characteristics without assigning a synthetic score. */
+export function buildFlowMetrics(model) {
+  const count = key => model.elements.filter(item => item.key === key).length;
+  return Object.freeze({
+    totalElements: model.elements.length,
+    decisions: count("decisions"),
+    loops: count("loops"),
+    assignments: count("assignments"),
+    getRecords: count("recordLookups"),
+    createRecords: count("recordCreates"),
+    updateRecords: count("recordUpdates"),
+    deleteRecords: count("recordDeletes"),
+    apexActions: model.elements.filter(item => item.key === "apexPluginCalls"
+      || (item.key === "actionCalls" && item.actionType?.toLowerCase() === "apex")).length,
+    subflows: count("subflows"),
+    unsupported: model.elements.filter(item => item.key.startsWith("unsupported:")).length
+  });
+}
+
+/** Convert the parsed Flow into a renderer-neutral graph for Diagram and Tree views. */
+export function buildFlowGraph(model) {
+  const nodes = [Object.freeze({id: "__start__", type: "Start", label: "Start", raw: model.start}),
+    ...model.elements.map(item => Object.freeze({
+      id: item.name,
+      type: item.type,
+      label: item.label,
+      metadataType: item.key,
+      object: item.object,
+      raw: item.raw
+    }))];
+  const edges = [];
+  const appendEdges = (source, connectors) => array(connectors).forEach(connector => {
+    const target = typeof connector === "string" ? text(connector) : text(connector?.target);
+    if (!target) return;
+    edges.push(Object.freeze({
+      id: `${source}:${target}:${edges.length}`,
+      source,
+      target,
+      type: typeof connector === "string" ? "connector" : (text(connector.type) || "connector"),
+      label: typeof connector === "string" ? null : text(connector.label)
+    }));
+  });
+  appendEdges("__start__", model.start.connectors);
+  model.elements.forEach(item => appendEdges(item.name, item.connectors));
+  const nodeIds = new Set(nodes.map(node => node.id));
+  edges.forEach(edge => {
+    if (nodeIds.has(edge.target)) return;
+    nodeIds.add(edge.target);
+    nodes.push(Object.freeze({
+      id: edge.target,
+      type: "Unsupported / Unknown",
+      label: edge.target,
+      metadataType: "unresolvedConnectorTarget",
+      object: null,
+      raw: null
+    }));
+  });
+  return Object.freeze({nodes: Object.freeze(nodes), edges: Object.freeze(edges)});
 }
 
 /** Build explainable static relationships and evidence from locally parsed metadata. */
@@ -364,7 +457,11 @@ export function analyzeFlow(model, knowledge = buildFlowKnowledge(model)) {
   add("low", "Subflow present", "The Flow invokes one or more subflows.", item => item.key === "subflows");
   add("medium", "Multiple record writes", "The Flow contains multiple create or update record operations.", item => item.key === "recordCreates" || item.key === "recordUpdates", null, 2);
   add("medium", "Record deletion present", "The Flow contains a delete record operation.", item => item.key === "recordDeletes");
+  add("medium", "Multiple record deletions", "The Flow contains multiple delete record operations.",
+    item => item.key === "recordDeletes", "This is a structural count, not a runtime execution count.", 2);
   add("medium", "Complex branching", "The Flow contains multiple decision elements.", item => item.key === "decisions", null, 2);
+  add("unknown", "Unsupported Flow construct", "The selected Flow contains an element shape that the local parser does not fully understand.",
+    item => item.key.startsWith("unsupported:"), "The element is shown as Unsupported / Unknown and no behavior is inferred.");
   if (model.elements.length > 50) {
     add("medium", "High element count", `The Flow contains ${model.elements.length} supported elements.`, () => true,
       "Element count is a maintainability signal, not an execution-frequency measurement.");
@@ -549,6 +646,68 @@ function buildInventoryOnlyAnalysis({flowId, definitionId, definition, orgId, de
   };
 }
 
+function nativeDependencyItem(model, record, direction) {
+  const isUsedBy = direction === "usedBy";
+  const id = text(isUsedBy ? record?.MetadataComponentId : record?.RefMetadataComponentId);
+  const apiName = text(isUsedBy ? record?.MetadataComponentName : record?.RefMetadataComponentName) || id;
+  const type = text(isUsedBy ? record?.MetadataComponentType : record?.RefMetadataComponentType)
+    || COMPONENT_TYPES.UNKNOWN;
+  if (!apiName) return null;
+  const component = createComponent({
+    id,
+    type,
+    apiName,
+    namespace: isUsedBy ? null : text(record?.RefMetadataComponentNamespace),
+    orgId: model.component.orgId,
+    sourceReference: `MetadataComponentDependency:${id || apiName}`
+  });
+  const evidence = createEvidence({
+    id: `flow-native-dependency:${direction}:${model.component.id}:${id || apiName}`,
+    sourceType: EVIDENCE_SOURCE_TYPES.NATIVE_DEPENDENCY,
+    sourceComponent: model.component,
+    source: "Salesforce Tooling API: MetadataComponentDependency",
+    confidence: EVIDENCE_CONFIDENCE.HIGH,
+    payload: {direction, componentId: id, apiName, componentType: type},
+    limitations: "Salesforce dependency coverage varies by metadata type and org capability."
+  });
+  const relationship = createRelationship({
+    source: isUsedBy ? component : model.component,
+    target: isUsedBy ? model.component : component,
+    type: RELATIONSHIP_TYPES.NATIVE_DEPENDENCY,
+    evidenceId: evidence.id,
+    evidenceSource: evidence.source,
+    confidence: EVIDENCE_CONFIDENCE.HIGH
+  });
+  return Object.freeze({component, evidence, relationship});
+}
+
+async function loadNativeDependencies(capabilities, model, options) {
+  const empty = {dependsOn: [], usedBy: [], errors: {dependsOn: null, usedBy: null}};
+  if (typeof capabilities.getDependencies !== "function" || !isSalesforceId(model.component.id)) return empty;
+  const result = {...empty, errors: {...empty.errors}};
+  const componentIds = [...new Set([model.component.id, model.identity.definitionId].filter(isSalesforceId))];
+  for (const direction of ["dependsOn", "usedBy"]) {
+    const records = [];
+    const errors = [];
+    for (const componentId of componentIds) {
+      try {
+        const response = await capabilities.getDependencies(componentId, {...options, direction});
+        records.push(...array(response?.records));
+      } catch (error) {
+        errors.push(errorSummary(error));
+      }
+    }
+    const uniqueRecords = [...new Map(records.map(record => {
+      const key = [record?.MetadataComponentId, record?.RefMetadataComponentId,
+        record?.MetadataComponentType, record?.RefMetadataComponentType].join(":");
+      return [key, record];
+    })).values()];
+    result[direction] = uniqueRecords.map(record => nativeDependencyItem(model, record, direction)).filter(Boolean);
+    result.errors[direction] = errors.length === componentIds.length ? errors.join("; ") : null;
+  }
+  return result;
+}
+
 /** Feature service: all Salesforce access flows through the shared capability layer. */
 export class FlowIntelligenceService {
   constructor({
@@ -660,8 +819,22 @@ export class FlowIntelligenceService {
       const model = parseFlowMetadata({
         flowVersion, definition: normalizedDefinition, orgId: this.orgId, scannerCore: this.scannerCore
       });
-      data = {model, versionContext: buildVersionContext(flowVersion, normalizedDefinition), ...analyzeFlow(model)};
+      data = {
+        model,
+        versionContext: buildVersionContext(flowVersion, normalizedDefinition),
+        metrics: buildFlowMetrics(model),
+        graph: buildFlowGraph(model),
+        ...analyzeFlow(model)
+      };
     }
+    const nativeDependencies = await loadNativeDependencies(this.capabilities, data.model, capabilityOptions);
+    const nativeItems = [...nativeDependencies.dependsOn, ...nativeDependencies.usedBy];
+    data = {
+      ...data,
+      nativeDependencies,
+      evidence: [...(data.evidence || []), ...nativeItems.map(item => item.evidence)],
+      relationships: [...(data.relationships || []), ...nativeItems.map(item => item.relationship)]
+    };
     const timestamp = this.now();
     let cacheSource = "Salesforce Tooling API: Flow";
     if (detailSource === "METADATA") {

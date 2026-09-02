@@ -4,6 +4,8 @@ import {
   FlowIntelligenceService,
   parseFlowMetadata,
   buildFlowKnowledge,
+  buildFlowMetrics,
+  buildFlowGraph,
   analyzeFlow,
   RELATIONSHIP_TYPES,
   ERROR_CATEGORIES,
@@ -107,6 +109,28 @@ describe("Flow Intelligence local parser", () => {
     assert.equal(model.elements.some(item => item.name === "Nope"), false);
   });
 
+  test("represents element-shaped unsupported metadata and exposes deterministic metrics and graph edges", () => {
+    const version = {...flowVersion,
+      Metadata: {...flowVersion.Metadata,
+        futureNodes: [{name: "Future_Node",
+          label: "Future Node",
+          locationX: 10,
+          locationY: 20,
+          connector: {targetReference: "Update_Order"}}]}};
+    const model = parseFlowMetadata({flowVersion: version, definition});
+    const unsupported = model.elements.find(item => item.name === "Future_Node");
+    const metrics = buildFlowMetrics(model);
+    const graph = buildFlowGraph(model);
+    const analysis = analyzeFlow(model);
+
+    assert.equal(unsupported.type, "Unsupported / Unknown");
+    assert.equal(metrics.unsupported, 1);
+    assert.equal(metrics.decisions, 2);
+    assert.equal(metrics.updateRecords, 2);
+    assert.ok(graph.edges.some(edge => edge.source === "Future_Node" && edge.target === "Update_Order"));
+    assert.ok(analysis.findings.some(finding => finding.title === "Unsupported Flow construct"));
+  });
+
   test("uses the existing Flow Scanner core when the extension supplies it", () => {
     let received = null;
     class ExistingFlowParser { constructor(apiName, metadata) { received = {apiName, metadata}; this.elements = []; } }
@@ -138,6 +162,45 @@ describe("Flow Intelligence service", () => {
     assert.deepEqual(calls, [["version", flowVersion.Id]]);
     assert.equal(result.versionContext.activeVersionNumber, 7);
     assert.equal(result.versionContext.latestVersionNumber, 8);
+  });
+
+  test("loads native forward and reverse dependencies as evidence-backed relationships", async () => {
+    const directions = [];
+    const capabilities = {
+      async getFlowVersion() { return flowVersion; },
+      async getDependencies(id, options) {
+        directions.push([id, options.direction]);
+        if (options.direction === "usedBy") {
+          return {records: [{
+            MetadataComponentId: "01p000000000001",
+            MetadataComponentName: "FlowCaller",
+            MetadataComponentType: "ApexClass",
+            RefMetadataComponentId: flowVersion.Id,
+            RefMetadataComponentName: definition.ApiName,
+            RefMetadataComponentType: "Flow"
+          }]};
+        }
+        return {records: [{
+          MetadataComponentId: flowVersion.Id,
+          MetadataComponentName: definition.ApiName,
+          MetadataComponentType: "Flow",
+          RefMetadataComponentId: "01I000000000001",
+          RefMetadataComponentName: "Account",
+          RefMetadataComponentType: "CustomObject"
+        }]};
+      }
+    };
+    const service = new FlowIntelligenceService({capabilities});
+    const result = await service.analyze(flowVersion.Id, definition.DurableId, {definition});
+
+    assert.deepEqual(directions, [
+      [flowVersion.Id, "dependsOn"], [definition.DurableId, "dependsOn"],
+      [flowVersion.Id, "usedBy"], [definition.DurableId, "usedBy"]
+    ]);
+    assert.equal(result.nativeDependencies.dependsOn[0].component.apiName, "Account");
+    assert.equal(result.nativeDependencies.usedBy[0].component.apiName, "FlowCaller");
+    assert.equal(result.nativeDependencies.usedBy[0].relationship.type, "nativeDependency");
+    assert.ok(result.evidence.some(item => item.sourceType === "nativeDependency"));
   });
 
   test("does not relabel a capability failure as a Flow finding", async () => {

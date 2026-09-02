@@ -817,6 +817,243 @@ body {
   color: var(--fi-muted);
 }
 
+.flow-intelligence__catalogue-tabs {
+  display: inline-flex;
+  margin: 0 0 .75rem;
+  border: 1px solid var(--fi-border);
+  border-radius: .25rem;
+  overflow: hidden;
+}
+
+.flow-intelligence__catalogue-tabs button {
+  padding: .45rem .9rem;
+  border: 0;
+  border-right: 1px solid var(--fi-border);
+  color: var(--fi-blue-dark);
+  background: #fff;
+  cursor: pointer;
+}
+
+.flow-intelligence__catalogue-tabs button:last-child {
+  border-right: 0;
+}
+
+.flow-intelligence__catalogue-tabs button.is-active {
+  color: #fff;
+  background: var(--fi-navy);
+}
+
+.flow-intelligence__metrics {
+  margin-top: 1rem;
+}
+
+.flow-intelligence__metrics h3,
+.flow-intelligence__impact-section h3,
+.flow-intelligence__node-inspector h3 {
+  margin: 0 0 .65rem;
+  color: var(--fi-navy);
+  font-size: .95rem;
+}
+
+.flow-intelligence__metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: .5rem;
+}
+
+.flow-intelligence__metric-grid > div {
+  padding: .55rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .2rem;
+  background: #fafaf9;
+}
+
+.flow-intelligence__metric-grid span,
+.flow-intelligence__metric-grid strong {
+  display: block;
+}
+
+.flow-intelligence__metric-grid span {
+  color: var(--fi-muted);
+  font-size: .68rem;
+  text-transform: uppercase;
+}
+
+.flow-intelligence__metric-grid strong {
+  color: var(--fi-navy);
+  font-size: 1rem;
+}
+
+.flow-intelligence__diagram-toolbar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .75rem;
+}
+
+.flow-intelligence__diagram-toolbar span {
+  min-width: 3.5rem;
+  color: var(--fi-muted);
+  text-align: center;
+}
+
+.flow-intelligence__diagram-viewport {
+  max-height: 34rem;
+  overflow: auto;
+  border: 1px solid var(--fi-border);
+  border-radius: .25rem;
+  background-color: #fafaf9;
+  background-image: radial-gradient(#d8dde6 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.flow-intelligence__diagram-canvas {
+  min-width: 30rem;
+  transform-origin: top left;
+}
+
+.flow-intelligence__diagram-edge {
+  fill: none;
+  stroke: #5c7da5;
+  stroke-width: 2;
+}
+
+.flow-intelligence__diagram-arrow {
+  fill: #5c7da5;
+}
+
+.flow-intelligence__diagram-label {
+  fill: #5c3b00;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.flow-intelligence__diagram-node {
+  cursor: pointer;
+}
+
+.flow-intelligence__diagram-node rect {
+  fill: #fff;
+  stroke: #5c7da5;
+  stroke-width: 2;
+}
+
+.flow-intelligence__diagram-node:hover rect,
+.flow-intelligence__diagram-node:focus rect,
+.flow-intelligence__diagram-node.is-selected rect {
+  fill: #eef4ff;
+  stroke: var(--fi-blue);
+  stroke-width: 3;
+}
+
+.flow-intelligence__diagram-node-type {
+  fill: var(--fi-blue-dark);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.flow-intelligence__diagram-node-label {
+  fill: var(--fi-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.flow-intelligence__node-inspector {
+  margin-top: .75rem;
+  padding: .75rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .25rem;
+  background: #fff;
+}
+
+.flow-intelligence__node-inspector dl {
+  display: flex;
+  gap: 2rem;
+}
+
+.flow-intelligence__node-inspector dt {
+  color: var(--fi-muted);
+  font-size: .7rem;
+  text-transform: uppercase;
+}
+
+.flow-intelligence__node-inspector dd {
+  margin: .15rem 0 0;
+}
+
+.flow-intelligence__node-inspector pre,
+.flow-intelligence__tree-section pre {
+  max-height: 18rem;
+  overflow: auto;
+  padding: .65rem;
+  background: #fafaf9;
+  white-space: pre-wrap;
+}
+
+.flow-intelligence__structure-tree,
+.flow-intelligence__structure-tree ol {
+  margin: .35rem 0;
+  padding-left: 1.5rem;
+}
+
+.flow-intelligence__tree-branch {
+  margin: .4rem 0;
+}
+
+.flow-intelligence__tree-branch > strong {
+  margin-left: .5rem;
+}
+
+.flow-intelligence__tree-section {
+  margin-top: .75rem;
+  padding: .65rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .2rem;
+}
+
+.flow-intelligence__groups--spaced,
+.flow-intelligence__impact-section {
+  margin-top: .75rem;
+}
+
+.flow-intelligence__impact-section {
+  padding: .85rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .25rem;
+}
+
+.flow-intelligence__impact-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow-intelligence__impact-section li {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  padding: .55rem 0;
+  border-top: 1px solid var(--fi-border-light);
+}
+
+.flow-intelligence__impact-section li > span {
+  color: var(--fi-muted);
+  font-size: .75rem;
+}
+
+.flow-intelligence__report-output {
+  max-height: 38rem;
+  margin: 0;
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid var(--fi-border);
+  border-radius: .2rem;
+  background: #fafaf9;
+  font: .78rem/1.55 Consolas, Monaco, monospace;
+  white-space: pre-wrap;
+}
+
 @media (max-width: 800px) {
   .flow-intelligence__page {
     width: calc(100% - 1rem);

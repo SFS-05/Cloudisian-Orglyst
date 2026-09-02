@@ -679,12 +679,17 @@ export class SalesforceCapabilityLayer {
   }
 
   /** Get native metadata dependencies for one explicitly requested component. */
-  getDependencies(componentId, options = {}) {
+  getDependencies(componentId, {direction = "dependsOn", ...options} = {}) {
     const id = requireSalesforceId(componentId, "componentId");
+    if (!["dependsOn", "usedBy"].includes(direction)) {
+      throw new TypeError("direction must be dependsOn or usedBy");
+    }
+    const idField = direction === "usedBy" ? "RefMetadataComponentId" : "MetadataComponentId";
     return this.queryTooling(
-      "SELECT MetadataComponentId, MetadataComponentType, RefMetadataComponentId, RefMetadataComponentType "
-        + `FROM MetadataComponentDependency WHERE MetadataComponentId = '${id}'`,
-      {key: options.key || `dependencies:${id}`, ...options}
+      "SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType, RefMetadataComponentId, "
+        + "RefMetadataComponentName, RefMetadataComponentType, RefMetadataComponentNamespace "
+        + `FROM MetadataComponentDependency WHERE ${idField} = '${id}'`,
+      {key: options.key || `dependencies:${direction}:${id}`, ...options}
     );
   }
 

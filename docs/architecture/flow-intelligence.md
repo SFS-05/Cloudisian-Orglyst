@@ -121,11 +121,51 @@ relationships/evidence. It does not upload Flow metadata or call an AI service.
 Supported metadata is shown as verified facts. Unsupported elements and runtime
 usage are explicitly unavailable; no absence is reported as zero usage.
 
-The Overview, Logic, Dependencies, and Risks views are derived locally from the
+The Overview, Diagram, Tree, Dependencies, Impact, Risks, and Report views are derived locally from the
 selected version. Findings are deterministic and retain their evidence links;
 runtime-use findings remain unknown when no runtime evidence was retrieved. Raw
 metadata is an advanced Source view, rendered as text and never injected as
 HTML.
+
+The final page separates the selected analysis into Overview, Diagram, Tree,
+Dependencies, Impact, Risks, Report, and Source views. The renderer-neutral
+graph contains only parsed nodes and explicit connector targets. Diagram branch
+labels come from connector metadata, node selection displays the original
+parsed node payload, and unresolved targets are labeled `Unsupported / Unknown`
+instead of disappearing. Diagram and Tree rendering are capped at 400 nodes for
+browser responsiveness; the complete parsed metrics, report, and source remain
+available.
+
+Measured structure reports element, decision, loop, assignment, query, DML,
+Apex-action, subflow, and unsupported-element counts. It assigns no synthetic
+complexity score. Unsupported element-shaped metadata produces an explicit
+unknown-severity deterministic finding with evidence limitations.
+
+Finding severity is rule-based: an Apex action, multiple record writes (at
+least two), any delete, multiple deletes (at least two), multiple decisions (at
+least two), or more than 50 parsed elements is `medium`; a subflow is `low`;
+unsupported constructs and unavailable runtime-frequency evidence are
+`unknown`. These are structural maintainability signals, not runtime frequency
+or business-impact scores.
+
+For a selected Salesforce Flow, the service queries
+`MetadataComponentDependency` through the shared capability layer for both the
+validated Flow version and definition IDs when Salesforce exposes them:
+`MetadataComponentId = <ID>` for native forward dependencies and
+`RefMetadataComponentId = <ID>` for native reverse dependencies.
+These are marked `NATIVE`; locally parsed object, field, Apex, subflow, and other
+references remain `PARSED/STATIC`. A zero native response is presented as
+incomplete evidence, never as proof of zero impact.
+
+The Report view is generated entirely in the browser from the normalized model,
+metrics, relationships, evidence, findings, retrieval time, and limitations. It
+can be copied or downloaded as text. The `Explain` action is deliberately
+disabled as `AI not configured`; no Flow content is sent outside Salesforce.
+
+The catalogue provides separate Flows and Templates filters using only the
+live `IsTemplate` fact. An empty Templates filter states that Salesforce exposed
+no templates. `Create Flow in Salesforce` navigates to Salesforce Setup and the
+extension does not implement an authoring surface.
 
 ## UI states and limitations
 

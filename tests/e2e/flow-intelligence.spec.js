@@ -278,6 +278,30 @@ test.describe("Flow Intelligence", () => {
         const lower = query.toLowerCase();
         toolingQueries.push(query);
 
+        if (lower.includes("from metadatacomponentdependency")) {
+          const selectedTestFlow = lower.includes(flowId.toLowerCase());
+          const reverse = lower.includes("where refmetadatacomponentid");
+          const records = !selectedTestFlow ? [] : (reverse ? [{
+            MetadataComponentId: "01p000000000001AAA",
+            MetadataComponentName: "FlowCaller",
+            MetadataComponentType: "ApexClass",
+            RefMetadataComponentId: flowId,
+            RefMetadataComponentName: "Test_Flow",
+            RefMetadataComponentType: "Flow",
+            RefMetadataComponentNamespace: null
+          }] : [{
+            MetadataComponentId: flowId,
+            MetadataComponentName: "Test_Flow",
+            MetadataComponentType: "Flow",
+            RefMetadataComponentId: "01I000000000001AAA",
+            RefMetadataComponentName: "Account",
+            RefMetadataComponentType: "CustomObject",
+            RefMetadataComponentNamespace: null
+          }]);
+          await fulfillSuccess(route, {records, totalSize: records.length, done: true});
+          return;
+        }
+
         if (lower.includes("from flowdefinitionview")) {
           await route.fulfill({status: 400,
             contentType: "application/json",
@@ -419,6 +443,7 @@ test.describe("Flow Intelligence", () => {
     await expect(diagnostics).toContainText("1 FlowDefinitionView pages");
 
     const search = page.getByPlaceholder("Search flows...");
+    await page.getByRole("tab", {name: /Templates/}).click();
     await search.fill("voice calls routed to basic queue with case creation");
     const option = page.getByRole("option").filter({hasText: "Voice Calls Routed to Basic Queue with Case Creation"});
     await expect(option).toBeVisible();
@@ -438,6 +463,7 @@ test.describe("Flow Intelligence", () => {
   test("keeps a protected Setup Flow usable and avoids a broken Salesforce deep link", async ({page, extensionId}) => {
     const pageErrors = await openPage(page, extensionId);
     const search = page.getByPlaceholder("Search flows...");
+    await page.getByRole("tab", {name: /Templates/}).click();
     await search.fill("Add or Modify Service Appointment Attendees");
     const option = page.getByRole("option").filter({hasText: "Add or Modify Service Appointment Attendees"});
     await expect(option).toBeVisible();
@@ -450,11 +476,12 @@ test.describe("Flow Intelligence", () => {
     await expect(page.locator("#flow-panel-overview")).toContainText("Appointments");
     await expect(page.getByRole("heading", {name: "Unable to load Flow definition"})).toHaveCount(0);
 
-    await page.getByRole("tab", {name: "Logic"}).click();
-    await expect(page.locator("#flow-panel-logic")).toContainText("Flow logic is unavailable.");
-    await expect(page.locator("#flow-panel-logic")).not.toContainText("No supported Flow elements were found");
+    await page.getByRole("tab", {name: "Diagram"}).click();
+    await expect(page.locator("#flow-panel-diagram")).toContainText("Flow diagram is unavailable.");
+    await page.getByRole("tab", {name: "Tree"}).click();
+    await expect(page.locator("#flow-panel-tree")).toContainText("Flow tree is unavailable.");
     await page.getByRole("tab", {name: "Dependencies"}).click();
-    await expect(page.locator("#flow-panel-dependencies")).toContainText("Dependency analysis is unavailable.");
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("did not expose its implementation metadata");
     await page.getByRole("tab", {name: "Risks"}).click();
     await expect(page.locator("#flow-panel-risks")).toContainText("Deterministic findings are unavailable.");
     await page.getByRole("tab", {name: "Source"}).click();
@@ -472,13 +499,30 @@ test.describe("Flow Intelligence", () => {
     await searchAndSelect(page, "Test_Flow", "Test Flow");
     await expect(page.getByRole("link", {name: "Open in Salesforce"})).toHaveAttribute("href",
       `https://${mockHost}/lightning/setup/Flows/page?address=%2F${flowDefId}`);
+    await expect(page.getByRole("button", {name: /Explain/})).toBeDisabled();
+    await expect(page.getByRole("button", {name: /Explain/})).toHaveAttribute("title", /not configured/);
+    await expect(page.getByRole("button", {name: "Copy"})).toBeEnabled();
+    await expect(page.getByRole("link", {name: "Create Flow in Salesforce"})).toHaveAttribute("href",
+      `https://${mockHost}/lightning/setup/Flows/home`);
 
     await expect(page.getByText("Account", {exact: true}).first()).toBeVisible();
-    await page.getByRole("tab", {name: "Logic"}).click();
-    await page.getByText(/Route Account/).first().click();
-    await expect(page.getByText(/Update_Account|Update Account/).first()).toBeVisible();
+    await page.getByRole("tab", {name: "Diagram"}).click();
+    await expect(page.locator(".flow-intelligence__diagram-canvas")).toBeVisible();
+    await expect(page.getByText("Fit to view", {exact: true})).toBeVisible();
+    await page.locator(".flow-intelligence__diagram-node").filter({hasText: "Get Account"}).click();
+    await expect(page.locator(".flow-intelligence__node-inspector")).toContainText("Get Account");
+    await page.getByRole("tab", {name: "Tree"}).click();
+    await expect(page.locator("#flow-panel-tree")).toContainText("Route Account");
+    await page.getByRole("tab", {name: "Dependencies"}).click();
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("Depends On · NATIVE");
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("Account · NATIVE");
+    await page.getByRole("tab", {name: "Impact"}).click();
+    await expect(page.locator("#flow-panel-impact")).toContainText("FlowCaller");
     await page.getByRole("tab", {name: "Risks"}).click();
     await expect(page.getByText("Apex action present", {exact: true})).toBeVisible();
+    await page.getByRole("tab", {name: "Report"}).click();
+    await expect(page.locator(".flow-intelligence__report-output")).toContainText("FLOW REPORT");
+    await expect(page.locator(".flow-intelligence__report-output")).toContainText("FlowCaller");
     await page.getByRole("tab", {name: "Source"}).click();
     await expect(page.locator(".flow-intelligence__raw")).toContainText("Test_Flow");
 
@@ -492,6 +536,13 @@ test.describe("Flow Intelligence", () => {
     expect(definitionListQuery).not.toMatch(/ManageableState\s*=|Status\s*=|ProcessType\s*=/i);
     expect(versionListQuery).not.toMatch(/ManageableState\s*=|Status\s*=|ProcessType\s*=/i);
     expect(toolingQueries.some(query => /FlowDefinitionView/i.test(query))).toBe(false);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("shows an honest unavailable state when Salesforce exposes no templates", async ({page, extensionId}) => {
+    const pageErrors = await openPage(page, extensionId);
+    await page.getByRole("tab", {name: "Templates (0)"}).click();
+    await expect(page.getByText("Salesforce did not expose any Flow templates to this authenticated user.")).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 

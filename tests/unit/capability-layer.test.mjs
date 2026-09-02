@@ -155,6 +155,7 @@ describe("salesforce capability layer", () => {
     await layer.getObjectPermissions([permissionSetId]);
     await layer.getFieldPermissions([permissionSetId], {fieldApiNames: ["Account.Name"]});
     await layer.getDependencies(flowId);
+    await layer.getDependencies(flowId, {direction: "usedBy"});
 
     const urls = sfConn.calls.filter(call => call[0] === "rest").map(call => call[1]);
     assert.ok(urls.some(url => url.includes("FROM%20FlowDefinition%20WHERE") && url.includes(flowId)));
@@ -163,6 +164,8 @@ describe("salesforce capability layer", () => {
     assert.ok(urls.some(url => url.includes("ObjectPermissions") && url.includes(permissionSetId)));
     assert.ok(urls.some(url => url.includes("FieldPermissions") && url.includes("Account.Name")));
     assert.ok(urls.some(url => url.includes("MetadataComponentDependency") && url.includes(flowId)));
+    assert.ok(urls.some(url => decodeURIComponent(url).includes(`RefMetadataComponentId = '${flowId}'`)));
+    assert.throws(() => layer.getDependencies(flowId, {direction: "sideways"}), /dependsOn or usedBy/);
   });
 
   test("lists the complete Setup-equivalent FlowDefinitionView inventory through the normal Query API", async () => {

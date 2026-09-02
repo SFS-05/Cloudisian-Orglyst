@@ -16,11 +16,15 @@ const orgName = sfHost?.split(".")[0]?.toUpperCase() || "";
 const requestedFlowId = params.get("flowId");
 const requestedDefinitionId = params.get("flowDefId");
 const discoveryDebugEnabled = params.get("debug") === "1";
+const MAX_VISUAL_NODES = 400;
 const TABS = [
   ["overview", "Overview"],
-  ["logic", "Logic"],
+  ["diagram", "Diagram"],
+  ["tree", "Tree"],
   ["dependencies", "Dependencies"],
+  ["impact", "Impact"],
   ["risks", "Risks"],
+  ["report", "Report"],
   ["source", "Source"]
 ];
 const REFERENCE_GROUPS = [
@@ -172,6 +176,71 @@ function selectedSalesforceTarget(result, selectedDefinition) {
     : {url: setupUrl, label: "Open Flows Setup"};
 }
 
+function linesForValues(values) {
+  return values?.length ? values.map(value => `- ${value}`) : ["- Unavailable"];
+}
+
+function buildFlowReport(result, selectedDefinition, retrievedAt) {
+  const identity = result.model.identity;
+  const metrics = result.metrics;
+  const usedBy = result.nativeDependencies?.usedBy || [];
+  const sections = [
+    "FLOW REPORT",
+    "",
+    "IDENTITY",
+    `Name: ${display(identity.label)}`,
+    `API Name: ${display(identity.apiName)}`,
+    `Type: ${readableApiValue(identity.processType)}`,
+    `Status: ${readableApiValue(identity.status)}`,
+    `Version: ${display(identity.version)}`,
+    `Package: ${packageStateDisplay(selectedDefinition?.PackageState)}`,
+    "",
+    "EXECUTION",
+    `Trigger: ${readableApiValue(result.model.start.triggerType)}`,
+    `Trigger Object: ${display(result.model.start.triggerObject)}`,
+    `Start Conditions: ${typeof result.model.start.conditions === "string"
+      ? display(result.model.start.conditions) : safeJson(result.model.start.conditions)}`,
+    "",
+    "STRUCTURE",
+    ...(metrics ? [
+      `Total Elements: ${metrics.totalElements}`,
+      `Decisions: ${metrics.decisions}`,
+      `Loops: ${metrics.loops}`,
+      `Assignments: ${metrics.assignments}`,
+      `Get Records: ${metrics.getRecords}`,
+      `Create Records: ${metrics.createRecords}`,
+      `Update Records: ${metrics.updateRecords}`,
+      `Delete Records: ${metrics.deleteRecords}`,
+      `Apex Actions: ${metrics.apexActions}`,
+      `Subflows: ${metrics.subflows}`,
+      `Unsupported / Unknown: ${metrics.unsupported}`
+    ] : ["Unavailable"]),
+    "",
+    "DEPENDENCIES",
+    "Objects:", ...linesForValues(result.model.references.objects),
+    "Fields:", ...linesForValues(result.model.references.fields),
+    "Apex Actions:", ...linesForValues(result.model.references.apexActions),
+    "Subflows:", ...linesForValues(result.model.references.subflows),
+    "Other Metadata:", ...linesForValues(result.model.references.otherMetadata),
+    "",
+    "IMPACT / USED BY",
+    ...linesForValues(usedBy.map(item => `${item.component.apiName} (${item.component.type})`)),
+    "",
+    "DETERMINISTIC FINDINGS",
+    ...linesForValues((result.findings || []).map(finding => `${finding.title}: ${finding.reason}`)),
+    "",
+    "EVIDENCE",
+    ...linesForValues((result.evidence || []).map(item => `${item.sourceType}: ${display(item.source)}`)),
+    "",
+    "LIMITATIONS",
+    `- ${result.limitation || "Runtime usage and dynamic references are not proven by static metadata analysis."}`,
+    ...Object.values(result.nativeDependencies?.errors || {}).filter(Boolean).map(error => `- ${error}`),
+    "",
+    `Retrieved: ${Number.isFinite(retrievedAt) ? new Date(retrievedAt).toLocaleString() : "Unavailable"}`
+  ];
+  return sections.join("\n");
+}
+
 function evidenceForReference(result, group, apiName) {
   return (result.evidence || []).find(item => item?.payload?.referenceType === group
     && item.payload.apiName === apiName) || null;
@@ -203,7 +272,11 @@ class App extends React.Component {
       discoveryStartedAt: Date.now(),
       discoveryCompletedAt: null,
       discoveryDurationMs: null,
-      copyState: ""
+      copyState: "",
+      reportCopyState: "",
+      catalogueMode: "flows",
+      diagramZoom: 1,
+      selectedNodeId: null
     };
     this.listRequest = 0;
     this.analysisRequest = 0;
@@ -220,6 +293,8 @@ class App extends React.Component {
     this.selectTab = this.selectTab.bind(this);
     this.copySource = this.copySource.bind(this);
     this.downloadSource = this.downloadSource.bind(this);
+    this.copyReport = this.copyReport.bind(this);
+    this.downloadReport = this.downloadReport.bind(this);
     this.trackUserInfo = this.trackUserInfo.bind(this);
   }
 
@@ -403,6 +478,8 @@ class App extends React.Component {
         result: analysis,
         retrievedAt: analysis.retrievedAt,
         tab: "overview",
+        diagramZoom: 1,
+        selectedNodeId: null,
         flowLoading: false
       });
     } catch (error) {
@@ -423,6 +500,7 @@ class App extends React.Component {
       pickerOpen: false,
       highlightedIndex: 0,
       result: null,
+      selectedNodeId: null,
       flowError: null
     }, () => this.loadSelected(false));
   }
@@ -439,8 +517,10 @@ class App extends React.Component {
 
   filteredFlows() {
     const term = normalizeSearchText(this.state.search);
-    if (!term) return this.state.flows;
-    return this.state.flows.filter(flow => [flow.Label, flow.ApiName]
+    const catalogue = this.state.flows.filter(flow => this.state.catalogueMode === "templates"
+      ? flow.IsTemplate === true : flow.IsTemplate !== true);
+    if (!term) return catalogue;
+    return catalogue.filter(flow => [flow.Label, flow.ApiName]
       .filter(Boolean).some(value => normalizeSearchText(value).includes(term)));
   }
 
@@ -498,6 +578,35 @@ class App extends React.Component {
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = `${apiName}-v${version}-metadata.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  reportText() {
+    if (!this.state.result) return "";
+    return buildFlowReport(this.state.result, this.state.selectedDefinition, this.state.retrievedAt);
+  }
+
+  copyReport() {
+    if (!this.state.result) return;
+    copyToClipboard(this.reportText());
+    if (this.copyTimer) clearTimeout(this.copyTimer);
+    this.setState({reportCopyState: "Copied"});
+    this.copyTimer = setTimeout(() => {
+      if (this.mounted) this.setState({reportCopyState: ""});
+    }, 1800);
+  }
+
+  downloadReport() {
+    const {result} = this.state;
+    if (!result) return;
+    const apiName = display(result.model.identity.apiName, "flow").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const url = URL.createObjectURL(new Blob([this.reportText()], {type: "text/plain;charset=utf-8"}));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${apiName}-flow-report.txt`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -656,6 +765,7 @@ class App extends React.Component {
   renderSelector() {
     const {listLoading, listError, flows, pickerOpen, highlightedIndex, listContext, listRetrievedAt} = this.state;
     const filtered = this.filteredFlows();
+    const templateCount = flows.filter(flow => flow.IsTemplate === true).length;
     const activeId = pickerOpen && filtered[highlightedIndex] ? `flow-option-${highlightedIndex}` : undefined;
     return h("section", {className: "flow-intelligence__card flow-intelligence__selector-card", "aria-labelledby": "flow-selector-title"},
       h("div", {className: "flow-intelligence__section-heading"},
@@ -663,10 +773,33 @@ class App extends React.Component {
           h("h1", {id: "flow-selector-title"}, "Find a Flow"),
           h("p", null, "Search lightweight Flow metadata by label or API name.")
         ),
-        h("button", {type: "button",
-          className: "slds-button slds-button_neutral",
-          disabled: listLoading,
-          onClick: () => this.loadFlowList(this.state.service, true)}, "Refresh Flows")
+        h("div", {className: "flow-intelligence__actions"},
+          sfHost ? h("a", {
+            className: "slds-button slds-button_neutral",
+            href: `https://${sfHost}/lightning/setup/Flows/home`,
+            target: "_blank",
+            rel: "noopener noreferrer"
+          }, "Create Flow in Salesforce") : null,
+          h("button", {type: "button",
+            className: "slds-button slds-button_neutral",
+            disabled: listLoading,
+            onClick: () => this.loadFlowList(this.state.service, true)}, "Refresh Flows"))
+      ),
+      h("div", {className: "flow-intelligence__catalogue-tabs", role: "tablist", "aria-label": "Flow catalogue"},
+        h("button", {
+          type: "button",
+          role: "tab",
+          "aria-selected": this.state.catalogueMode === "flows",
+          className: this.state.catalogueMode === "flows" ? "is-active" : "",
+          onClick: () => this.setState({catalogueMode: "flows", search: "", pickerOpen: true, highlightedIndex: 0})
+        }, `Flows (${flows.length - templateCount})`),
+        h("button", {
+          type: "button",
+          role: "tab",
+          "aria-selected": this.state.catalogueMode === "templates",
+          className: this.state.catalogueMode === "templates" ? "is-active" : "",
+          onClick: () => this.setState({catalogueMode: "templates", search: "", pickerOpen: true, highlightedIndex: 0})
+        }, `Templates (${templateCount})`)
       ),
       h("label", {className: "flow-intelligence__input-label", htmlFor: "flow-search"}, "Search flows"),
       h("div", {
@@ -720,9 +853,11 @@ class App extends React.Component {
           ));
         }) : h("p", {className: "flow-intelligence__no-options"}, !flows.length
           ? "No Flows are available to this user."
-          : (!flows.some(isSearchableFlow)
-            ? "Flow discovery returned no searchable records."
-            : `No Flows match "${normalizedSearchDisplay(this.state.search)}".`))
+          : (this.state.catalogueMode === "templates" && templateCount === 0
+            ? "Salesforce did not expose any Flow templates to this authenticated user."
+            : (!flows.some(isSearchableFlow)
+              ? "Flow discovery returned no searchable records."
+              : `No Flows match "${normalizedSearchDisplay(this.state.search)}".`)))
       ) : null),
       listLoading ? h("div", {className: "flow-intelligence__inline-status", role: "status", "aria-live": "polite"},
         h("span", {className: "flow-intelligence__spinner", "aria-hidden": "true"}), "Loading Flows from Salesforce...") : null,
@@ -775,6 +910,12 @@ class App extends React.Component {
       ),
       h("div", {className: "flow-intelligence__actions"},
         h("button", {type: "button", className: "slds-button slds-button_brand", disabled: flowLoading, onClick: () => this.loadSelected(true)}, "Refresh"),
+        result ? h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copyReport},
+          this.state.reportCopyState || "Copy") : null,
+        h("button", {type: "button",
+          className: "slds-button slds-button_neutral",
+          disabled: true,
+          title: "Contextual AI is not configured in this phase"}, "Explain — AI not configured"),
         salesforceTarget ? h("a", {
           className: "slds-button slds-button_neutral",
           href: salesforceTarget.url,
@@ -821,70 +962,218 @@ class App extends React.Component {
         ? (result.cacheState === "fresh" ? "Fresh FlowDefinitionView inventory cache" : "Live Salesforce FlowDefinitionView inventory")
         : (result.cacheState === "fresh" ? "Fresh local cache" : "Live Salesforce Flow metadata")]
     ];
-    return h("div", {className: "flow-intelligence__facts"}, facts.map(([name, value]) =>
-      h("div", {className: "flow-intelligence__fact", key: name},
-        h("span", null, name), h("strong", null, display(value))
-      )));
+    const metricLabels = {
+      totalElements: "Total Elements",
+      decisions: "Decisions",
+      loops: "Loops",
+      assignments: "Assignments",
+      getRecords: "Get Records",
+      createRecords: "Create Records",
+      updateRecords: "Update Records",
+      deleteRecords: "Delete Records",
+      apexActions: "Apex Actions",
+      subflows: "Subflows",
+      unsupported: "Unsupported"
+    };
+    return h("div", null,
+      h("div", {className: "flow-intelligence__facts"}, facts.map(([name, value]) =>
+        h("div", {className: "flow-intelligence__fact", key: name},
+          h("span", null, name), h("strong", null, display(value))
+        ))),
+      result.metrics ? h("section", {className: "flow-intelligence__metrics"},
+        h("h3", null, "Measured Structure"),
+        h("div", {className: "flow-intelligence__metric-grid"}, Object.entries(result.metrics).map(([key, value]) =>
+          h("div", {key}, h("span", null, metricLabels[key] || readableApiValue(key)), h("strong", null, value))))
+      ) : null
+    );
+  }
+
+  renderDiagram(result) {
+    if (result.inventoryOnly) {
+      return h("div", {className: "flow-intelligence__inline-empty"},
+        h("strong", null, "Flow diagram is unavailable."),
+        h("span", null, result.limitation));
+    }
+    const visibleNodes = result.graph.nodes.slice(0, MAX_VISUAL_NODES);
+    const visibleIds = new Set(visibleNodes.map(node => node.id));
+    const graph = {
+      nodes: visibleNodes,
+      edges: result.graph.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target))
+    };
+    const graphTruncated = result.graph.nodes.length > graph.nodes.length;
+    const columns = 3;
+    const nodeWidth = 220;
+    const nodeHeight = 64;
+    const columnGap = 55;
+    const rowGap = 65;
+    const positions = new Map(graph.nodes.map((node, index) => [node.id, {
+      x: 30 + ((index % columns) * (nodeWidth + columnGap)),
+      y: 30 + (Math.floor(index / columns) * (nodeHeight + rowGap))
+    }]));
+    const width = 850;
+    const height = Math.max(180, 60 + (Math.ceil(graph.nodes.length / columns) * (nodeHeight + rowGap)));
+    const selectedNode = graph.nodes.find(node => node.id === this.state.selectedNodeId) || null;
+    const selectedEvidence = selectedNode ? (result.evidence || []).filter(item => {
+      const serialized = safeJson(item.payload);
+      return serialized.includes(selectedNode.id) || serialized.includes(selectedNode.label);
+    }) : [];
+    return h("div", {className: "flow-intelligence__diagram"},
+      h("div", {className: "flow-intelligence__diagram-toolbar", "aria-label": "Diagram controls"},
+        h("button", {type: "button",
+          className: "slds-button slds-button_neutral",
+          onClick: () => this.setState(state => ({diagramZoom: Math.max(.5, state.diagramZoom - .1)}))}, "Zoom out"),
+        h("span", null, `${Math.round(this.state.diagramZoom * 100)}%`),
+        h("button", {type: "button",
+          className: "slds-button slds-button_neutral",
+          onClick: () => this.setState(state => ({diagramZoom: Math.min(1.8, state.diagramZoom + .1)}))}, "Zoom in"),
+        h("button", {type: "button",
+          className: "slds-button slds-button_neutral",
+          onClick: () => this.setState({diagramZoom: .85})}, "Fit to view")
+      ),
+      h("div", {className: "flow-intelligence__logic-note"},
+        "Nodes and connectors come from the selected Salesforce Flow metadata. Screen position is a compact local layout, not runtime order."),
+      graphTruncated ? h("div", {className: "flow-intelligence__notice"},
+        `The interactive diagram is limited to ${MAX_VISUAL_NODES} nodes for browser responsiveness. The report and source retain the complete parsed model.`) : null,
+      h("div", {className: "flow-intelligence__diagram-viewport"},
+        h("svg", {
+          className: "flow-intelligence__diagram-canvas",
+          viewBox: `0 0 ${width} ${height}`,
+          style: {width: `${width * this.state.diagramZoom}px`, height: `${height * this.state.diagramZoom}px`},
+          role: "img",
+          "aria-label": `Diagram for ${result.model.identity.label}`
+        },
+        h("defs", null, h("marker", {id: "flow-arrow", markerWidth: "8", markerHeight: "8", refX: "7", refY: "4", orient: "auto"},
+          h("path", {d: "M0,0 L8,4 L0,8 z", className: "flow-intelligence__diagram-arrow"}))),
+        graph.edges.map(edge => {
+          const source = positions.get(edge.source);
+          const target = positions.get(edge.target);
+          if (!source || !target) return null;
+          const x1 = source.x + (nodeWidth / 2);
+          const y1 = source.y + nodeHeight;
+          const x2 = target.x + (nodeWidth / 2);
+          const y2 = target.y;
+          return h("g", {key: edge.id},
+            h("path", {d: `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}`,
+              className: "flow-intelligence__diagram-edge",
+              markerEnd: "url(#flow-arrow)"}),
+            edge.label ? h("text", {x: ((x1 + x2) / 2) + 5,
+              y: ((y1 + y2) / 2) - 5,
+              className: "flow-intelligence__diagram-label"}, edge.label) : null
+          );
+        }),
+        graph.nodes.map(node => {
+          const position = positions.get(node.id);
+          const selected = node.id === selectedNode?.id;
+          return h("g", {key: node.id,
+            transform: `translate(${position.x},${position.y})`,
+            role: "button",
+            tabIndex: 0,
+            "aria-label": `${node.type}: ${node.label}`,
+            className: `flow-intelligence__diagram-node ${selected ? "is-selected" : ""}`,
+            onClick: () => this.setState({selectedNodeId: node.id}),
+            onKeyDown: event => {
+              if (event.key === "Enter" || event.key === " ") this.setState({selectedNodeId: node.id});
+            }},
+          h("rect", {width: nodeWidth, height: nodeHeight, rx: "7"}),
+          h("text", {x: "12", y: "22", className: "flow-intelligence__diagram-node-type"}, node.type),
+          h("text", {x: "12", y: "45", className: "flow-intelligence__diagram-node-label"},
+            node.label.length > 30 ? `${node.label.slice(0, 29)}…` : node.label));
+        }))
+      ),
+      selectedNode ? h("section", {className: "flow-intelligence__node-inspector"},
+        h("h3", null, selectedNode.label),
+        h("dl", null,
+          h("div", null, h("dt", null, "Type"), h("dd", null, selectedNode.type)),
+          h("div", null, h("dt", null, "Object"), h("dd", null, display(selectedNode.object)))
+        ),
+        h("details", null, h("summary", null, "Node metadata"), h("pre", null, safeJson(selectedNode.raw))),
+        h("details", null, h("summary", null, `View Evidence (${selectedEvidence.length})`),
+          selectedEvidence.length ? selectedEvidence.map((evidence, index) => this.renderEvidence(evidence, index))
+          : h("p", {className: "flow-intelligence__muted"}, "No element-specific evidence record is available."))
+      ) : h("p", {className: "flow-intelligence__muted"}, "Select a node to inspect its verified metadata."),
+      !graph.nodes.length ? h("div", {className: "flow-intelligence__inline-empty"}, "No Flow nodes were returned.") : null
+    );
+  }
+
+  renderTreeNode(graph, nodeId, visited = new Set()) {
+    const node = graph.nodes.find(item => item.id === nodeId);
+    if (!node) return null;
+    if (visited.has(nodeId)) return h("li", {key: `cycle:${nodeId}`}, `${node.label} (cycle)`);
+    const nextVisited = new Set(visited);
+    nextVisited.add(nodeId);
+    const outgoing = graph.edges.filter(edge => edge.source === nodeId);
+    return h("li", {key: `${nodeId}:${visited.size}`, className: "flow-intelligence__tree-branch"},
+      h("span", {className: "flow-intelligence__node-type"}, node.type),
+      h("strong", null, node.label),
+      outgoing.length ? h("ol", null, outgoing.map(edge => h("li", {key: edge.id},
+        edge.label ? h("span", {className: "flow-intelligence__branch"}, edge.label) : null,
+        this.renderTreeNode(graph, edge.target, nextVisited)
+      ))) : null
+    );
   }
 
   renderLogic(result) {
     if (result.inventoryOnly) {
       return h("div", {className: "flow-intelligence__inline-empty"},
-        h("strong", null, "Flow logic is unavailable."),
+        h("strong", null, "Flow tree is unavailable."),
         h("span", null, result.limitation));
     }
-    const {start, elements} = result.model;
+    const visibleNodes = result.graph.nodes.slice(0, MAX_VISUAL_NODES);
+    const visibleIds = new Set(visibleNodes.map(node => node.id));
+    const graph = {
+      nodes: visibleNodes,
+      edges: result.graph.edges.filter(edge => visibleIds.has(edge.source) && visibleIds.has(edge.target))
+    };
+    const reachable = new Set(["__start__"]);
+    const queue = ["__start__"];
+    while (queue.length) {
+      const source = queue.shift();
+      graph.edges.filter(edge => edge.source === source).forEach(edge => {
+        if (reachable.has(edge.target)) return;
+        reachable.add(edge.target);
+        queue.push(edge.target);
+      });
+    }
+    const unconnected = graph.nodes.filter(node => !reachable.has(node.id));
     return h("div", {className: "flow-intelligence__logic"},
       h("div", {className: "flow-intelligence__logic-note"},
-        "Connections below reflect explicit references in Salesforce Flow metadata; layout does not imply runtime frequency."),
-      result.model.scannerParseLimitation ? h("div", {className: "flow-intelligence__notice"},
-        result.model.scannerParseLimitation) : null,
-      h("ol", {className: "flow-intelligence__tree"},
-        h("li", {className: "flow-intelligence__node flow-intelligence__node--start"},
-          h("span", {className: "flow-intelligence__node-type"}, "Start"),
-          h("strong", null, readableApiValue(start.triggerType)),
-          isAvailable(start.triggerObject) ? h("span", null, ` on ${start.triggerObject}`) : null,
-          start.connectors?.length ? h("ul", {className: "flow-intelligence__connectors"}, start.connectors.map((connector, index) =>
-            h("li", {key: `${connector.target}:${connector.label || connector.type || index}`},
-              connector.label ? h("span", {className: "flow-intelligence__branch"}, connector.label) : null,
-              h("span", null, `${readableApiValue(connector.type)} to ${display(connector.target)}`)
-            ))) : null
-        ),
-        elements.map(node => h("li", {className: "flow-intelligence__node", key: node.id},
-          h("details", null,
-            h("summary", null,
-              h("span", {className: "flow-intelligence__node-type"}, node.type),
-              h("strong", null, node.label)
-            ),
-            node.connectors?.length ? h("ul", {className: "flow-intelligence__connectors"}, node.connectors.map((connector, index) => {
-              const target = typeof connector === "string" ? connector : connector.target;
-              const label = typeof connector === "string" ? null : connector.label;
-              const type = typeof connector === "string" ? null : connector.type;
-              return h("li", {key: `${target || "unknown"}:${label || type || index}`},
-                label ? h("span", {className: "flow-intelligence__branch"}, label) : null,
-                h("span", null, `${type ? `${readableApiValue(type)} to ` : "Connects to "}${display(target)}`)
-              );
-            })) : h("p", {className: "flow-intelligence__muted"}, "No explicit connector is exposed for this element.")
-          )
-        ))
-      ),
-      !elements.length ? h("div", {className: "flow-intelligence__inline-empty"}, "No supported Flow elements were found in this version.") : null
+        "Hierarchy follows explicit connector targets from the selected Flow metadata. Cycles are marked and not recursively expanded."),
+      result.graph.nodes.length > graph.nodes.length ? h("div", {className: "flow-intelligence__notice"},
+        `The interactive tree is limited to ${MAX_VISUAL_NODES} nodes for browser responsiveness. The report and source retain the complete parsed model.`) : null,
+      h("ol", {className: "flow-intelligence__structure-tree"}, this.renderTreeNode(graph, "__start__")),
+      unconnected.length ? h("details", {open: true}, h("summary", null, `Additional parsed elements (${unconnected.length})`),
+        h("ol", {className: "flow-intelligence__structure-tree"}, unconnected.map(node =>
+          this.renderTreeNode(graph, node.id)))) : null,
+      h("details", {className: "flow-intelligence__tree-section"},
+        h("summary", null, `Resources (${result.model.resources.length})`),
+        result.model.resources.length ? h("ul", null, result.model.resources.map(resource =>
+          h("li", {key: resource.id}, `${resource.type}: ${resource.label}`)))
+        : h("p", {className: "flow-intelligence__muted"}, "No parsed resources.")),
+      h("details", {className: "flow-intelligence__tree-section"},
+        h("summary", null, "References"),
+        h("pre", null, safeJson(result.model.references)))
     );
   }
 
   renderDependencies(result) {
-    if (result.inventoryOnly) {
-      return h("div", {className: "flow-intelligence__inline-empty"},
-        h("strong", null, "Dependency analysis is unavailable."),
-        h("span", null, result.limitation));
-    }
-    return h("div", {className: "flow-intelligence__groups"}, REFERENCE_GROUPS.map(([group, label]) => {
+    const nativeDependsOn = result.nativeDependencies?.dependsOn || [];
+    const usedBy = result.nativeDependencies?.usedBy || [];
+    const nativeSection = (title, items, error) => h("section", {className: "flow-intelligence__dependency-group"},
+      h("h3", null, title, h("span", {className: "flow-intelligence__count"}, items.length)),
+      items.length ? h("ul", null, items.map(item => h("li", {key: item.relationship.id},
+        h("details", null,
+          h("summary", null, `${item.component.apiName} · NATIVE`),
+          this.renderEvidence(item.evidence, item.evidence.id))))
+      ) : h("p", {className: "flow-intelligence__muted"}, error
+        ? `Salesforce native dependency evidence is unavailable: ${error}`
+        : "Salesforce returned no native dependency records; this does not prove that no dependency exists."));
+    const parsedGroups = result.inventoryOnly ? null : REFERENCE_GROUPS.map(([group, label]) => {
       const verified = (result.model.references[group] || []).map(apiName => ({
         apiName,
         evidence: evidenceForReference(result, group, apiName)
       })).filter(item => item.evidence);
       return h("section", {key: group, className: "flow-intelligence__dependency-group"},
-        h("h3", null, label, h("span", {className: "flow-intelligence__count"}, verified.length)),
+        h("h3", null, `${label} · PARSED/STATIC`, h("span", {className: "flow-intelligence__count"}, verified.length)),
         verified.length ? h("ul", null, verified.map(item => h("li", {key: item.apiName},
           h("details", null,
             h("summary", null, item.apiName),
@@ -892,7 +1181,41 @@ class App extends React.Component {
           )
         ))) : h("p", {className: "flow-intelligence__muted"}, "No verified parsed references.")
       );
-    }));
+    });
+    return h("div", null,
+      h("div", {className: "flow-intelligence__groups"},
+        nativeSection("Depends On · NATIVE", nativeDependsOn, result.nativeDependencies?.errors?.dependsOn),
+        nativeSection("Used By / Referenced By · NATIVE", usedBy, result.nativeDependencies?.errors?.usedBy)),
+      result.inventoryOnly ? h("div", {className: "flow-intelligence__notice"}, result.limitation) : null,
+      parsedGroups ? h("div", {className: "flow-intelligence__groups flow-intelligence__groups--spaced"}, parsedGroups) : null
+    );
+  }
+
+  renderImpact(result) {
+    const usedBy = result.nativeDependencies?.usedBy || [];
+    const staticTargets = REFERENCE_GROUPS.flatMap(([group, label]) =>
+      (result.model.references[group] || []).map(apiName => ({group: label, apiName})));
+    return h("div", {className: "flow-intelligence__impact"},
+      h("div", {className: "flow-intelligence__logic-note"},
+        "Impact includes only Salesforce-reported reverse dependencies and components referenced by the selected Flow. It is not a complete blast radius."),
+      h("section", {className: "flow-intelligence__impact-section"},
+        h("h3", null, `Verified Used By (${usedBy.length})`),
+        usedBy.length ? h("ul", null, usedBy.map(item => h("li", {key: item.relationship.id},
+          h("strong", null, item.component.apiName),
+          h("span", null, `${item.component.type} · Native Salesforce dependency`),
+          this.renderEvidence(item.evidence, item.evidence.id))))
+        : h("div", {className: "flow-intelligence__inline-empty"},
+          h("strong", null, "No verified reverse dependencies were returned."),
+          h("span", null, result.nativeDependencies?.errors?.usedBy
+            || "This is incomplete evidence and does not prove that changing the Flow has no impact."))),
+      h("section", {className: "flow-intelligence__impact-section"},
+        h("h3", null, `Referenced Components (${staticTargets.length})`),
+        staticTargets.length ? h("ul", null, staticTargets.map(item =>
+          h("li", {key: `${item.group}:${item.apiName}`},
+            h("strong", null, item.apiName), h("span", null, `${item.group} · Parsed/static reference`))))
+        : h("p", {className: "flow-intelligence__muted"}, result.inventoryOnly
+          ? result.limitation : "No parsed references were found; dynamic references may remain unresolved."))
+    );
   }
 
   renderRisks(result) {
@@ -919,6 +1242,26 @@ class App extends React.Component {
       )) : h("div", {className: "flow-intelligence__inline-empty"}, "No deterministic findings were produced."));
   }
 
+  renderReport(result) {
+    const target = selectedSalesforceTarget(result, this.state.selectedDefinition);
+    return h("div", {className: "flow-intelligence__report"},
+      h("div", {className: "flow-intelligence__source-heading"},
+        h("div", null, h("h2", null, "Developer/Admin Flow Report"),
+          h("p", null, "Generated locally from verified Flow facts, relationships, evidence, and explicit limitations.")),
+        h("div", {className: "flow-intelligence__source-actions"},
+          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copyReport},
+            this.state.reportCopyState || "Copy Report"),
+          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.downloadReport}, "Download Report"),
+          target ? h("a", {className: "slds-button slds-button_neutral",
+            href: target.url,
+            target: "_blank",
+            rel: "noopener noreferrer"}, target.label) : null
+        )
+      ),
+      h("pre", {className: "flow-intelligence__report-output"}, this.reportText())
+    );
+  }
+
   renderSource(result) {
     if (result.inventoryOnly) {
       return h("div", {className: "flow-intelligence__inline-empty"},
@@ -943,9 +1286,12 @@ class App extends React.Component {
     if (!result) return null;
     let content = null;
     if (tab === "overview") content = this.renderOverview(result);
-    if (tab === "logic") content = this.renderLogic(result);
+    if (tab === "diagram") content = this.renderDiagram(result);
+    if (tab === "tree") content = this.renderLogic(result);
     if (tab === "dependencies") content = this.renderDependencies(result);
+    if (tab === "impact") content = this.renderImpact(result);
     if (tab === "risks") content = this.renderRisks(result);
+    if (tab === "report") content = this.renderReport(result);
     if (tab === "source") content = this.renderSource(result);
     return h("section", {className: "flow-intelligence__card flow-intelligence__workspace"},
       result.inventoryOnly ? h("div", {className: "flow-intelligence__notice", role: "status"},
