@@ -148,6 +148,63 @@ describe("Flow Intelligence service", () => {
     await assert.rejects(() => service.analyze("301000000000000", "300000000000000", {definition}), error => error === auth);
   });
 
+  test("keeps a Setup-visible protected Flow usable with verified inventory-only facts", async () => {
+    const calls = [];
+    const protectedDefinition = {
+      ...definition,
+      ApiName: "AddAttnd",
+      Label: "Add or Modify Service Appointment Attendees",
+      ProcessType: "Appointments",
+      PackageState: "installed",
+      IsTemplate: true,
+      MetadataFullName: "AddAttnd",
+      DiscoverySource: "FLOW_DEFINITION_VIEW"
+    };
+    const service = new FlowIntelligenceService({capabilities: {
+      async getFlowVersion(id) { calls.push(["tooling", id]); return null; },
+      async getFlowComponent(name) { calls.push(["metadata", name]); return null; }
+    }});
+
+    const result = await service.analyze(protectedDefinition.LatestVersionId, protectedDefinition.DurableId,
+      {definition: protectedDefinition});
+
+    assert.equal(result.inventoryOnly, true);
+    assert.equal(result.analysisAvailability, "inventory-only");
+    assert.equal(result.model.identity.apiName, "AddAttnd");
+    assert.equal(result.model.identity.label, "Add or Modify Service Appointment Attendees");
+    assert.equal(result.model.identity.processType, "Appointments");
+    assert.deepEqual(result.model.elements, []);
+    assert.deepEqual(result.findings, []);
+    assert.equal(result.evidence.length, 1);
+    assert.equal(result.evidence[0].sourceType, "apiQuery");
+    assert.match(result.limitation, /did not expose its implementation metadata/);
+    assert.deepEqual(calls, [["tooling", protectedDefinition.LatestVersionId], ["metadata", "AddAttnd"]]);
+  });
+
+  test("falls back from protected-detail authorization errors but preserves session failures", async () => {
+    const protectedDefinition = {
+      ...definition,
+      MetadataFullName: "Managed_Flow",
+      DiscoverySource: "FLOW_DEFINITION_VIEW"
+    };
+    const denied = new SalesforceError(ERROR_CATEGORIES.AUTHORIZATION, "implementation is protected");
+    const service = new FlowIntelligenceService({capabilities: {
+      async getFlowVersion() { throw denied; },
+      async getFlowComponent() { return null; }
+    }});
+    const result = await service.analyze(flowVersion.Id, definition.DurableId, {definition: protectedDefinition});
+    assert.equal(result.inventoryOnly, true);
+    assert.match(result.detailError, /authorization/);
+
+    const expired = new SalesforceError(ERROR_CATEGORIES.AUTHENTICATION, "expired");
+    const expiredService = new FlowIntelligenceService({capabilities: {
+      async getFlowVersion() { throw expired; },
+      async getFlowComponent() { throw new Error("must not hide an expired session"); }
+    }});
+    await assert.rejects(() => expiredService.analyze(flowVersion.Id, definition.DurableId,
+      {definition: protectedDefinition}), error => error === expired);
+  });
+
   test("reuses fresh analysis cache and explicitly refreshes stale data", async () => {
     let now = 1_000;
     let versionCalls = 0;

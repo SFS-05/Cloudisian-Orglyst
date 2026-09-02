@@ -24,6 +24,7 @@ test.describe("Flow Intelligence", () => {
   function makeFixtures() {
     const named = [
       ["Test Flow", "Test_Flow", "unmanaged", "Active", "AutoLaunchedFlow"],
+      ["Add or Modify Service Appointment Attendees", "AddAttnd", "installed", "Active", "Appointments"],
       ["Voice Calls Routed to Basic Queue with Case Creation", "Voice_Calls_Routed_to_Basic_Queue_with_Case_Creation", "installed", "Active", "RoutingFlow"],
       ["Cancel Order", "Cancel_Order", "installed", "Active", "AutoLaunchedFlow"],
       ["Basic Approval Request", "Basic_Approval_Request", "installed", "Active", "Orchestrator"],
@@ -141,6 +142,13 @@ test.describe("Flow Intelligence", () => {
       </soapenv:Envelope>`);
   }
 
+  async function fulfillUnavailableMetadataRead(route) {
+    await fulfillSoapSuccess(route, `
+      <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:met="http://soap.sforce.com/2006/04/metadata">
+        <soapenv:Body><met:readMetadataResponse><met:result></met:result></met:readMetadataResponse></soapenv:Body>
+      </soapenv:Envelope>`);
+  }
+
   test.beforeEach(async ({context}, testInfo) => {
     toolingQueries = [];
     continuationRequests = [];
@@ -149,14 +157,15 @@ test.describe("Flow Intelligence", () => {
     metadataReadCalls = 0;
     userInfoCalls = 0;
     flowDefinitionViewQueries = [];
-    mode = testInfo.title.includes("Setup inventory") ? "flow-definition-view"
+    mode = testInfo.title.includes("protected Setup Flow") ? "protected-flow"
+      : (testInfo.title.includes("Setup inventory") ? "flow-definition-view"
       : (testInfo.title.includes("user information failure") ? "user-error"
       : (testInfo.title.includes("API failure") ? "retry"
       : (testInfo.title.includes("zero-flow state") ? "empty"
       : (testInfo.title.includes("version-only compatibility") ? "definition-unavailable"
       : (testInfo.title.includes("while loading") ? "loading"
       : (testInfo.title.includes("no searchable records") ? "unsearchable"
-      : (testInfo.title.includes("Metadata API expands") ? "metadata" : "primary")))))));
+      : (testInfo.title.includes("Metadata API expands") ? "metadata" : "primary"))))))));
     ({fixtureDefinitions: definitions, fixtureVersions: versions} = makeFixtures());
     if (mode === "unsearchable") {
       definitions = [{Id: flowDefId,
@@ -198,8 +207,8 @@ test.describe("Flow Intelligence", () => {
         const query = decodeURIComponent((url.split("q=")[1] || "").split("&")[0]);
         if (/FROM FlowDefinitionView\b/i.test(query)) {
           flowDefinitionViewQueries.push(query);
-          if (mode === "flow-definition-view") {
-            const viewRecords = definitions.map((definition, index) => {
+          if (mode === "flow-definition-view" || mode === "protected-flow") {
+            const viewRecords = definitions.map(definition => {
               const version = versions.find(item => item.DefinitionId === definition.Id);
               return {
                 DurableId: definition.Id,
@@ -213,7 +222,8 @@ test.describe("Flow Intelligence", () => {
                 LatestVersionId: definition.LatestVersionId,
                 VersionNumber: version?.VersionNumber,
                 IsActive: Boolean(definition.ActiveVersionId),
-                IsTemplate: index === 1,
+                IsTemplate: ["AddAttnd", "Voice_Calls_Routed_to_Basic_Queue_with_Case_Creation"]
+                  .includes(definition.DeveloperName),
                 ManageableState: definition.ManageableState
               };
             });
@@ -237,9 +247,12 @@ test.describe("Flow Intelligence", () => {
         }
         if (body.includes("readMetadata")) {
           metadataReadCalls += 1;
-          const definition = definitions.find(item => body.includes(`<fullNames>${item.DeveloperName}</fullNames>`));
+          const definition = definitions.find(item => body.includes(`<fullNames>${item.DeveloperName}</fullNames>`)
+            || body.includes(`<fullNames>pkg__${item.DeveloperName}</fullNames>`));
           const version = definition && versions.find(item => item.DefinitionId === definition.Id);
-          if (definition && version) {
+          if (mode === "protected-flow" && definition?.DeveloperName === "AddAttnd") {
+            await fulfillUnavailableMetadataRead(route);
+          } else if (definition && version) {
             await fulfillMetadataRead(route, definition, version);
           } else {
             await fulfillMetadataList(route, []);
@@ -303,7 +316,13 @@ test.describe("Flow Intelligence", () => {
         }
         if (/from flow\b/.test(lower) && lower.includes("where id =")) {
           const selected = versions.find(version => lower.includes(version.Id.toLowerCase()));
-          await fulfillSuccess(route, {records: selected ? [metadataFor(selected)] : [], totalSize: selected ? 1 : 0, done: true});
+          const protectedSelection = mode === "protected-flow"
+            && selected?.Definition?.DeveloperName === "AddAttnd";
+          await fulfillSuccess(route, {
+            records: selected && !protectedSelection ? [metadataFor(selected)] : [],
+            totalSize: selected && !protectedSelection ? 1 : 0,
+            done: true
+          });
           return;
         }
         if (/from flow\b/.test(lower)) {
@@ -394,7 +413,7 @@ test.describe("Flow Intelligence", () => {
     await expect(diagnostics).toContainText("Selected source: FlowDefinitionView (Salesforce Setup inventory)");
     await expect(diagnostics).toContainText("FlowDefinitionView count63");
     await expect(diagnostics).toContainText("Salesforce-reported FlowDefinitionView total63");
-    await expect(diagnostics).toContainText("Setup-visible templates1");
+    await expect(diagnostics).toContainText("Setup-visible templates2");
     await expect(diagnostics).toContainText("/services/data/v66.0/query");
     await expect(diagnostics).toContainText("FROM FlowDefinitionView");
     await expect(diagnostics).toContainText("1 FlowDefinitionView pages");
@@ -416,9 +435,43 @@ test.describe("Flow Intelligence", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test("keeps a protected Setup Flow usable and avoids a broken Salesforce deep link", async ({page, extensionId}) => {
+    const pageErrors = await openPage(page, extensionId);
+    const search = page.getByPlaceholder("Search flows...");
+    await search.fill("Add or Modify Service Appointment Attendees");
+    const option = page.getByRole("option").filter({hasText: "Add or Modify Service Appointment Attendees"});
+    await expect(option).toBeVisible();
+    await option.click();
+    await expect(page.locator("#selected-flow-title")).toHaveText("Add or Modify Service Appointment Attendees");
+    await expect.poll(() => page.locator("body").innerText()).toContain("Inventory-only Flow information.");
+
+    await expect(page.getByText("Inventory-only Flow information.", {exact: false})).toBeVisible();
+    await expect(page.locator("#flow-panel-overview")).toContainText("Live Salesforce FlowDefinitionView inventory");
+    await expect(page.locator("#flow-panel-overview")).toContainText("Appointments");
+    await expect(page.getByRole("heading", {name: "Unable to load Flow definition"})).toHaveCount(0);
+
+    await page.getByRole("tab", {name: "Logic"}).click();
+    await expect(page.locator("#flow-panel-logic")).toContainText("Flow logic is unavailable.");
+    await expect(page.locator("#flow-panel-logic")).not.toContainText("No supported Flow elements were found");
+    await page.getByRole("tab", {name: "Dependencies"}).click();
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("Dependency analysis is unavailable.");
+    await page.getByRole("tab", {name: "Risks"}).click();
+    await expect(page.locator("#flow-panel-risks")).toContainText("Deterministic findings are unavailable.");
+    await page.getByRole("tab", {name: "Source"}).click();
+    await expect(page.locator("#flow-panel-source")).toContainText("Flow source metadata is unavailable.");
+    await expect(page.getByRole("button", {name: "Download"})).toHaveCount(0);
+
+    const openSetup = page.getByRole("link", {name: "Open Flows Setup"});
+    await expect(openSetup).toHaveAttribute("href", `https://${mockHost}/lightning/setup/Flows/home`);
+    expect(metadataReadCalls).toBe(1);
+    expect(pageErrors).toEqual([]);
+  });
+
   test("loads the production query path, searches, and renders evidence-backed analysis", async ({page, extensionId}) => {
     const pageErrors = await openPage(page, extensionId);
     await searchAndSelect(page, "Test_Flow", "Test Flow");
+    await expect(page.getByRole("link", {name: "Open in Salesforce"})).toHaveAttribute("href",
+      `https://${mockHost}/lightning/setup/Flows/page?address=%2F${flowDefId}`);
 
     await expect(page.getByText("Account", {exact: true}).first()).toBeVisible();
     await page.getByRole("tab", {name: "Logic"}).click();

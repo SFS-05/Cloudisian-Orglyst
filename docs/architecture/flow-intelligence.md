@@ -146,6 +146,14 @@ and `FlowDefinitionView` while its implementation body remains protected by
 package intellectual-property controls. Such a definition remains searchable
 and identifiable in the picker. Flow Intelligence analyzes it only when the
 authenticated session can retrieve the selected version through Tooling or
-Metadata API; otherwise the selected definition stays visible and the detail
-panel reports the Salesforce retrieval limitation instead of fabricating an
-analysis.
+Metadata API. If both detail paths return no accessible body, the page renders
+an inventory-only result from verified `FlowDefinitionView` fields (identity,
+status, type, version, package state, and template state). Logic, dependencies,
+findings, and source are explicitly unavailable instead of being shown as
+empty or fabricated. Authentication and transient Salesforce failures still
+remain errors and are never hidden by this fallback.
+
+The Salesforce navigation action deep-links only an unmanaged, non-template
+definition with a validated `300` FlowDefinition ID. Installed, protected,
+template, inventory-only, or invalid-ID selections open the stable Flows Setup
+inventory instead, preventing the Salesforce “URL No Longer Exists” page.

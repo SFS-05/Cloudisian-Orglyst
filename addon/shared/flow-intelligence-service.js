@@ -433,6 +433,122 @@ function buildVersionContext(flowVersion, definition) {
   });
 }
 
+const INVENTORY_ONLY_LIMITATION = "Salesforce exposes this Flow in the Setup inventory, but did not expose its implementation metadata to the authenticated session. Logic, dependencies, findings, and source metadata cannot be verified for this Flow.";
+
+function isInventoryDefinition(definition) {
+  return text(definition?.DiscoverySource) === "FLOW_DEFINITION_VIEW";
+}
+
+function isRecoverableDetailError(error) {
+  if (!error) return true;
+  if ([
+    ERROR_CATEGORIES.AUTHORIZATION,
+    ERROR_CATEGORIES.BAD_REQUEST,
+    ERROR_CATEGORIES.NOT_FOUND,
+    ERROR_CATEGORIES.UNSUPPORTED_CAPABILITY
+  ].includes(error.category)) return true;
+  return /not found|not available|unavailable|not supported|insufficient access|not accessible/i.test(error.message || "");
+}
+
+function inventoryVersionNumber(flowId, definition) {
+  if (flowId && flowId === definition?.ActiveVersionId) return definition.ActiveVersionNumber ?? null;
+  if (flowId && flowId === definition?.LatestVersionId) return definition.LatestVersionNumber ?? null;
+  return definition?.LatestVersionNumber ?? definition?.ActiveVersionNumber ?? null;
+}
+
+function buildInventoryOnlyAnalysis({flowId, definitionId, definition, orgId, detailError}) {
+  const durableId = text(definition?.DurableId) || text(definition?.Id) || text(definitionId);
+  const apiName = text(definition?.ApiName) || text(definition?.DeveloperName) || durableId || text(flowId);
+  const label = text(definition?.Label) || text(definition?.MasterLabel) || apiName;
+  const selectedVersionId = text(flowId) || text(definition?.LatestVersionId) || text(definition?.ActiveVersionId);
+  const selectedVersionNumber = inventoryVersionNumber(selectedVersionId, definition);
+  const status = text(definition?.Status) || (selectedVersionId && selectedVersionId === definition?.ActiveVersionId ? "Active" : "unavailable");
+  const component = createComponent({
+    id: selectedVersionId || durableId,
+    type: COMPONENT_TYPES.FLOW,
+    apiName,
+    namespace: text(definition?.NamespacePrefix),
+    label,
+    orgId,
+    sourceReference: `FlowDefinitionView:${durableId || apiName}`
+  });
+  const emptyReferences = Object.freeze({
+    objects: Object.freeze([]),
+    fields: Object.freeze([]),
+    apexActions: Object.freeze([]),
+    subflows: Object.freeze([]),
+    otherMetadata: Object.freeze([])
+  });
+  const model = Object.freeze({
+    component,
+    identity: Object.freeze({
+      id: selectedVersionId || durableId,
+      definitionId: durableId,
+      apiName,
+      label,
+      version: selectedVersionNumber,
+      status,
+      processType: text(definition?.ProcessType) || "unavailable",
+      activeVersionId: text(definition?.ActiveVersionId),
+      activeVersionNumber: definition?.ActiveVersionNumber ?? null,
+      latestVersionId: text(definition?.LatestVersionId),
+      latestVersionNumber: definition?.LatestVersionNumber ?? null
+    }),
+    start: Object.freeze({
+      triggerType: text(definition?.TriggerType) || "unavailable",
+      triggerObject: text(definition?.TriggerObjectOrEventLabel) || "unavailable",
+      conditions: "unavailable",
+      scheduled: "unavailable",
+      connectors: Object.freeze([])
+    }),
+    elements: Object.freeze([]),
+    resources: Object.freeze([]),
+    references: emptyReferences,
+    scannerElementCount: null,
+    scannerParseLimitation: INVENTORY_ONLY_LIMITATION,
+    rawMetadata: null
+  });
+  const evidence = createEvidence({
+    id: `flow-inventory:${durableId || apiName}`,
+    sourceType: EVIDENCE_SOURCE_TYPES.API_QUERY,
+    sourceComponent: component,
+    source: "Salesforce REST Query API: FlowDefinitionView",
+    confidence: EVIDENCE_CONFIDENCE.HIGH,
+    payload: {
+      apiName,
+      label,
+      status,
+      processType: model.identity.processType,
+      version: selectedVersionNumber,
+      isTemplate: definition?.IsTemplate ?? null,
+      packageState: text(definition?.PackageState) || "unavailable"
+    },
+    limitations: INVENTORY_ONLY_LIMITATION
+  });
+  return {
+    model,
+    versionContext: Object.freeze({
+      definitionId: durableId,
+      selectedVersionId,
+      selectedVersionNumber,
+      selectedStatus: status,
+      activeVersionId: text(definition?.ActiveVersionId),
+      activeVersionNumber: definition?.ActiveVersionNumber ?? null,
+      latestVersionId: text(definition?.LatestVersionId),
+      latestVersionNumber: definition?.LatestVersionNumber ?? null,
+      isActive: selectedVersionId && definition?.ActiveVersionId ? selectedVersionId === definition.ActiveVersionId : null,
+      isLatest: selectedVersionId && definition?.LatestVersionId ? selectedVersionId === definition.LatestVersionId : null
+    }),
+    findings: [],
+    evidence: [evidence],
+    relationships: [],
+    inventoryOnly: true,
+    analysisAvailability: "inventory-only",
+    limitation: INVENTORY_ONLY_LIMITATION,
+    detailError: errorSummary(detailError)
+  };
+}
+
 /** Feature service: all Salesforce access flows through the shared capability layer. */
 export class FlowIntelligenceService {
   constructor({
@@ -515,25 +631,49 @@ export class FlowIntelligenceService {
     let metadataRecord = null;
     let flowVersion = null;
     let detailSource = "TOOLING";
+    let detailError = null;
     if (!metadataOnlySelection && isSalesforceId(flowId)) {
-      flowVersion = await this.capabilities.getFlowVersion(flowId, capabilityOptions);
+      try {
+        flowVersion = await this.capabilities.getFlowVersion(flowId, capabilityOptions);
+      } catch (error) {
+        if (!isInventoryDefinition(definition) || !isRecoverableDetailError(error)) throw error;
+        detailError = error;
+      }
     }
     if (!flowVersion && metadataFullName && typeof this.capabilities.getFlowComponent === "function") {
-      metadataRecord = await this.capabilities.getFlowComponent(metadataFullName, capabilityOptions);
-      flowVersion = metadataFlowVersion(metadataFullName, metadataRecord, definition);
-      detailSource = "METADATA";
+      try {
+        metadataRecord = await this.capabilities.getFlowComponent(metadataFullName, capabilityOptions);
+        flowVersion = metadataFlowVersion(metadataFullName, metadataRecord, definition);
+        detailSource = "METADATA";
+      } catch (error) {
+        if (!isInventoryDefinition(definition) || !isRecoverableDetailError(error)) throw error;
+        detailError = error;
+      }
     }
-    if (!flowVersion) throw new Error("Selected Flow version was not found.");
-    const normalizedDefinition = synthesizeDefinition(flowVersion, definitionId, definition);
-    const model = parseFlowMetadata({
-      flowVersion, definition: normalizedDefinition, orgId: this.orgId, scannerCore: this.scannerCore
-    });
-    const data = {model, versionContext: buildVersionContext(flowVersion, normalizedDefinition), ...analyzeFlow(model)};
+    let data;
+    if (!flowVersion && isInventoryDefinition(definition)) {
+      data = buildInventoryOnlyAnalysis({flowId, definitionId, definition, orgId: this.orgId, detailError});
+      detailSource = "INVENTORY";
+    } else {
+      if (!flowVersion) throw detailError || new Error("Selected Flow version was not found.");
+      const normalizedDefinition = synthesizeDefinition(flowVersion, definitionId, definition);
+      const model = parseFlowMetadata({
+        flowVersion, definition: normalizedDefinition, orgId: this.orgId, scannerCore: this.scannerCore
+      });
+      data = {model, versionContext: buildVersionContext(flowVersion, normalizedDefinition), ...analyzeFlow(model)};
+    }
     const timestamp = this.now();
+    let cacheSource = "Salesforce Tooling API: Flow";
+    if (detailSource === "METADATA") {
+      cacheSource = "Salesforce Metadata API: readMetadata Flow";
+    }
+    if (detailSource === "INVENTORY") {
+      cacheSource = "Salesforce REST Query API: FlowDefinitionView inventory-only";
+    }
     await this.cacheStore.set(cacheKey, makeCacheEntry(data, {
       now: timestamp,
       orgId: this.orgId,
-      source: detailSource === "METADATA" ? "Salesforce Metadata API: readMetadata Flow" : "Salesforce Tooling API: Flow"
+      source: cacheSource
     }));
     this.cacheKeys = this.cacheKeys.filter(key => key !== cacheKey);
     this.cacheKeys.push(cacheKey);

@@ -152,11 +152,24 @@ function friendlyError(error, fallback) {
   }
 }
 
-function selectedSalesforceUrl(result, selectedDefinition) {
+function isSalesforceId(value, prefix = null) {
+  return typeof value === "string"
+    && /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(value)
+    && (!prefix || value.startsWith(prefix));
+}
+
+function selectedSalesforceTarget(result, selectedDefinition) {
   if (!sfHost) return null;
+  const setupUrl = `https://${sfHost}/lightning/setup/Flows/home`;
   const id = result?.model?.identity?.definitionId || selectedDefinition?.DurableId;
-  if (!id) return null;
-  return `https://${sfHost}/lightning/setup/Flows/page?address=${encodeURIComponent(`/${id}`)}`;
+  const packageState = String(selectedDefinition?.PackageState || "").toLowerCase();
+  const canDeepLink = !result?.inventoryOnly
+    && selectedDefinition?.IsTemplate !== true
+    && (!packageState || packageState === "unmanaged")
+    && isSalesforceId(id, "300");
+  return canDeepLink
+    ? {url: `https://${sfHost}/lightning/setup/Flows/page?address=${encodeURIComponent(`/${id}`)}`, label: "Open in Salesforce"}
+    : {url: setupUrl, label: "Open Flows Setup"};
 }
 
 function evidenceForReference(result, group, apiName) {
@@ -739,7 +752,7 @@ class App extends React.Component {
     const latestId = versionContext.latestVersionId || flow.LatestVersionId;
     const activeNumber = versionContext.activeVersionNumber ?? flow.ActiveVersionNumber;
     const latestNumber = versionContext.latestVersionNumber ?? flow.LatestVersionNumber;
-    const openUrl = selectedSalesforceUrl(result, flow);
+    const salesforceTarget = selectedSalesforceTarget(result, flow);
     return h("section", {className: "flow-intelligence__card flow-intelligence__selected", "aria-labelledby": "selected-flow-title"},
       h("div", {className: "flow-intelligence__selected-main"},
         h("span", {className: "flow-intelligence__eyebrow"}, "Selected Flow"),
@@ -748,7 +761,8 @@ class App extends React.Component {
         h("div", {className: "flow-intelligence__summary-meta"},
           h("span", {className: "flow-intelligence__badge"}, readableApiValue(identity?.status || flow.Status)),
           h("span", null, readableApiValue(identity?.processType || flow.ProcessType)),
-          h("span", null, `Viewing version ${display(identity?.version ?? (selectedVersionId === activeId ? activeNumber : latestNumber))}`)
+          h("span", null, `Viewing version ${display(identity?.version ?? (selectedVersionId === activeId ? activeNumber : latestNumber))}`),
+          result?.inventoryOnly ? h("span", {className: "flow-intelligence__badge"}, "Inventory only") : null
         )
       ),
       h("div", {className: "flow-intelligence__versions", "aria-label": "Flow versions"},
@@ -761,7 +775,15 @@ class App extends React.Component {
       ),
       h("div", {className: "flow-intelligence__actions"},
         h("button", {type: "button", className: "slds-button slds-button_brand", disabled: flowLoading, onClick: () => this.loadSelected(true)}, "Refresh"),
-        openUrl ? h("a", {className: "slds-button slds-button_neutral", href: openUrl, target: "_blank", rel: "noopener noreferrer"}, "Open in Salesforce") : null
+        salesforceTarget ? h("a", {
+          className: "slds-button slds-button_neutral",
+          href: salesforceTarget.url,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          title: salesforceTarget.label === "Open Flows Setup"
+            ? "This installed or protected Flow cannot be deep-linked safely; open the Salesforce Flows Setup inventory."
+            : "Open this Flow in Salesforce"
+        }, salesforceTarget.label) : null
       )
     );
   }
@@ -793,7 +815,11 @@ class App extends React.Component {
       ["Trigger", readableApiValue(start.triggerType)],
       ["Trigger Object", start.triggerObject],
       ["Last Retrieved", retrieved],
-      ["Data Source", result.cacheState === "fresh" ? "Fresh local cache" : "Live Salesforce Tooling API"]
+      ["Package State", packageStateDisplay(this.state.selectedDefinition?.PackageState)],
+      ["Template", this.state.selectedDefinition?.IsTemplate === true ? "Yes" : "No"],
+      ["Data Source", result.inventoryOnly
+        ? (result.cacheState === "fresh" ? "Fresh FlowDefinitionView inventory cache" : "Live Salesforce FlowDefinitionView inventory")
+        : (result.cacheState === "fresh" ? "Fresh local cache" : "Live Salesforce Flow metadata")]
     ];
     return h("div", {className: "flow-intelligence__facts"}, facts.map(([name, value]) =>
       h("div", {className: "flow-intelligence__fact", key: name},
@@ -802,6 +828,11 @@ class App extends React.Component {
   }
 
   renderLogic(result) {
+    if (result.inventoryOnly) {
+      return h("div", {className: "flow-intelligence__inline-empty"},
+        h("strong", null, "Flow logic is unavailable."),
+        h("span", null, result.limitation));
+    }
     const {start, elements} = result.model;
     return h("div", {className: "flow-intelligence__logic"},
       h("div", {className: "flow-intelligence__logic-note"},
@@ -842,6 +873,11 @@ class App extends React.Component {
   }
 
   renderDependencies(result) {
+    if (result.inventoryOnly) {
+      return h("div", {className: "flow-intelligence__inline-empty"},
+        h("strong", null, "Dependency analysis is unavailable."),
+        h("span", null, result.limitation));
+    }
     return h("div", {className: "flow-intelligence__groups"}, REFERENCE_GROUPS.map(([group, label]) => {
       const verified = (result.model.references[group] || []).map(apiName => ({
         apiName,
@@ -860,6 +896,11 @@ class App extends React.Component {
   }
 
   renderRisks(result) {
+    if (result.inventoryOnly) {
+      return h("div", {className: "flow-intelligence__inline-empty"},
+        h("strong", null, "Deterministic findings are unavailable."),
+        h("span", null, result.limitation));
+    }
     const evidenceById = new Map((result.evidence || []).map(item => [item.id, item]));
     return h("div", {className: "flow-intelligence__findings"}, result.findings.length
       ? result.findings.map((finding, index) => h("article", {
@@ -879,6 +920,11 @@ class App extends React.Component {
   }
 
   renderSource(result) {
+    if (result.inventoryOnly) {
+      return h("div", {className: "flow-intelligence__inline-empty"},
+        h("strong", null, "Flow source metadata is unavailable."),
+        h("span", null, result.limitation));
+    }
     return h("div", {className: "flow-intelligence__source"},
       h("div", {className: "flow-intelligence__source-heading"},
         h("div", null, h("h2", null, "Salesforce Flow metadata"),
@@ -902,6 +948,8 @@ class App extends React.Component {
     if (tab === "risks") content = this.renderRisks(result);
     if (tab === "source") content = this.renderSource(result);
     return h("section", {className: "flow-intelligence__card flow-intelligence__workspace"},
+      result.inventoryOnly ? h("div", {className: "flow-intelligence__notice", role: "status"},
+        h("strong", null, "Inventory-only Flow information. "), result.limitation) : null,
       h("div", {className: "flow-intelligence__tabs", role: "tablist", "aria-label": "Flow Intelligence sections"},
         TABS.map(([key, label], index) => h("button", {
           id: `flow-tab-${key}`,
