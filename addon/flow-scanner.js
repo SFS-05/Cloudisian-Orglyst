@@ -2299,6 +2299,14 @@ class App extends React.Component {
             )
           )
           ),
+          h("div", {
+            key: "flow-intelligence",
+            className: "slds-builder-header__utilities-item slds-p-top_x-small slds-p-horizontal_x-small"
+          }, h("a", {
+            className: "slds-button slds-button_neutral",
+            href: `flow-intelligence.html?host=${encodeURIComponent(sfHost)}&flowDefId=${encodeURIComponent(this.flowScanner?.flowDefId || "")}&flowId=${encodeURIComponent(this.flowScanner?.flowId || "")}`,
+            title: "Open Flow Intelligence"
+          }, "Flow Intelligence")),
           isOptionEnabled("flow-agentforce", this.state.hideButtonsOption) && h("div", {
             key: "einstiein-btn",
             className: "slds-builder-header__utilities-item slds-p-top_x-small slds-p-horizontal_x-small sfir-border-none"

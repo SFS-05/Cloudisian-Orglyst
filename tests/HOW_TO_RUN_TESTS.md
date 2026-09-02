@@ -10,6 +10,7 @@ This guide explains how to set up and run the Playwright end-to-end tests for Sa
 - [Required Salesforce Org Data](#required-salesforce-org-data)
 - [Test Configuration](#test-configuration)
 - [Available Test Commands](#available-test-commands)
+- [Unit Tests (Shared Intelligence Core)](#unit-tests-shared-intelligence-core)
 - [CI/CD Integration](#cicd-integration)
 - [Troubleshooting](#troubleshooting)
 
@@ -186,6 +187,25 @@ sf data query --query "SELECT Id, VersionNumber, Status FROM Flow WHERE Definiti
 ```
 
 Update `flowDefId` and `flowId` in `test-constants.local.js` with the IDs.
+
+## Unit Tests (Shared Intelligence Core)
+
+The shared intelligence core (`addon/shared/*`) ships with Node-runnable unit
+tests so the pure logic (models, planner, cache, storage, error normalization)
+can be verified without a browser or a Salesforce org.
+
+```bash
+npm run test:unit
+# or directly: node --test tests/unit/cache.test.mjs tests/unit/capability-layer.test.mjs tests/unit/errors.test.mjs tests/unit/flow-intelligence-service.test.mjs tests/unit/idb.test.mjs tests/unit/models.test.mjs tests/unit/request-planner.test.mjs tests/unit/storage.test.mjs
+```
+
+Test files live in `tests/unit/*.test.mjs` and import the shared modules through
+`addon/shared/index.js`. The folder is covered by the phase gates (Phase 1+):
+write or extend these tests alongside any change to the shared core.
+
+> Note: `addon/shared/package.json` scopes ES-module semantics to that folder so
+> Node can load the shared modules while the rest of the repo (CommonJS scripts,
+> browser pages) is unaffected.
 
 ## CI/CD Integration
 

@@ -1,0 +1,852 @@
+:root {
+  color-scheme: light;
+  --fi-navy: #032d60;
+  --fi-blue: #0176d3;
+  --fi-blue-dark: #014486;
+  --fi-border: #c9c9c9;
+  --fi-border-light: #e5e5e5;
+  --fi-text: #181818;
+  --fi-muted: #5c5c5c;
+  --fi-surface: #fff;
+  --fi-canvas: #f3f3f3;
+}
+
+html,
+body,
+#root,
+.flow-intelligence {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--fi-text);
+  background: var(--fi-canvas);
+}
+
+.flow-intelligence {
+  min-height: 100vh;
+  background: var(--fi-canvas);
+}
+
+.flow-intelligence__page {
+  width: min(1180px, calc(100% - 2rem));
+  margin: 0 auto;
+  padding: 4.75rem 0 2rem;
+}
+
+.flow-intelligence__card,
+.flow-intelligence__state {
+  margin-bottom: 1rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .25rem;
+  background: var(--fi-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+
+.flow-intelligence__selector-card {
+  position: relative;
+  z-index: 3;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.flow-intelligence__section-heading,
+.flow-intelligence__source-heading,
+.flow-intelligence__finding-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.flow-intelligence__section-heading {
+  margin-bottom: .75rem;
+}
+
+.flow-intelligence__section-heading h1,
+.flow-intelligence__source-heading h2,
+.flow-intelligence__state h2,
+.flow-intelligence__selected h2,
+.flow-intelligence__finding h3 {
+  margin: 0;
+  color: var(--fi-navy);
+  font-weight: 700;
+}
+
+.flow-intelligence__section-heading h1,
+.flow-intelligence__selected h2 {
+  font-size: 1.15rem;
+}
+
+.flow-intelligence__section-heading p,
+.flow-intelligence__source-heading p,
+.flow-intelligence__state p {
+  margin: .2rem 0 0;
+  color: var(--fi-muted);
+}
+
+.flow-intelligence__input-label,
+.flow-intelligence__eyebrow {
+  display: block;
+  margin-bottom: .3rem;
+  color: #444;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .025em;
+  text-transform: uppercase;
+}
+
+.flow-intelligence__combobox {
+  position: relative;
+  max-width: 46rem;
+}
+
+.flow-intelligence__search {
+  height: 2.5rem;
+  padding-right: 2.25rem;
+  border-color: #939393;
+  background: #fff;
+  font-size: .9rem;
+}
+
+.flow-intelligence__search:focus,
+.flow-intelligence button:focus-visible,
+.flow-intelligence a:focus-visible,
+.flow-intelligence summary:focus-visible {
+  outline: 2px solid var(--fi-blue);
+  outline-offset: 2px;
+}
+
+.flow-intelligence__options {
+  position: absolute;
+  top: calc(100% + .25rem);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  max-height: 22rem;
+  overflow-y: auto;
+  border: 1px solid #939393;
+  border-radius: .25rem;
+  background: #fff;
+  box-shadow: 0 .35rem .8rem rgba(0, 0, 0, .18);
+}
+
+.flow-intelligence__option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .65rem .75rem;
+  border: 0;
+  border-bottom: 1px solid var(--fi-border-light);
+  color: var(--fi-text);
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flow-intelligence__option:last-child {
+  border-bottom: 0;
+}
+
+.flow-intelligence__option:hover,
+.flow-intelligence__option.is-highlighted,
+.flow-intelligence__option[aria-selected="true"] {
+  background: #eef4ff;
+}
+
+.flow-intelligence__option:disabled {
+  color: #747474;
+  background: #f7f7f7;
+  cursor: not-allowed;
+}
+
+.flow-intelligence__option-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.flow-intelligence__option-main strong,
+.flow-intelligence__option-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-intelligence__option-main span,
+.flow-intelligence__option-meta {
+  color: var(--fi-muted);
+  font-size: .75rem;
+}
+
+.flow-intelligence__option-meta,
+.flow-intelligence__summary-meta,
+.flow-intelligence__version-actions,
+.flow-intelligence__actions,
+.flow-intelligence__source-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+
+.flow-intelligence__option-meta {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+.flow-intelligence__badge,
+.flow-intelligence__severity,
+.flow-intelligence__count,
+.flow-intelligence__node-type,
+.flow-intelligence__branch {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  font-size: .7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.flow-intelligence__badge {
+  padding: .25rem .45rem;
+  color: #014486;
+  background: #eaf5fe;
+}
+
+.flow-intelligence__no-options,
+.flow-intelligence__inline-empty,
+.flow-intelligence__notice,
+.flow-intelligence__inline-status {
+  margin: .75rem 0 0;
+  padding: .75rem;
+  border-radius: .25rem;
+}
+
+.flow-intelligence__no-options {
+  margin: 0;
+  color: var(--fi-muted);
+}
+
+.flow-intelligence__inline-empty {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  border: 1px dashed var(--fi-border);
+  color: var(--fi-muted);
+  background: #fafaf9;
+}
+
+.flow-intelligence__notice {
+  border-left: 3px solid #0176d3;
+  color: #444;
+  background: #eef4ff;
+  font-size: .8rem;
+}
+
+.flow-intelligence__inline-status {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  color: var(--fi-muted);
+  background: #fafaf9;
+}
+
+.flow-intelligence__freshness {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .65rem;
+  color: var(--fi-muted);
+  font-size: .75rem;
+}
+
+.flow-intelligence__freshness-source {
+  padding-left: .5rem;
+  border-left: 1px solid var(--fi-border);
+  font-weight: 700;
+}
+
+.flow-intelligence__diagnostics {
+  margin-top: .75rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .25rem;
+  color: var(--fi-muted);
+  background: #fafaf9;
+  font-size: .75rem;
+}
+
+.flow-intelligence__diagnostics summary {
+  color: var(--fi-navy);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.flow-intelligence__diagnostic-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-top: .75rem;
+  padding: .55rem .65rem;
+  border-left: 3px solid var(--fi-blue);
+  color: var(--fi-text);
+  background: #eef4ff;
+}
+
+.flow-intelligence__diagnostic-state--empty {
+  border-left-color: #8c4b02;
+  background: #fff7e6;
+}
+
+.flow-intelligence__diagnostic-state--error {
+  border-left-color: #ba0517;
+  background: #fef1ee;
+}
+
+.flow-intelligence__diagnostics h3 {
+  margin: 1rem 0 .35rem;
+  color: var(--fi-navy);
+  font-size: .8rem;
+}
+
+.flow-intelligence__diagnostic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: .5rem;
+  margin-top: .75rem;
+}
+
+.flow-intelligence__diagnostic-grid span {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+}
+
+.flow-intelligence__diagnostics p {
+  margin: .65rem 0 .25rem;
+}
+
+.flow-intelligence__diagnostics pre {
+  overflow-x: auto;
+  margin: 0;
+  padding: .5rem;
+  border-radius: .2rem;
+  color: var(--fi-text);
+  background: #fff;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.flow-intelligence__diagnostic-table {
+  width: 100%;
+  margin-top: .75rem;
+  border-collapse: collapse;
+  color: var(--fi-text);
+  background: #fff;
+}
+
+.flow-intelligence__diagnostic-table th,
+.flow-intelligence__diagnostic-table td {
+  padding: .4rem .5rem;
+  border: 1px solid var(--fi-border-light);
+  text-align: left;
+  vertical-align: top;
+}
+
+.flow-intelligence__diagnostic-samples {
+  display: grid;
+  gap: .35rem;
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.flow-intelligence__diagnostic-samples li span {
+  display: block;
+}
+
+.flow-intelligence__diagnostic-help {
+  font-style: italic;
+}
+
+.flow-intelligence__spinner {
+  display: inline-block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+  border: 2px solid #c9c9c9;
+  border-top-color: var(--fi-blue);
+  border-radius: 50%;
+  animation: flow-intelligence-spin .8s linear infinite;
+}
+
+@keyframes flow-intelligence-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-intelligence__spinner { animation: none; border-top-color: #c9c9c9; }
+}
+
+.flow-intelligence__selected {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1.5fr) minmax(18rem, 1fr) auto;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1rem 1.25rem;
+  border-top: 3px solid var(--fi-blue);
+}
+
+.flow-intelligence__selected code {
+  display: inline-block;
+  margin-top: .15rem;
+  color: #444;
+  background: transparent;
+}
+
+.flow-intelligence__summary-meta {
+  margin-top: .6rem;
+  color: var(--fi-muted);
+  font-size: .8rem;
+}
+
+.flow-intelligence__versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(6rem, 1fr));
+  gap: .5rem;
+}
+
+.flow-intelligence__versions > div:not(.flow-intelligence__version-actions) {
+  display: flex;
+  flex-direction: column;
+  padding: .5rem .65rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .2rem;
+  background: #fafaf9;
+}
+
+.flow-intelligence__versions span {
+  color: var(--fi-muted);
+  font-size: .7rem;
+}
+
+.flow-intelligence__versions strong {
+  margin-top: .1rem;
+  color: var(--fi-navy);
+  font-size: 1rem;
+}
+
+.flow-intelligence__version-actions {
+  grid-column: 1 / -1;
+}
+
+.flow-intelligence__actions {
+  justify-content: flex-end;
+}
+
+.flow-intelligence__state {
+  display: flex;
+  min-height: 10rem;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+}
+
+.flow-intelligence__selector-card .flow-intelligence__state {
+  min-height: auto;
+  margin: 1rem 0 0;
+  justify-content: flex-start;
+  border-color: #ba0517;
+  box-shadow: none;
+}
+
+.flow-intelligence__state-icon {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--fi-navy);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.flow-intelligence__state--error .flow-intelligence__state-icon {
+  background: #ba0517;
+}
+
+.flow-intelligence__state-body {
+  max-width: 44rem;
+}
+
+.flow-intelligence__state-body .slds-button {
+  margin-top: .75rem;
+}
+
+.flow-intelligence__technical {
+  margin-top: .75rem;
+}
+
+.flow-intelligence summary {
+  color: var(--fi-blue-dark);
+  cursor: pointer;
+}
+
+.flow-intelligence__technical pre,
+.flow-intelligence__evidence pre {
+  max-height: 12rem;
+  margin-top: .5rem;
+  padding: .65rem;
+  overflow: auto;
+  border: 1px solid var(--fi-border-light);
+  color: #181818;
+  background: #fafaf9;
+  font: .75rem/1.45 Consolas, Monaco, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.flow-intelligence__workspace {
+  overflow: hidden;
+}
+
+.flow-intelligence__tabs {
+  display: flex;
+  padding: 0 1rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--fi-border);
+  background: #fafaf9;
+}
+
+.flow-intelligence__tabs button {
+  min-height: 2.9rem;
+  padding: 0 1rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: #444;
+  background: transparent;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.flow-intelligence__tabs button:hover {
+  color: var(--fi-blue-dark);
+  background: #eef4ff;
+}
+
+.flow-intelligence__tabs button.is-active {
+  border-bottom-color: var(--fi-blue);
+  color: var(--fi-navy);
+}
+
+.flow-intelligence__tabpanel {
+  min-height: 18rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.flow-intelligence__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.flow-intelligence__fact {
+  min-height: 4.5rem;
+  padding: .75rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .2rem;
+  background: #fafaf9;
+}
+
+.flow-intelligence__fact span,
+.flow-intelligence__fact strong {
+  display: block;
+}
+
+.flow-intelligence__fact span {
+  margin-bottom: .25rem;
+  color: var(--fi-muted);
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .025em;
+  text-transform: uppercase;
+}
+
+.flow-intelligence__fact strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.flow-intelligence__logic-note {
+  margin-bottom: .85rem;
+  padding: .6rem .75rem;
+  border-left: 3px solid var(--fi-blue);
+  color: var(--fi-muted);
+  background: #eef4ff;
+  font-size: .8rem;
+}
+
+.flow-intelligence__tree {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 1.6rem;
+  list-style: none;
+}
+
+.flow-intelligence__tree::before {
+  position: absolute;
+  top: .8rem;
+  bottom: .8rem;
+  left: .55rem;
+  width: 2px;
+  background: #b0c4df;
+  content: "";
+}
+
+.flow-intelligence__node {
+  position: relative;
+  margin: 0 0 .65rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .2rem;
+  background: #fff;
+}
+
+.flow-intelligence__node::before {
+  position: absolute;
+  top: 1rem;
+  left: -1.35rem;
+  width: .7rem;
+  height: .7rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--fi-blue);
+  box-shadow: 0 0 0 1px #b0c4df;
+  content: "";
+}
+
+.flow-intelligence__node--start {
+  border-color: #9ac3e8;
+  background: #eef4ff;
+}
+
+.flow-intelligence__node summary {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+
+.flow-intelligence__node-type {
+  min-width: 5rem;
+  justify-content: center;
+  padding: .25rem .45rem;
+  color: #fff;
+  background: var(--fi-navy);
+  text-transform: uppercase;
+}
+
+.flow-intelligence__connectors {
+  margin: .65rem 0 0 5.6rem;
+  padding-left: 1rem;
+  color: #444;
+}
+
+.flow-intelligence__connectors li {
+  margin-top: .3rem;
+}
+
+.flow-intelligence__branch {
+  margin-right: .4rem;
+  padding: .2rem .4rem;
+  color: #5c3b00;
+  background: #f9e3b6;
+}
+
+.flow-intelligence__groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.flow-intelligence__dependency-group {
+  padding: .8rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .2rem;
+  background: #fafaf9;
+}
+
+.flow-intelligence__dependency-group h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 .55rem;
+  color: var(--fi-navy);
+  font-size: .9rem;
+}
+
+.flow-intelligence__count {
+  min-width: 1.35rem;
+  justify-content: center;
+  padding: .2rem;
+  color: #fff;
+  background: #5c5c5c;
+}
+
+.flow-intelligence__dependency-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow-intelligence__dependency-group li {
+  padding: .4rem 0;
+  border-top: 1px solid var(--fi-border-light);
+  overflow-wrap: anywhere;
+}
+
+.flow-intelligence__evidence {
+  margin-top: .55rem;
+  padding: .65rem;
+  border: 1px solid var(--fi-border-light);
+  border-radius: .2rem;
+  background: #fff;
+}
+
+.flow-intelligence__evidence dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  margin: 0;
+}
+
+.flow-intelligence__evidence dl div {
+  min-width: 0;
+}
+
+.flow-intelligence__evidence dt {
+  color: var(--fi-muted);
+  font-size: .68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.flow-intelligence__evidence dd {
+  margin: .1rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.flow-intelligence__limitation {
+  margin: .55rem 0 0;
+  color: var(--fi-muted);
+  font-size: .75rem;
+}
+
+.flow-intelligence__findings {
+  display: grid;
+  gap: .65rem;
+}
+
+.flow-intelligence__finding {
+  padding: .8rem 1rem;
+  border: 1px solid var(--fi-border-light);
+  border-left: 4px solid #706e6b;
+  border-radius: .2rem;
+  background: #fff;
+}
+
+.flow-intelligence__finding--medium { border-left-color: #fe9339; }
+.flow-intelligence__finding--low { border-left-color: #2e844a; }
+.flow-intelligence__finding--unknown { border-left-color: #706e6b; }
+
+.flow-intelligence__finding-heading {
+  justify-content: flex-start;
+  align-items: center;
+  gap: .55rem;
+}
+
+.flow-intelligence__finding h3 {
+  font-size: .9rem;
+}
+
+.flow-intelligence__finding > p {
+  margin: .35rem 0 .55rem;
+}
+
+.flow-intelligence__severity {
+  min-width: 4.5rem;
+  justify-content: center;
+  padding: .3rem .45rem;
+  color: #181818;
+  background: #ecebea;
+}
+
+.flow-intelligence__finding--medium .flow-intelligence__severity { background: #f9e3b6; }
+.flow-intelligence__finding--low .flow-intelligence__severity { background: #cdefc4; }
+
+.flow-intelligence__source-heading {
+  align-items: center;
+  margin-bottom: .75rem;
+}
+
+.flow-intelligence__source-heading h2 {
+  font-size: 1rem;
+}
+
+.flow-intelligence__raw {
+  max-height: 32rem;
+  margin: 0;
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid #747474;
+  border-radius: .2rem;
+  color: #f3f3f3;
+  background: #181818;
+  font: .78rem/1.55 Consolas, Monaco, monospace;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.flow-intelligence__muted {
+  color: var(--fi-muted);
+}
+
+@media (max-width: 800px) {
+  .flow-intelligence__page {
+    width: calc(100% - 1rem);
+    padding-top: 4.25rem;
+  }
+
+  .flow-intelligence__selected {
+    grid-template-columns: 1fr;
+  }
+
+  .flow-intelligence__actions {
+    justify-content: flex-start;
+  }
+
+  .flow-intelligence__facts,
+  .flow-intelligence__groups {
+    grid-template-columns: 1fr;
+  }
+
+  .flow-intelligence__option {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: .35rem;
+  }
+
+  .flow-intelligence__option-meta {
+    justify-content: flex-start;
+  }
+
+  .flow-intelligence__evidence dl {
+    grid-template-columns: 1fr;
+  }
+}

@@ -393,6 +393,11 @@ test.describe("Popup", () => {
       await expect(page.frameLocator(".insext-popup").locator("a:has-text('Field Creator')")).toBeVisible();
       await expect(page.frameLocator(".insext-popup").locator("a:has-text('Download Metadata')")).toBeVisible();
 
+      // Flow Intelligence is a global tool: it must not depend on selecting a
+      // Flow record in the Objects tab before the user can reach it.
+      await expect(page.frameLocator(".insext-popup").getByText("Intelligence", {exact: true})).toBeVisible();
+      await expect(page.frameLocator(".insext-popup").locator("a:has-text('Flow Intelligence')")).toBeVisible();
+
       // Verify Platform Tools section
       await expect(page.frameLocator(".insext-popup").locator("text=Platform Tools")).toBeVisible();
       await expect(page.frameLocator(".insext-popup").locator("a:has-text('REST Explorer')")).toBeVisible();
@@ -436,6 +441,19 @@ test.describe("Popup", () => {
       // Verify href contains data-import.html
       const href = await importLink.getAttribute("href");
       expect(href).toContain("data-import.html");
+    });
+
+    test("Flow Intelligence is visible and opens its dedicated page", async ({page, extensionId}) => {
+      await initPopupPage(page, extensionId);
+      const flowIntelligenceLink = page.frameLocator(".insext-popup").locator("a:has-text('Flow Intelligence')");
+      await expect(flowIntelligenceLink).toBeVisible();
+      await expect(flowIntelligenceLink).toHaveAttribute("href", /flow-intelligence\.html\?host=/);
+
+      await Promise.all([
+        page.waitForURL(/flow-intelligence\.html\?host=/),
+        flowIntelligenceLink.click()
+      ]);
+      await expect(page.locator("text=Flow Intelligence").first()).toBeVisible();
     });
 
     test("Click REST Explorer Link", async ({page, extensionId}) => {

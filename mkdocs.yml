@@ -101,5 +101,16 @@ nav:
       - Donate: donate.md
       - Developer Notes: dev-notes.md
 
+  - Architecture:
+      - Overview: architecture/index.md
+      - Baseline: architecture/architecture-baseline.md
+      - Phase 1 — Shared Foundation: architecture/phase1-foundation.md
+      - Flow Intelligence: architecture/flow-intelligence.md
+      - Feature Dependency Map: architecture/feature-dependency-map.md
+      - Salesforce API Capability Map: architecture/salesforce-api-capability-map.md
+      - Storage Map: architecture/storage-map.md
+      - UI Integration Map: architecture/ui-integration-map.md
+      - Risk & Constraint Register: architecture/risk-constraint-register.md
+
 copyright: |
   &copy; 2025 <a href="https://github.com/tprouvot" target="_blank" rel="noopener">Thomas Prouvot</a>

@@ -87,6 +87,7 @@
         "options.html",
         "event-monitor.html",
         "flow-scanner.html",
+        "flow-intelligence.html",
         "debug-log.html"
       ],
       "matches": [
@@ -169,6 +170,9 @@
     },
     "flow-scanner": {
       "description": "Flow Scanner"
+    },
+    "flow-intelligence": {
+      "description": "Flow Intelligence"
     },
     "debug-log": {
       "description": "Logs Viewer"

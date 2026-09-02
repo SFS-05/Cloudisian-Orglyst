@@ -117,7 +117,7 @@ export let sfConn = {
     return tokenData.access_token;
   },
 
-  async rest(url, {logErrors = true, method = "GET", api = "normal", body = undefined, bodyType = "json", responseType = "json", headers = {}, progressHandler = null, useCache = true} = {}, rawResponse) {
+  async rest(url, {logErrors = true, method = "GET", api = "normal", body = undefined, bodyType = "json", responseType = "json", headers = {}, progressHandler = null, useCache = true, responseMeta = null} = {}, rawResponse) {
     if (!this.instanceHostname) {
       throw new Error("Instance Hostname not found");
     }
@@ -193,6 +193,10 @@ export let sfConn = {
 
     // Calculate duration and track statistics
     const duration = performance.now() - startTime;
+    if (responseMeta && typeof responseMeta === "object") {
+      responseMeta.status = xhr.status;
+      responseMeta.durationMs = duration;
+    }
     let errorMessage = null;
 
     if (rawResponse){
@@ -208,6 +212,7 @@ export let sfConn = {
       let err = new Error();
       err.name = "SalesforceRestError";
       err.message = errorMessage;
+      err.status = xhr.status;
       throw err;
     } else if (xhr.status == 401) {
       let error = xhr.response.length > 0 ? xhr.response[0].message : "New access token needed";
@@ -221,6 +226,7 @@ export let sfConn = {
       let err = new Error();
       err.name = "Unauthorized";
       err.message = error;
+      err.status = xhr.status;
       throw err;
     } else if (xhr.status == 403) {
       let error = xhr.response.length > 0 ? xhr.response[0].message : "Error";
@@ -231,11 +237,16 @@ export let sfConn = {
       let err = new Error();
       err.name = "Forbidden";
       err.message = error;
+      err.status = xhr.status;
       throw err;
     } else {
       if (!logErrors) { console.error("Received error response from Salesforce REST API", xhr); }
       let err = new Error();
       err.name = "SalesforceRestError";
+      // Preserve the transport status for consumers that normalize errors
+      // (for example the shared intelligence capability layer). Existing
+      // callers continue to receive the same error type/message/detail.
+      err.status = xhr.status;
       err.detail = xhr.response;
       try {
         errorMessage = err.detail.map(err => `${err.errorCode}: ${err.message}${err.fields && err.fields.length > 0 ? ` [${err.fields.join(", ")}]` : ""}`).join("\n");
@@ -287,7 +298,7 @@ export let sfConn = {
     return wsdl;
   },
 
-  async soap(wsdl, method, args, {headers} = {}) {
+  async soap(wsdl, method, args, {headers, responseMeta = null} = {}) {
     if (!this.instanceHostname || !this.sessionId) {
       throw new Error("Session not found");
     }
@@ -334,6 +345,10 @@ export let sfConn = {
 
     // Calculate duration and track statistics
     const duration = performance.now() - startTime;
+    if (responseMeta && typeof responseMeta === "object") {
+      responseMeta.status = xhr.status;
+      responseMeta.durationMs = duration;
+    }
     let errorMessage = null;
 
     if (xhr.status == 200) {

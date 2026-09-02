@@ -592,6 +592,38 @@ class App extends React.PureComponent {
                 className:
                 "slds-size_1-of-1 slds-p-left_x-small slds-m-vertical_xx-small",
               },
+              h("strong", {}, "Intelligence")
+            ),
+            h(
+              "div",
+              {
+                className:
+                "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
+              },
+              h(
+                "a",
+                {
+                  ref: "flowIntelligenceBtn",
+                  href: "flow-intelligence.html?" + hostArg,
+                  target: linkTarget,
+                  className: "page-button slds-button slds-button_neutral",
+                },
+                "Flow Intelligence"
+              )
+            )
+          ),
+          h(
+            "div",
+            {
+              className:
+              "slds-grid slds-wrap slds-p-vertical_x-small slds-p-horizontal_xx-small slds-border_bottom",
+            },
+            h(
+              "p",
+              {
+                className:
+                "slds-size_1-of-1 slds-p-left_x-small slds-m-vertical_xx-small",
+              },
               h("strong", {}, "Platform Tools")
             ),
             isOptionEnabled("org-limits", hideButtonsOption)
@@ -4008,6 +4040,9 @@ class AllDataSelection extends React.PureComponent {
     return `flow-scanner.html?host=${this.props.sfHost}&flowDefId=${this.state.flowDefinitionId}&flowId=${this.props.selectedValue.recordId}`;
 
   }
+  getFlowIntelligenceUrl() {
+    return `flow-intelligence.html?host=${this.props.sfHost}&flowDefId=${this.state.flowDefinitionId}&flowId=${this.props.selectedValue.recordId}`;
+  }
   getFlowCompareUrl() {
     return getFlowCompareUrl(this.props.sfHost, this.props.selectedValue.recordId);
   }
@@ -4424,6 +4459,18 @@ class AllDataSelection extends React.PureComponent {
                 "button page-button slds-button slds-button_neutral slds-m-top_xx-small slds-m-bottom_xx-small",
           },
           "Flow Scanner"
+        )
+        : null,
+      flowDefinitionId
+        ? h(
+          "a",
+          {
+            href: this.getFlowIntelligenceUrl(),
+            target: linkTarget,
+            className:
+                "button page-button slds-button slds-button_neutral slds-m-top_xx-small slds-m-bottom_xx-small",
+          },
+          "Flow Intelligence"
         )
         : null,
       flowDefinitionId

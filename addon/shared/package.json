@@ -1,0 +1,10 @@
+{
+  "name": "sfir-shared-intelligence",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared intelligence core for Salesforce Inspector Reloaded (import-pure ES modules). Declaring ESM scope here lets Node import these modules for unit tests without changing the repo-wide CommonJS scripts.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
