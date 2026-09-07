@@ -76,6 +76,7 @@ test.describe("Options", () => {
       await expect(page.locator("a[role='tab']:has-text('Enable Logs')")).toBeVisible();
       await expect(page.locator("a[role='tab']:has-text('Metadata')")).toBeVisible();
       await expect(page.locator("a[role='tab']:has-text('Flow Scanner')")).toBeVisible();
+      await expect(page.locator("a[role='tab']:has-text('Contextual AI')")).toBeVisible();
       await expect(page.locator("a[role='tab']:has-text('Custom Shortcuts')")).toBeVisible();
     });
 
@@ -337,6 +338,18 @@ test.describe("Options", () => {
 
       // Verify value is changed
       await expect(namingSelect).toHaveValue("underscore");
+    });
+  });
+
+  test.describe("Contextual AI", () => {
+    test("configures the host-scoped Salesforce Prompt Template name", async ({page, extensionId}) => {
+      await initOptionsPage(page, extensionId, null, "Contextual AI");
+      const storageKey = `${mockHost}_contextualAiPrompt`;
+      const input = page.locator(`[id="${storageKey}"]`);
+      await expect(input).toHaveValue("ContextualExplain");
+      await input.fill("Org_Contextual_Explain");
+      await expect.poll(() => page.evaluate(key => localStorage.getItem(key), storageKey))
+        .toBe("Org_Contextual_Explain");
     });
   });
 
@@ -660,4 +673,3 @@ test.describe("Options", () => {
     });
   });
 });
-

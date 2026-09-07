@@ -88,6 +88,9 @@
         "event-monitor.html",
         "flow-scanner.html",
         "flow-intelligence.html",
+        "likely-unused.html",
+        "permission-analysis.html",
+        "metadata-360.html",
         "debug-log.html"
       ],
       "matches": [
@@ -173,6 +176,15 @@
     },
     "flow-intelligence": {
       "description": "Flow Intelligence"
+    },
+    "likely-unused": {
+      "description": "Likely Unused Metadata"
+    },
+    "permission-analysis": {
+      "description": "Permission Analysis"
+    },
+    "metadata-360": {
+      "description": "Metadata 360"
     },
     "debug-log": {
       "description": "Logs Viewer"

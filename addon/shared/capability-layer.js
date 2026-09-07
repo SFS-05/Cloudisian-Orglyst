@@ -41,6 +41,21 @@ const SAFE_METADATA_RETRY_METHODS = new Set([
   "describeMetadata", "readMetadata", "listMetadata", "checkRetrieveStatus", "checkDeployStatus"
 ]);
 
+const SUPPORTED_SYSTEM_PERMISSION_FIELDS = new Set([
+  "PermissionsModifyAllData",
+  "PermissionsViewAllData",
+  "PermissionsManageUsers",
+  "PermissionsCustomizeApplication",
+  "PermissionsApiEnabled"
+]);
+
+export const METADATA_360_SEARCH_TYPES = Object.freeze([
+  "Flow", "ApexClass", "ApexTrigger", "CustomObject", "CustomField", "ValidationRule", "Layout",
+  "PermissionSet", "Profile", "User", "RecordType", "LightningWebComponent", "AuraComponent",
+  "EmailTemplate", "CustomLabel", "StaticResource"
+]);
+const METADATA_360_SEARCH_TYPE_SET = new Set(METADATA_360_SEARCH_TYPES);
+
 // Match REST Explorer's proven normal-API GET path. Flow Intelligence consumes
 // parsed JSON instead of the raw XHR because the capability layer owns
 // pagination and response normalization.
@@ -636,6 +651,136 @@ export class SalesforceCapabilityLayer {
     return records.find(record => record?.fullName === name) || records[0] || null;
   }
 
+  /**
+   * Lightweight inventories used by Likely Unused Metadata. These contracts
+   * deliberately omit source/Metadata bodies; deep inspection is lazy.
+   */
+  async listCustomFields(options = {}) {
+    const result = await this._queryToolingWithFieldFallback([
+      "SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId, ManageableState FROM CustomField ORDER BY DeveloperName",
+      "SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId FROM CustomField ORDER BY DeveloperName",
+      "SELECT Id, DeveloperName, TableEnumOrId FROM CustomField ORDER BY DeveloperName"
+    ], {...options, allPages: true}, "unused-custom-fields", "unused-custom-fields");
+    const objectIds = [...new Set((result.records || []).map(record => record.TableEnumOrId)
+      .filter(value => typeof value === "string" && /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(value)))];
+    const objectNames = new Map();
+    for (let offset = 0; offset < objectIds.length; offset += 100) {
+      const ids = objectIds.slice(offset, offset + 100);
+      const objects = await this.queryTooling(
+        `SELECT Id, DeveloperName, NamespacePrefix FROM CustomObject WHERE Id IN (${toSoqlIdList(ids)})`,
+        {key: `unused-custom-field-objects:${ids.join(",")}`, ...options}
+      );
+      for (const object of objects.records || []) {
+        const name = object.NamespacePrefix
+          ? `${object.NamespacePrefix}__${object.DeveloperName}` : object.DeveloperName;
+        if (name) objectNames.set(object.Id, name);
+      }
+    }
+    return {
+      ...result,
+      records: (result.records || []).map(record => ({
+        ...record,
+        EntityDefinition: objectNames.has(record.TableEnumOrId)
+          ? {QualifiedApiName: objectNames.get(record.TableEnumOrId)} : record.EntityDefinition
+      }))
+    };
+  }
+
+  listApexClasses(options = {}) {
+    return this._queryToolingWithFieldFallback([
+      "SELECT Id, Name, NamespacePrefix, Status, LastModifiedDate FROM ApexClass ORDER BY Name",
+      "SELECT Id, Name, NamespacePrefix, Status FROM ApexClass ORDER BY Name",
+      "SELECT Id, Name, NamespacePrefix FROM ApexClass ORDER BY Name"
+    ], {...options, allPages: true}, "unused-apex-classes", "unused-apex-classes");
+  }
+
+  listApexTriggers(options = {}) {
+    return this._queryToolingWithFieldFallback([
+      "SELECT Id, Name, NamespacePrefix, Status, TableEnumOrId, LastModifiedDate FROM ApexTrigger ORDER BY Name",
+      "SELECT Id, Name, NamespacePrefix, Status, TableEnumOrId FROM ApexTrigger ORDER BY Name",
+      "SELECT Id, Name, NamespacePrefix FROM ApexTrigger ORDER BY Name"
+    ], {...options, allPages: true}, "unused-apex-triggers", "unused-apex-triggers");
+  }
+
+  listValidationRules(options = {}) {
+    return this._queryToolingWithFieldFallback([
+      "SELECT Id, ValidationName, NamespacePrefix, EntityDefinition.QualifiedApiName, Active, LastModifiedDate FROM ValidationRule ORDER BY ValidationName",
+      "SELECT Id, ValidationName, NamespacePrefix, EntityDefinition.QualifiedApiName, Active FROM ValidationRule ORDER BY ValidationName",
+      "SELECT Id, ValidationName, NamespacePrefix FROM ValidationRule ORDER BY ValidationName"
+    ], {...options, allPages: true}, "unused-validation-rules", "unused-validation-rules");
+  }
+
+  listLayouts(options = {}) {
+    return this._queryToolingWithFieldFallback([
+      "SELECT Id, Name, NamespacePrefix, EntityDefinition.QualifiedApiName, LastModifiedDate FROM Layout ORDER BY Name",
+      "SELECT Id, Name, NamespacePrefix, EntityDefinition.QualifiedApiName FROM Layout ORDER BY Name",
+      "SELECT Id, Name, NamespacePrefix FROM Layout ORDER BY Name"
+    ], {...options, allPages: true}, "unused-layouts", "unused-layouts");
+  }
+
+  /**
+   * Salesforce's native dependency graph, shared with Dependencies Explorer.
+   * Callers may limit the graph to explicitly supported metadata types.
+   */
+  listMetadataDependencies({componentTypes = null, ...options} = {}) {
+    let where = "";
+    if (componentTypes != null) {
+      if (!Array.isArray(componentTypes) || componentTypes.length === 0 || componentTypes.length > 50) {
+        throw new TypeError("componentTypes must contain between 1 and 50 metadata type names");
+      }
+      const types = toSoqlStringList(componentTypes, "componentTypes");
+      where = ` WHERE MetadataComponentType IN (${types}) OR RefMetadataComponentType IN (${types})`;
+    }
+    return this.queryTooling(
+      "SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType, RefMetadataComponentId, "
+        + `RefMetadataComponentName, RefMetadataComponentType, RefMetadataComponentNamespace FROM MetadataComponentDependency${where}`,
+      {key: options.key || `unused-native-dependencies:${componentTypes?.join(",") || "all"}`, allPages: true, ...options}
+    );
+  }
+
+  /** Lazy single-component detail for Likely Unused deep analysis. */
+  async getUnusedMetadataDetail({type, id = null, flowVersionId = null, metadataFullName = null,
+    forceRefresh = false, signal = null} = {}) {
+    if (!["CustomField", "Flow", "ApexClass", "ApexTrigger", "ValidationRule", "Layout"].includes(type)) {
+      throw new TypeError(`Unsupported cleanup-analysis metadata type: ${String(type)}`);
+    }
+    const options = {forceRefresh, signal};
+    if (type === "Flow") {
+      let flow = null;
+      if (flowVersionId && /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(flowVersionId)) {
+        flow = await this.getFlowVersion(flowVersionId, options);
+      }
+      if (flow?.Metadata) return flow;
+      if (!metadataFullName) return flow;
+      const metadata = await this.getFlowComponent(metadataFullName, options);
+      return metadata ? {
+        Id: `metadata:${metadataFullName}`,
+        Definition: {DeveloperName: metadataFullName},
+        Metadata: metadata
+      } : null;
+    }
+    if (id && /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(id)) {
+      const field = ["ApexClass", "ApexTrigger"].includes(type) ? "Body" : "Metadata";
+      try {
+        const result = await this.queryTooling(
+          `SELECT Id, ${field} FROM ${type} WHERE Id = '${requireSalesforceId(id, "id")}'`,
+          {key: `unused-detail:${type}:${id}`, ...options}
+        );
+        if (result.records?.[0]) return result.records[0];
+      } catch (error) {
+        if (!metadataFullName || !isSchemaCompatibilityError(error)) throw error;
+      }
+    }
+    if (!metadataFullName) return null;
+    const name = requireMetadataFullName(metadataFullName, "metadataFullName");
+    const result = await this.metadata(
+      "readMetadata", {type, fullNames: [name]},
+      {key: `unused-read-metadata:${type}:${name}`, retryable: true}
+    );
+    const records = result?.records == null ? [] : (Array.isArray(result.records) ? result.records : [result.records]);
+    return records.find(record => record?.fullName === name) || records[0] || null;
+  }
+
   /** Get PermissionSetAssignment records scoped to an assignee or permission set. */
   getPermissionAssignments({assigneeId = null, permissionSetId = null, ...options} = {}) {
     if (!assigneeId && !permissionSetId) {
@@ -648,21 +793,30 @@ export class SalesforceCapabilityLayer {
     if (permissionSetId) {
       filters.push(`PermissionSetId = '${requireSalesforceId(permissionSetId, "permissionSetId")}'`);
     }
-    return this.query(
-      "SELECT Id, AssigneeId, PermissionSetId, PermissionSet.Name, PermissionSet.Label, PermissionSet.IsOwnedByProfile "
+    return this._queryNormalWithFieldFallback([
+      "SELECT Id, AssigneeId, Assignee.Name, Assignee.Username, Assignee.Email, Assignee.IsActive, "
+        + "PermissionSetId, PermissionSet.Name, PermissionSet.Label, PermissionSet.IsOwnedByProfile, PermissionSetGroupId "
         + `FROM PermissionSetAssignment WHERE ${filters.join(" AND ")}`,
-      {key: options.key || `permission-assignments:${filters.join("|")}`, ...options}
-    );
+      "SELECT Id, AssigneeId, Assignee.Name, Assignee.Username, Assignee.IsActive, PermissionSetId, "
+        + "PermissionSet.Name, PermissionSet.Label, PermissionSet.IsOwnedByProfile "
+        + `FROM PermissionSetAssignment WHERE ${filters.join(" AND ")}`,
+      "SELECT Id, AssigneeId, PermissionSetId, PermissionSet.Name, PermissionSet.Label, PermissionSet.IsOwnedByProfile "
+        + `FROM PermissionSetAssignment WHERE ${filters.join(" AND ")}`
+    ], {key: options.key || `permission-assignments:${filters.join("|")}`, ...options},
+    "permission-assignments", "permission-assignments");
   }
 
   /** Get ObjectPermissions only for explicitly supplied permission sets. */
-  getObjectPermissions(permissionSetIds, options = {}) {
+  getObjectPermissions(permissionSetIds, {objectApiNames = null, ...options} = {}) {
     const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
+    const objectFilter = objectApiNames == null ? ""
+      : ` AND SObjectType IN (${toSoqlStringList(objectApiNames, "objectApiNames")})`;
     return this.query(
       "SELECT Id, ParentId, SObjectType, PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, "
         + "PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions "
-        + `WHERE ParentId IN (${toSoqlIdList(ids)})`,
-      {key: options.key || `object-permissions:${ids.join(",")}`, ...options}
+        + `WHERE ParentId IN (${toSoqlIdList(ids)})${objectFilter}`,
+      {key: options.key || `object-permissions:${ids.join(",")}:${objectApiNames ? objectApiNames.join(",") : "all"}`,
+        ...options}
     );
   }
 
@@ -676,6 +830,253 @@ export class SalesforceCapabilityLayer {
       {key: options.key || `field-permissions:${ids.join(",")}:${fieldApiNames ? fieldApiNames.join(",") : "all"}`,
         ...options}
     );
+  }
+
+  /** Focused user search for Permission Analysis. */
+  searchPermissionUsers(searchTerm, {limit = 25, ...options} = {}) {
+    const term = requireSearchTerm(searchTerm, "searchTerm");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    const isId = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(term);
+    const escaped = escapeSoqlLike(term);
+    const where = isId ? `Id = '${term}'`
+      : `(Name LIKE '%${escaped}%' OR Username LIKE '%${escaped}%' OR Email LIKE '%${escaped}%')`;
+    const limitedWhere = isId ? where : `(Name LIKE '%${escaped}%' OR Username LIKE '%${escaped}%')`;
+    return this._queryNormalWithFieldFallback([
+      `SELECT Id, Name, Username, Email, IsActive, ProfileId, Profile.Name FROM User WHERE ${where} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`,
+      `SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name FROM User WHERE ${limitedWhere} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`,
+      `SELECT Id, Name, Username, IsActive FROM User WHERE ${limitedWhere} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`
+    ], {key: options.key || `permission-user-search:${term}:${limit}`, ...options},
+    "permission-user-search", "permission-user-search");
+  }
+
+  getPermissionUser(userId, options = {}) {
+    const id = requireSalesforceId(userId, "userId");
+    return this._queryNormalWithFieldFallback([
+      `SELECT Id, Name, Username, Email, IsActive, ProfileId, Profile.Name FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
+      `SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
+      `SELECT Id, Name, Username, IsActive FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`
+    ], {key: options.key || `permission-user:${id}`, ...options},
+    "permission-user", "permission-user");
+  }
+
+  async searchPermissionObjects(searchTerm, {limit = 25, ...options} = {}) {
+    const term = escapeSoqlLike(requireSearchTerm(searchTerm, "searchTerm"));
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    const key = options.key || `permission-object-search:${term}:${limit}`;
+    const responses = [];
+    responses.push(await this.queryTooling(
+      "SELECT DurableId, QualifiedApiName, Label FROM EntityDefinition "
+        + `WHERE QualifiedApiName LIKE '%${term}%' ORDER BY QualifiedApiName LIMIT ${limit}`,
+      {...options, key: `${key}:api-name`}
+    ));
+    responses.push(await this.queryTooling(
+      "SELECT DurableId, QualifiedApiName, Label FROM EntityDefinition "
+        + `WHERE Label LIKE '%${term}%' ORDER BY QualifiedApiName LIMIT ${limit}`,
+      {...options, key: `${key}:label`}
+    ));
+    return mergeSearchResponses(responses, limit, record => record.DurableId || record.QualifiedApiName);
+  }
+
+  async searchPermissionFields(searchTerm, {limit = 25, ...options} = {}) {
+    const term = escapeSoqlLike(requireSearchTerm(searchTerm, "searchTerm"));
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    const key = options.key || `permission-field-search:${term}:${limit}`;
+    const searchFields = term.includes(".") ? ["DurableId", "Label"] : ["QualifiedApiName", "Label"];
+    const responses = [];
+    for (const searchField of searchFields) {
+      responses.push(await this._queryToolingWithFieldFallback([
+        "SELECT DurableId, QualifiedApiName, Label, EntityDefinition.QualifiedApiName FROM FieldDefinition "
+          + `WHERE ${searchField} LIKE '%${term}%' ORDER BY DurableId LIMIT ${limit}`,
+        "SELECT DurableId, QualifiedApiName, Label FROM FieldDefinition "
+          + `WHERE ${searchField} LIKE '%${term}%' ORDER BY DurableId LIMIT ${limit}`
+      ], {key: `${key}:${searchField}`, ...options},
+      `permission-field-search-${searchField}`, `permission-field-search-${searchField}`));
+    }
+    return mergeSearchResponses(responses, limit, record => record.DurableId
+      || `${record.EntityDefinition?.QualifiedApiName || ""}.${record.QualifiedApiName || ""}`);
+  }
+
+  getPermissionSetDetails(permissionSetIds, options = {}) {
+    const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
+    const fields = "Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name, "
+      + [...SUPPORTED_SYSTEM_PERMISSION_FIELDS].join(", ");
+    return this._queryNormalWithFieldFallback([
+      `SELECT ${fields}, Type, PermissionSetGroupId FROM PermissionSet WHERE Id IN (${toSoqlIdList(ids)})`,
+      `SELECT ${fields} FROM PermissionSet WHERE Id IN (${toSoqlIdList(ids)})`,
+      "SELECT Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name FROM PermissionSet "
+        + `WHERE Id IN (${toSoqlIdList(ids)})`,
+      `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId FROM PermissionSet WHERE Id IN (${toSoqlIdList(ids)})`
+    ], {key: options.key || `permission-set-details:${ids.join(",")}`, allPages: true, ...options},
+    "permission-set-details", "permission-set-details");
+  }
+
+  getProfilePermissionSet(profileId, options = {}) {
+    const id = requireSalesforceId(profileId, "profileId");
+    const fields = "Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name, "
+      + [...SUPPORTED_SYSTEM_PERMISSION_FIELDS].join(", ");
+    return this._queryNormalWithFieldFallback([
+      `SELECT ${fields} FROM PermissionSet WHERE ProfileId = '${id}' LIMIT 1`,
+      "SELECT Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name FROM PermissionSet "
+        + `WHERE ProfileId = '${id}' LIMIT 1`,
+      `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId FROM PermissionSet WHERE ProfileId = '${id}' LIMIT 1`
+    ], {key: options.key || `profile-permission-set:${id}`, ...options},
+    "profile-permission-set", "profile-permission-set");
+  }
+
+  getPermissionAssignmentsForSets(permissionSetIds, options = {}) {
+    const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
+    return this._queryNormalWithFieldFallback([
+      "SELECT Id, AssigneeId, Assignee.Name, Assignee.Username, Assignee.Email, Assignee.IsActive, "
+        + `PermissionSetId, PermissionSetGroupId FROM PermissionSetAssignment WHERE PermissionSetId IN (${toSoqlIdList(ids)})`,
+      "SELECT Id, AssigneeId, Assignee.Name, Assignee.Username, Assignee.IsActive, "
+        + `PermissionSetId FROM PermissionSetAssignment WHERE PermissionSetId IN (${toSoqlIdList(ids)})`,
+      `SELECT Id, AssigneeId, PermissionSetId FROM PermissionSetAssignment WHERE PermissionSetId IN (${toSoqlIdList(ids)})`
+    ], {key: options.key || `permission-assignments-for-sets:${ids.join(",")}`, allPages: true, ...options},
+    "permission-assignments-for-sets", "permission-assignments-for-sets");
+  }
+
+  getUsersByProfileIds(profileIds, options = {}) {
+    const ids = requireSalesforceIds(profileIds, "profileIds");
+    return this._queryNormalWithFieldFallback([
+      "SELECT Id, Name, Username, Email, IsActive, ProfileId, Profile.Name FROM User "
+        + `WHERE ProfileId IN (${toSoqlIdList(ids)}) WITH USER_MODE ORDER BY Name`,
+      "SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name FROM User "
+        + `WHERE ProfileId IN (${toSoqlIdList(ids)}) WITH USER_MODE ORDER BY Name`,
+      `SELECT Id, Name, Username, IsActive, ProfileId FROM User WHERE ProfileId IN (${toSoqlIdList(ids)}) WITH USER_MODE ORDER BY Name`
+    ], {key: options.key || `permission-users-for-profiles:${ids.join(",")}`, allPages: true, ...options},
+    "permission-users-for-profiles", "permission-users-for-profiles");
+  }
+
+  getObjectPermissionSources(objectApiName, options = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    return this.query(
+      "SELECT Id, ParentId, SObjectType, PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, "
+        + "PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions "
+        + `WHERE SObjectType = '${name}'`,
+      {key: options.key || `object-permission-sources:${name}`, allPages: true, ...options}
+    );
+  }
+
+  getFieldPermissionSources(fieldApiName, options = {}) {
+    const name = requireApiName(fieldApiName, "fieldApiName", true);
+    return this.query(
+      "SELECT Id, ParentId, SObjectType, Field, PermissionsRead, PermissionsEdit FROM FieldPermissions "
+        + `WHERE Field = '${name}'`,
+      {key: options.key || `field-permission-sources:${name}`, allPages: true, ...options}
+    );
+  }
+
+  getSystemPermissionSources(permissionField, options = {}) {
+    if (!SUPPORTED_SYSTEM_PERMISSION_FIELDS.has(permissionField)) {
+      throw new TypeError("Unsupported system permission field");
+    }
+    return this._queryNormalWithFieldFallback([
+      `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name, ${permissionField} FROM PermissionSet `
+        + `WHERE ${permissionField} = true`,
+      `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId, ${permissionField} FROM PermissionSet `
+        + `WHERE ${permissionField} = true`
+    ], {key: options.key || `system-permission-sources:${permissionField}`, allPages: true, ...options},
+    "system-permission-sources", "system-permission-sources");
+  }
+
+  /**
+   * Scoped component search for Metadata 360. Query shapes are allowlisted and
+   * always include a concrete name/label/Id predicate plus a hard row limit.
+   */
+  async searchMetadataComponents(metadataType, searchTerm, {limit = 25, ...options} = {}) {
+    if (!METADATA_360_SEARCH_TYPE_SET.has(metadataType)) {
+      throw new TypeError(`Unsupported Metadata 360 search type: ${String(metadataType)}`);
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new TypeError("limit must be between 1 and 50");
+    const term = requireSearchTerm(searchTerm, "searchTerm");
+    const escaped = escapeSoqlLike(term);
+    const isId = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(term);
+    if (metadataType === "User") return this.searchPermissionUsers(term, {limit, ...options});
+    if (metadataType === "CustomObject") return this.searchPermissionObjects(term, {limit, ...options});
+    if (metadataType === "CustomField") return this.searchPermissionFields(term, {limit, ...options});
+
+    const descriptors = {
+      Flow: {tooling: false,
+        object: "FlowDefinitionView",
+        id: "DurableId",
+        name: "ApiName",
+        label: "Label",
+        fields: "DurableId, ApiName, Label, ProcessType, TriggerType, TriggerObjectOrEventLabel, NamespacePrefix, ActiveVersionId, LatestVersionId, VersionNumber, IsActive, IsTemplate, ManageableState"},
+      ApexClass: {tooling: true,
+        object: "ApexClass",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, NamespacePrefix, Status, LastModifiedDate"},
+      ApexTrigger: {tooling: true,
+        object: "ApexTrigger",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, NamespacePrefix, Status, TableEnumOrId, LastModifiedDate"},
+      ValidationRule: {tooling: true,
+        object: "ValidationRule",
+        id: "Id",
+        name: "ValidationName",
+        fields: "Id, ValidationName, NamespacePrefix, EntityDefinition.QualifiedApiName, Active, LastModifiedDate"},
+      Layout: {tooling: true,
+        object: "Layout",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, NamespacePrefix, EntityDefinition.QualifiedApiName, LastModifiedDate"},
+      PermissionSet: {tooling: false,
+        object: "PermissionSet",
+        id: "Id",
+        name: "Name",
+        label: "Label",
+        fields: "Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name"},
+      Profile: {tooling: false, object: "Profile", id: "Id", name: "Name", fields: "Id, Name"},
+      RecordType: {tooling: false,
+        object: "RecordType",
+        id: "Id",
+        name: "DeveloperName",
+        label: "Name",
+        fields: "Id, Name, DeveloperName, SobjectType, IsActive, LastModifiedDate"},
+      LightningWebComponent: {tooling: true,
+        object: "LightningComponentBundle",
+        id: "Id",
+        name: "DeveloperName",
+        fields: "Id, DeveloperName, NamespacePrefix, LastModifiedDate"},
+      AuraComponent: {tooling: true,
+        object: "AuraDefinitionBundle",
+        id: "Id",
+        name: "DeveloperName",
+        fields: "Id, DeveloperName, NamespacePrefix, LastModifiedDate"},
+      EmailTemplate: {tooling: true,
+        object: "EmailTemplate",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, NamespacePrefix, LastModifiedDate"},
+      CustomLabel: {tooling: true,
+        object: "ExternalString",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, NamespacePrefix, LastModifiedDate"},
+      StaticResource: {tooling: true,
+        object: "StaticResource",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, NamespacePrefix, ContentType, CacheControl, LastModifiedDate"}
+    };
+    const descriptor = descriptors[metadataType];
+    const run = where => this.query(
+      `SELECT ${descriptor.fields} FROM ${descriptor.object} WHERE ${where} ORDER BY ${descriptor.label || descriptor.name} LIMIT ${limit}`,
+      {...options,
+        tooling: descriptor.tooling,
+        key: `metadata-360-search:${metadataType}:${where}:${limit}`}
+    );
+    const responses = [];
+    if (isId) responses.push(await run(`${descriptor.id} = '${term}'`));
+    responses.push(await run(`${descriptor.name} LIKE '%${escaped}%'`));
+    if (descriptor.label && descriptor.label !== descriptor.name) {
+      responses.push(await run(`${descriptor.label} LIKE '%${escaped}%'`));
+    }
+    return {...mergeSearchResponses(responses, limit, record => record[descriptor.id] || record[descriptor.name]),
+      metadataType,
+      source: descriptor.tooling ? "Tooling API" : "REST Query API"};
   }
 
   /** Get native metadata dependencies for one explicitly requested component. */
@@ -765,6 +1166,47 @@ function requireMetadataFullName(value, name) {
     throw new TypeError(`${name} must be a concrete Metadata API fullName`);
   }
   return value.trim();
+}
+
+function requireSearchTerm(value, name) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 255) {
+    throw new TypeError(`${name} must contain between 1 and 255 characters`);
+  }
+  return value.trim();
+}
+
+function escapeSoqlLike(value) {
+  return value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")
+    .replaceAll("%", "\\%").replaceAll("_", "\\_");
+}
+
+function mergeSearchResponses(responses, limit, identity) {
+  const records = [];
+  const seen = new Set();
+  for (const response of responses) {
+    for (const record of response?.records || []) {
+      const key = identity(record);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      records.push(record);
+    }
+  }
+  records.sort((left, right) => String(left.Label || left.QualifiedApiName || left.DurableId)
+    .localeCompare(String(right.Label || right.QualifiedApiName || right.DurableId)));
+  return {records: records.slice(0, limit),
+    totalSize: records.length,
+    done: true,
+    searchQueriesUsed: responses.length};
+}
+
+function requireApiName(value, name, field) {
+  const pattern = field
+    ? /^[A-Za-z][A-Za-z0-9_]*\.[A-Za-z][A-Za-z0-9_]*$/
+    : /^[A-Za-z][A-Za-z0-9_]*$/;
+  if (typeof value !== "string" || value.length > 255 || !pattern.test(value)) {
+    throw new TypeError(`${name} must be a valid ${field ? "Object.Field" : "object"} API name`);
+  }
+  return value;
 }
 
 function isUnsupportedFieldError(error) {

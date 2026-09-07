@@ -8,7 +8,7 @@ import {
 } from "../../addon/shared/index.js";
 
 function toolingSoql(url) {
-  return decodeURIComponent(new URL(url, "https://example.test").searchParams.get("q") || "");
+  return new URL(url, "https://example.test").searchParams.get("q") || "";
 }
 
 function createFakeSfConn({toolingHandler = null, normalHandler = null} = {}) {
@@ -635,6 +635,167 @@ describe("salesforce capability layer", () => {
     assert.equal(selected.label, "Cancel Order");
     assert.deepEqual(sfConn.calls.filter(call => call[0] === "soap").map(call => call[1]),
       ["listMetadata", "readMetadata"]);
+  });
+
+  test("Likely Unused inventories and dependency evidence reuse scoped sfConn Tooling queries", async () => {
+    const objectId = "01I000000000001";
+    const queries = [];
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      if (/FROM CustomField\b/.test(soql)) {
+        return {records: [{Id: "00N000000000001", DeveloperName: "Legacy__c", TableEnumOrId: objectId}], done: true};
+      }
+      if (/FROM CustomObject\b/.test(soql)) {
+        return {records: [{Id: objectId, DeveloperName: "Invoice__c", NamespacePrefix: null}], done: true};
+      }
+      if (/FROM ApexClass\b/.test(soql)) return {records: [{Id: "01p000000000001", Name: "LegacyClass"}], done: true};
+      if (/FROM ApexTrigger\b/.test(soql)) return {records: [{Id: "01q000000000001", Name: "LegacyTrigger"}], done: true};
+      if (/FROM ValidationRule\b/.test(soql)) return {records: [{Id: "03d000000000001", ValidationName: "LegacyRule"}], done: true};
+      if (/FROM Layout\b/.test(soql)) return {records: [{Id: "00h000000000001", Name: "Legacy Layout"}], done: true};
+      if (/FROM MetadataComponentDependency\b/.test(soql)) return {records: [], done: true};
+      throw new Error(`Unexpected Tooling query: ${soql}`);
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+
+    const [fields, classes, triggers, rules, layouts, dependencies] = await Promise.all([
+      layer.listCustomFields(),
+      layer.listApexClasses(),
+      layer.listApexTriggers(),
+      layer.listValidationRules(),
+      layer.listLayouts(),
+      layer.listMetadataDependencies({componentTypes: ["CustomField", "Flow"]})
+    ]);
+
+    assert.equal(fields.records[0].EntityDefinition.QualifiedApiName, "Invoice__c");
+    assert.equal(classes.records[0].Name, "LegacyClass");
+    assert.equal(triggers.records[0].Name, "LegacyTrigger");
+    assert.equal(rules.records[0].ValidationName, "LegacyRule");
+    assert.equal(layouts.records[0].Name, "Legacy Layout");
+    assert.deepEqual(dependencies.records, []);
+    assert.ok(queries.every(query => !/\bBody\b|\bMetadata\b/.test(query)));
+    assert.match(queries.find(query => /MetadataComponentDependency/.test(query)),
+      /MetadataComponentType IN \('CustomField', 'Flow'\)/);
+  });
+
+  test("Likely Unused deep detail lazily retrieves only the selected component", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      return {records: [{Id: "01p000000000001", Body: "Account.Legacy__c = true;"}], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+
+    const detail = await layer.getUnusedMetadataDetail({type: "ApexClass", id: "01p000000000001"});
+
+    assert.equal(detail.Body, "Account.Legacy__c = true;");
+    assert.equal(queries.length, 1);
+    assert.match(queries[0], /SELECT Id, Body FROM ApexClass WHERE Id = '01p000000000001'/);
+    await assert.rejects(() => layer.getUnusedMetadataDetail({type: "Profile"}), /Unsupported cleanup-analysis/);
+  });
+
+  test("Permission Analysis uses scoped normal and Tooling queries through sfConn", async () => {
+    const normalQueries = [];
+    const toolingQueries = [];
+    const sfConn = createFakeSfConn({
+      normalHandler(soql) {
+        normalQueries.push(soql);
+        return {records: [], done: true};
+      },
+      toolingHandler(soql) {
+        toolingQueries.push(soql);
+        return {records: [], done: true};
+      }
+    });
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const userId = "005000000000001";
+    const profileId = "00e000000000001";
+    const permissionSetId = "0PS000000000001";
+
+    await layer.searchPermissionUsers("Ada");
+    await layer.getPermissionUser(userId);
+    await layer.searchPermissionObjects("Account");
+    await layer.searchPermissionFields("Industry");
+    await layer.getPermissionSetDetails([permissionSetId]);
+    await layer.getProfilePermissionSet(profileId);
+    await layer.getPermissionAssignmentsForSets([permissionSetId]);
+    await layer.getUsersByProfileIds([profileId]);
+    await layer.getObjectPermissionSources("Account");
+    await layer.getFieldPermissionSources("Account.Industry");
+    await layer.getSystemPermissionSources("PermissionsModifyAllData");
+
+    assert.ok(normalQueries.some(query => /FROM User WHERE \(Name LIKE '%Ada%'/i.test(query)));
+    assert.ok(normalQueries.some(query => new RegExp(`FROM User WHERE Id = '${userId}'`).test(query)));
+    assert.ok(normalQueries.some(query => /FROM ObjectPermissions WHERE SObjectType = 'Account'/.test(query)));
+    assert.ok(normalQueries.some(query => /FROM FieldPermissions WHERE Field = 'Account\.Industry'/.test(query)));
+    assert.ok(normalQueries.some(query => /PermissionsModifyAllData = true/.test(query)));
+    assert.ok(toolingQueries.some(query => /FROM EntityDefinition/.test(query)));
+    assert.ok(toolingQueries.some(query => /FROM FieldDefinition/.test(query)));
+    assert.ok(toolingQueries.filter(query => /FROM (Entity|Field)Definition/.test(query))
+      .every(query => !/\sOR\s/i.test(query)));
+    assert.equal(sfConn.calls.some(call => call[0] === "soap"), false);
+  });
+
+  test("Permission field search avoids unsupported Tooling disjunctions and merges duplicate matches", async () => {
+    const queries = [];
+    const record = {DurableId: "Account.AccountNumber",
+      QualifiedApiName: "AccountNumber",
+      Label: "Account Number",
+      EntityDefinition: {QualifiedApiName: "Account"}};
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      if (/FROM FieldDefinition/.test(soql)) return {records: [record], done: true};
+      return {records: [], done: true};
+    }})});
+
+    const result = await layer.searchPermissionFields("AccountNumber");
+
+    assert.equal(result.records.length, 1);
+    assert.equal(result.records[0].DurableId, "Account.AccountNumber");
+    assert.equal(result.searchQueriesUsed, 2);
+    assert.ok(queries.every(query => !/\sOR\s/i.test(query)));
+    assert.ok(queries.some(query => /WHERE QualifiedApiName LIKE/.test(query)));
+    assert.ok(queries.some(query => /WHERE Label LIKE/.test(query)));
+  });
+
+  test("Permission Analysis rejects unscoped identifiers and unsupported permission fields", async () => {
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn()});
+    assert.throws(() => layer.searchPermissionUsers(""), /searchTerm/);
+    assert.throws(() => layer.getPermissionUser("not-an-id"), /Salesforce ID/i);
+    assert.throws(() => layer.getObjectPermissionSources("Account' OR Name != '"), /objectApiName/);
+    assert.throws(() => layer.getFieldPermissionSources("Account"), /fieldApiName/);
+    assert.throws(() => layer.getSystemPermissionSources("PermissionsAuthorApex"), /Unsupported system permission/);
+  });
+
+  test("Metadata 360 search uses allowlisted scoped queries and merges duplicate matches", async () => {
+    const queries = [];
+    const record = {Id: "01p000000000001AAA", Name: "AccountService", Status: "Active"};
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      return {records: [record], totalSize: 1, done: true};
+    }})});
+
+    const result = await layer.searchMetadataComponents("ApexClass", "Account", {limit: 10});
+
+    assert.equal(result.records.length, 1);
+    assert.equal(result.source, "Tooling API");
+    assert.equal(queries.length, 1);
+    assert.match(queries[0], /FROM ApexClass WHERE Name LIKE '%Account%' ORDER BY Name LIMIT 10/);
+    assert.doesNotMatch(queries[0], /\sOR\s/i);
+    assert.doesNotMatch(queries[0], /\bBody\b|\bMetadata\b/);
+  });
+
+  test("Metadata 360 rejects unsafe scope and retrieves only one dependency direction", async () => {
+    const queries = [];
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      return {records: [], totalSize: 0, done: true};
+    }})});
+    await assert.rejects(() => layer.searchMetadataComponents("WorkflowRule", "Rule"), /Unsupported Metadata 360/);
+    await assert.rejects(() => layer.searchMetadataComponents("Flow", ""), /searchTerm/);
+    await layer.getDependencies("301000000000001AAA", {direction: "usedBy"});
+    assert.equal(queries.length, 1);
+    assert.match(queries[0], /WHERE RefMetadataComponentId = '301000000000001AAA'/);
+    assert.doesNotMatch(queries[0], /\bBody\b|\bMetadata\b/);
   });
 
   test("metadata() defaults to retryable=false (deploy-style ops never auto-retried)", () => {

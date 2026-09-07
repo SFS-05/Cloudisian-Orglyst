@@ -83,7 +83,10 @@
     "field-creator.html",
     "options.html",
     "event-monitor.html",
-    "flow-scanner.html"
+    "flow-scanner.html",
+    "likely-unused.html",
+    "permission-analysis.html",
+    "metadata-360.html"
   ],
   "incognito": "spanning",
   "manifest_version": 2

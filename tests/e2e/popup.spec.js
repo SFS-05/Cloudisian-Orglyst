@@ -456,6 +456,45 @@ test.describe("Popup", () => {
       await expect(page.locator("text=Flow Intelligence").first()).toBeVisible();
     });
 
+    test("Metadata 360 is visible and opens its dedicated page", async ({page, extensionId}) => {
+      await initPopupPage(page, extensionId);
+      const metadataLink = page.frameLocator(".insext-popup").locator("a:has-text('Metadata 360')");
+      await expect(metadataLink).toBeVisible();
+      await expect(metadataLink).toHaveAttribute("href", /metadata-360\.html\?host=/);
+
+      await Promise.all([
+        page.waitForURL(/metadata-360\.html\?host=/),
+        metadataLink.click()
+      ]);
+      await expect(page.getByRole("heading", {name: "Metadata 360", exact: true}).first()).toBeVisible();
+    });
+
+    test("Likely Unused Metadata is visible and opens its dedicated page", async ({page, extensionId}) => {
+      await initPopupPage(page, extensionId);
+      const likelyUnusedLink = page.frameLocator(".insext-popup").locator("a:has-text('Likely Unused Metadata')");
+      await expect(likelyUnusedLink).toBeVisible();
+      await expect(likelyUnusedLink).toHaveAttribute("href", /likely-unused\.html\?host=/);
+
+      await Promise.all([
+        page.waitForURL(/likely-unused\.html\?host=/),
+        likelyUnusedLink.click()
+      ]);
+      await expect(page.getByRole("heading", {name: "Likely Unused Metadata", exact: true})).toBeVisible();
+    });
+
+    test("Permission Analysis is visible and opens its dedicated page", async ({page, extensionId}) => {
+      await initPopupPage(page, extensionId);
+      const permissionLink = page.frameLocator(".insext-popup").locator("a:has-text('Permission Analysis')");
+      await expect(permissionLink).toBeVisible();
+      await expect(permissionLink).toHaveAttribute("href", /permission-analysis\.html\?host=/);
+
+      await Promise.all([
+        page.waitForURL(/permission-analysis\.html\?host=/),
+        permissionLink.click()
+      ]);
+      await expect(page.getByRole("heading", {name: "Permission Analysis", exact: true})).toBeVisible();
+    });
+
     test("Click REST Explorer Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
 

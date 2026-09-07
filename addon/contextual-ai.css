@@ -1,0 +1,201 @@
+.contextual-ai__layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.contextual-ai__backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: rgb(8 7 7 / 45%);
+  cursor: default;
+}
+
+.contextual-ai__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, 94vw);
+  height: 100%;
+  background: #fff;
+  box-shadow: -0.25rem 0 1.25rem rgb(0 0 0 / 24%);
+  color: #181818;
+}
+
+.contextual-ai__header,
+.contextual-ai__footer {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1rem 1.25rem;
+  border-color: #c9c9c9;
+  background: #fff;
+}
+
+.contextual-ai__header {
+  justify-content: space-between;
+  border-bottom: 1px solid #c9c9c9;
+}
+
+.contextual-ai__header h2,
+.contextual-ai__header p,
+.contextual-ai__section h3,
+.contextual-ai__answer h3,
+.contextual-ai__context h3 {
+  margin: 0;
+}
+
+.contextual-ai__header h2 {
+  margin-top: 0.15rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.contextual-ai__header p,
+.contextual-ai__muted,
+.contextual-ai__question small {
+  color: #5c5c5c;
+  font-size: 0.75rem;
+}
+
+.contextual-ai__eyebrow {
+  color: #014486;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.contextual-ai__body {
+  flex: 1;
+  overflow: auto;
+  padding: 1rem 1.25rem 2rem;
+}
+
+.contextual-ai__trust-note,
+.contextual-ai__notice,
+.contextual-ai__error {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  border-left: 3px solid #0176d3;
+  background: #eef4ff;
+  line-height: 1.45;
+}
+
+.contextual-ai__notice {
+  border-left-color: #fe9339;
+  background: #fff7e6;
+}
+
+.contextual-ai__error {
+  border-left-color: #ba0517;
+  background: #fef1ee;
+}
+
+.contextual-ai__error p {
+  margin: 0.25rem 0;
+}
+
+.contextual-ai__question {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+}
+
+.contextual-ai__question label,
+.contextual-ai__section h3,
+.contextual-ai__answer h3,
+.contextual-ai__context > h3 {
+  font-weight: 700;
+}
+
+.contextual-ai__generating {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.2rem 0.65rem;
+  min-height: 4.5rem;
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 1px solid #c9c9c9;
+  border-radius: 0.25rem;
+}
+
+.contextual-ai__generating span:last-child {
+  grid-column: 2;
+  color: #5c5c5c;
+}
+
+.contextual-ai__spinner {
+  width: 1.25rem;
+  height: 1.25rem;
+  grid-row: span 2;
+  border: 2px solid #d8edff;
+  border-top-color: #0176d3;
+  border-radius: 50%;
+  animation: contextual-ai-spin 0.8s linear infinite;
+}
+
+@keyframes contextual-ai-spin {
+  to { transform: rotate(360deg); }
+}
+
+.contextual-ai__response,
+.contextual-ai__context {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.contextual-ai__answer,
+.contextual-ai__section {
+  padding: 0.8rem;
+  border: 1px solid #dddbda;
+  border-radius: 0.25rem;
+  background: #fff;
+}
+
+.contextual-ai__answer p {
+  margin: 0.4rem 0 0;
+  white-space: pre-wrap;
+}
+
+.contextual-ai__section ul {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.55rem 0 0;
+  padding-left: 1.15rem;
+}
+
+.contextual-ai__section li {
+  line-height: 1.4;
+}
+
+.contextual-ai__section li span,
+.contextual-ai__section li small {
+  display: block;
+}
+
+.contextual-ai__section li small {
+  color: #5c5c5c;
+}
+
+.contextual-ai__section .is-confirmed { border-left: 3px solid #2e844a; padding-left: 0.55rem; }
+.contextual-ai__section .is-inferred { border-left: 3px solid #fe9339; padding-left: 0.55rem; }
+.contextual-ai__section .is-unknown { border-left: 3px solid #706e6b; padding-left: 0.55rem; }
+.contextual-ai__section .is-unsupported { border-left: 3px solid #ba0517; padding-left: 0.55rem; }
+
+.contextual-ai__footer {
+  justify-content: flex-end;
+  border-top: 1px solid #c9c9c9;
+}
+
+@media (max-width: 40rem) {
+  .contextual-ai__panel { width: 100%; }
+  .contextual-ai__footer { flex-wrap: wrap; }
+}

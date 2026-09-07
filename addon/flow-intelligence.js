@@ -3,11 +3,16 @@ import {sfConn, apiVersion} from "./inspector.js";
 import {
   SalesforceCapabilityLayer,
   FlowIntelligenceService,
+  AI_CONTEXT_TYPES,
+  buildFlowAIContext,
+  buildAIRequestEnvelope,
   ERROR_CATEGORIES,
   toDebugString
 } from "./shared/index.js";
 import {PageHeader} from "./components/PageHeader.js";
 import {copyToClipboard, UserInfoModel} from "./utils.js";
+import ContextualAiPanel from "./components/ContextualAiPanel.js";
+import {createContextualAIProvider, contextualAIOptionsUrl} from "./contextual-ai.js";
 
 const h = React.createElement;
 const params = new URLSearchParams(location.search);
@@ -276,12 +281,20 @@ class App extends React.Component {
       reportCopyState: "",
       catalogueMode: "flows",
       diagramZoom: 1,
-      selectedNodeId: null
+      selectedNodeId: null,
+      aiOpen: false,
+      aiContext: null,
+      aiQuestion: "",
+      aiResponse: null,
+      aiError: null,
+      aiGenerating: false
     };
     this.listRequest = 0;
     this.analysisRequest = 0;
     this.mounted = false;
     this.userInfoModel = null;
+    this.aiProvider = null;
+    this.aiController = null;
     this.copyTimer = null;
     this.initialize = this.initialize.bind(this);
     this.loadFlowList = this.loadFlowList.bind(this);
@@ -296,6 +309,10 @@ class App extends React.Component {
     this.copyReport = this.copyReport.bind(this);
     this.downloadReport = this.downloadReport.bind(this);
     this.trackUserInfo = this.trackUserInfo.bind(this);
+    this.openAI = this.openAI.bind(this);
+    this.closeAI = this.closeAI.bind(this);
+    this.explainAI = this.explainAI.bind(this);
+    this.cancelAI = this.cancelAI.bind(this);
   }
 
   componentDidMount() {
@@ -307,6 +324,7 @@ class App extends React.Component {
     this.mounted = false;
     this.listRequest += 1;
     this.analysisRequest += 1;
+    this.aiController?.abort();
     if (this.copyTimer) clearTimeout(this.copyTimer);
   }
 
@@ -363,6 +381,7 @@ class App extends React.Component {
         orgId: sfHost,
         scannerCore: window.lightningflowscanner
       });
+      this.aiProvider = createContextualAIProvider(sfHost);
       this.setState({service}, () => this.loadFlowList(service));
     } catch (error) {
       if (this.mounted) {
@@ -546,6 +565,48 @@ class App extends React.Component {
 
   selectTab(tab) {
     this.setState({tab});
+  }
+
+  openAI() {
+    const {result, selectedDefinition, tab} = this.state;
+    if (!result || result.inventoryOnly) return;
+    const focus = tab === "dependencies" ? AI_CONTEXT_TYPES.DEPENDENCY
+      : (tab === "impact" ? AI_CONTEXT_TYPES.IMPACT : AI_CONTEXT_TYPES.FLOW);
+    const aiContext = buildFlowAIContext(result, {selectedDefinition, focus});
+    this.setState({aiOpen: true,
+      aiContext,
+      aiQuestion: focus === AI_CONTEXT_TYPES.DEPENDENCY
+        ? "Explain this Flow's verified dependencies and their evidence."
+        : (focus === AI_CONTEXT_TYPES.IMPACT
+          ? "What could be affected if this Flow changes, based only on verified evidence?"
+          : "What does this Flow do, based only on the verified metadata and evidence?"),
+      aiResponse: null,
+      aiError: null});
+  }
+
+  closeAI() {
+    if (!this.state.aiGenerating) this.setState({aiOpen: false});
+  }
+
+  cancelAI() {
+    this.aiController?.abort();
+  }
+
+  async explainAI() {
+    const {aiContext, aiQuestion, aiGenerating} = this.state;
+    if (!this.aiProvider || !aiContext || !aiQuestion.trim() || aiGenerating) return;
+    this.aiController?.abort();
+    this.aiController = new AbortController();
+    this.setState({aiGenerating: true, aiError: null});
+    try {
+      const envelope = buildAIRequestEnvelope(aiContext, aiQuestion);
+      const aiResponse = await this.aiProvider.explain({context: aiContext,
+        envelope,
+        signal: this.aiController.signal});
+      if (this.mounted) this.setState({aiResponse, aiGenerating: false, aiError: null});
+    } catch (aiError) {
+      if (this.mounted) this.setState({aiGenerating: false, aiError});
+    }
   }
 
   handleTabKeyDown(event, index) {
@@ -914,8 +975,11 @@ class App extends React.Component {
           this.state.reportCopyState || "Copy") : null,
         h("button", {type: "button",
           className: "slds-button slds-button_neutral",
-          disabled: true,
-          title: "Contextual AI is not configured in this phase"}, "Explain — AI not configured"),
+          disabled: flowLoading || !result || Boolean(result?.inventoryOnly),
+          title: result?.inventoryOnly
+            ? "Explain Flow requires implementation metadata that Salesforce did not expose for this Flow."
+            : "Explain the selected verified Flow context with Salesforce AI",
+          onClick: this.openAI}, "Explain Flow"),
         salesforceTarget ? h("a", {
           className: "slds-button slds-button_neutral",
           href: salesforceTarget.url,
@@ -1356,7 +1420,23 @@ class App extends React.Component {
         this.renderSelector(),
         this.renderSelectedSummary(),
         this.renderAnalysisState()
-      )
+      ),
+      h(ContextualAiPanel, {
+        open: this.state.aiOpen,
+        context: this.state.aiContext,
+        question: this.state.aiQuestion,
+        onQuestionChange: aiQuestion => this.setState({aiQuestion}),
+        onExplain: this.explainAI,
+        onCancel: this.cancelAI,
+        onClose: this.closeAI,
+        onViewEvidence: () => this.setState({aiOpen: false,
+          tab: this.state.aiContext?.contextType === AI_CONTEXT_TYPES.IMPACT ? "impact" : "dependencies"}),
+        response: this.state.aiResponse,
+        error: this.state.aiError,
+        generating: this.state.aiGenerating,
+        providerName: this.aiProvider?.name,
+        settingsUrl: contextualAIOptionsUrl(sfHost)
+      })
     );
   }
 }

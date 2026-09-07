@@ -29,3 +29,16 @@ export * from "./capability-layer.js";
 
 // Flow Intelligence local parser/service (Phase 2)
 export * from "./flow-intelligence-service.js";
+
+// Evidence-first Likely Unused Metadata service
+export * from "./unused-metadata-service.js";
+
+// Evidence-first Permission Analysis service
+export * from "./permission-analysis-service.js";
+
+// Cross-feature component profile orchestration
+export * from "./metadata-360-service.js";
+
+// Optional, evidence-first Contextual AI Explain foundation
+export * from "./ai-context.js";
+export * from "./ai-provider.js";

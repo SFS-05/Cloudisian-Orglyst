@@ -11,6 +11,7 @@ export class Constants {
   static PromptTemplateFlow = "DescribeFlow";
   static PromptTemplateDebugLog = "AnalyzeDebugLog";
   static PromptTemplateFormula = "FormulaHelper";
+  static PromptTemplateContextualAI = "ContextualExplain";
   // Consumer Key of default connected app
   static DEFAULT_CLIENT_ID = "3MVG9HB6vm3GZZR9qrol39RJW_sZZjYV5CZXSWbkdi6dd74gTIUaEcanh7arx9BHhl35WhHW4AlNUY8HtG2hs";
   static ACCESS_TOKEN = "_access_token";
@@ -436,7 +437,7 @@ export class PromptTemplate {
     this.promptName = promptName;
   }
 
-  async generate(params = {}) {
+  async generate(params = {}, {signal = null} = {}) {
     const jsonBody = {
       isPreview: false,
       inputParams: {
@@ -450,14 +451,24 @@ export class PromptTemplate {
       }
     };
 
+    const progressHandler = {};
+    const abortRequest = () => progressHandler.abort?.();
     try {
-      const response = await sfConn.rest(
+      if (signal?.aborted) {
+        const error = new Error("The request was aborted.");
+        error.name = "AbortError";
+        throw error;
+      }
+      const request = sfConn.rest(
         `/services/data/v${apiVersion}/einstein/prompt-templates/${this.promptName}/generations`,
         {
           method: "POST",
-          body: jsonBody
+          body: jsonBody,
+          progressHandler
         }
       );
+      signal?.addEventListener("abort", abortRequest, {once: true});
+      const response = await request;
 
       if (response && response.generations && response.generations.length > 0) {
         return {
@@ -481,6 +492,8 @@ export class PromptTemplate {
         success: false,
         error: error.message || "Failed to generate result"
       };
+    } finally {
+      signal?.removeEventListener("abort", abortRequest);
     }
   }
 }

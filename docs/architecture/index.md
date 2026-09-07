@@ -7,6 +7,7 @@ planned **Developer Intelligence Workbench** features:
 2. **Permission Analysis**
 3. **Likely Unused** (evidence-driven metadata analysis)
 4. **Contextual AI Explain**
+5. **Metadata 360** (component-centered orchestration across the workbench)
 
 ## Non-negotiable architecture
 
@@ -39,6 +40,8 @@ USER/UI
 | [Storage map](storage-map.md) | Every localStorage / sessionStorage / storage.local key |
 | [UI integration map](ui-integration-map.md) | Pages, popup, injected buttons, navigation, shared UI components |
 | [Risk & constraint register](risk-constraint-register.md) | Constraints, risks and mitigations for the workbench |
+| [Contextual AI Explain](../contextual-ai.md) | Salesforce-native provider setup, evidence contract, security controls, UI entry points, and failure behavior |
+| [Metadata 360](../metadata-360.md) | Component search, cross-feature orchestration, evidence semantics, supported scope, performance bounds, and verification |
 
 ## Phase plan (gate-driven)
 

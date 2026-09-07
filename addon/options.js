@@ -376,6 +376,21 @@ class OptionsTabSelector extends React.Component {
         ]
       },
       {
+        id: "contextual-ai",
+        tabTitle: "Contextual AI",
+        title: "Contextual AI Explain",
+        description: "Use the authenticated org's Salesforce Agentforce/Einstein Prompt Template to explain bounded, verified evidence.",
+        descriptionTooltip: "Salesforce AI is optional. Deterministic intelligence remains available when AI is unavailable.",
+        content: [
+          {option: Option,
+            props: {type: "text",
+              title: "Prompt Template Name",
+              key: this.sfHost + "_contextualAiPrompt",
+              default: Constants.PromptTemplateContextualAI,
+              tooltip: "Developer name of a published Flex Prompt Template with Instructions, EvidenceContext, and UserQuestion free-text inputs."}}
+        ]
+      },
+      {
         id: "custom-shortcuts",
         tabTitle: "Custom Shortcuts",
         content: [

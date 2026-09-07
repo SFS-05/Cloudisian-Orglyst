@@ -11,6 +11,7 @@ test.describe("Flow Intelligence", () => {
   let metadataReadCalls;
   let userInfoCalls;
   let flowDefinitionViewQueries;
+  let aiRequests;
   let mode;
   let definitions;
   let versions;
@@ -157,6 +158,7 @@ test.describe("Flow Intelligence", () => {
     metadataReadCalls = 0;
     userInfoCalls = 0;
     flowDefinitionViewQueries = [];
+    aiRequests = 0;
     mode = testInfo.title.includes("protected Setup Flow") ? "protected-flow"
       : (testInfo.title.includes("Setup inventory") ? "flow-definition-view"
       : (testInfo.title.includes("user information failure") ? "user-error"
@@ -187,7 +189,25 @@ test.describe("Flow Intelligence", () => {
     }
     await injectSessionData(context, {host: mockHost, token: mockToken, version: apiVersion});
     await context.route("**/*", async route => {
-      const url = route.request().url();
+      const request = route.request();
+      const url = request.url();
+      if (TEST_CONSTANTS.mockEnabled && url.includes(mockHost)
+        && url.includes("/einstein/prompt-templates/ContextualExplain/generations")) {
+        aiRequests += 1;
+        const body = request.postDataJSON();
+        const sentContext = JSON.parse(body.inputParams.valueMap["Input:EvidenceContext"].value);
+        const evidenceId = sentContext.verifiedStructuredEvidence.evidence[0].id;
+        await fulfillSuccess(route, {
+          requestId: "ai-request-1",
+          generations: [{text: `<contextualExplain>${JSON.stringify({
+            answer: "The selected Flow reads and updates Account using its parsed metadata.",
+            confirmed: [{statement: "The Flow references Account.", evidenceIds: [evidenceId]}],
+            inferred: [{statement: "The update likely supports the configured routing branch.", basisEvidenceIds: [evidenceId]}],
+            unknown: ["Runtime execution frequency is unknown."]
+          })}</contextualExplain>`}]
+        });
+        return;
+      }
       if (TEST_CONSTANTS.mockEnabled && url.includes(mockHost) && url.includes("/services/Soap/")) {
         const body = await route.request().postData() || "";
         if (body.includes("getUserInfo")) {
@@ -487,6 +507,7 @@ test.describe("Flow Intelligence", () => {
     await page.getByRole("tab", {name: "Source"}).click();
     await expect(page.locator("#flow-panel-source")).toContainText("Flow source metadata is unavailable.");
     await expect(page.getByRole("button", {name: "Download"})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: "Explain Flow"})).toBeDisabled();
 
     const openSetup = page.getByRole("link", {name: "Open Flows Setup"});
     await expect(openSetup).toHaveAttribute("href", `https://${mockHost}/lightning/setup/Flows/home`);
@@ -499,8 +520,17 @@ test.describe("Flow Intelligence", () => {
     await searchAndSelect(page, "Test_Flow", "Test Flow");
     await expect(page.getByRole("link", {name: "Open in Salesforce"})).toHaveAttribute("href",
       `https://${mockHost}/lightning/setup/Flows/page?address=%2F${flowDefId}`);
-    await expect(page.getByRole("button", {name: /Explain/})).toBeDisabled();
-    await expect(page.getByRole("button", {name: /Explain/})).toHaveAttribute("title", /not configured/);
+    await expect(page.getByRole("button", {name: "Explain Flow"})).toBeEnabled();
+    await page.getByRole("button", {name: "Explain Flow"}).click();
+    await expect(page.getByText("Contextual AI Explain", {exact: true})).toBeVisible();
+    await expect(page.getByText("Salesforce and deterministic analysis remain the source of truth.", {exact: false})).toBeVisible();
+    await page.getByRole("button", {name: "Explain", exact: true}).click();
+    await expect(page.getByText("The selected Flow reads and updates Account using its parsed metadata.", {exact: true})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Confirmed"})).toBeVisible();
+    await expect(page.getByText("Runtime execution frequency is unknown.", {exact: true})).toBeVisible();
+    await expect(page.getByText(/Credentials, cookies, and Salesforce session values are excluded/)).toBeVisible();
+    expect(aiRequests).toBe(1);
+    await page.getByRole("button", {name: "Close", exact: true}).last().click();
     await expect(page.getByRole("button", {name: "Copy"})).toBeEnabled();
     await expect(page.getByRole("link", {name: "Create Flow in Salesforce"})).toHaveAttribute("href",
       `https://${mockHost}/lightning/setup/Flows/home`);

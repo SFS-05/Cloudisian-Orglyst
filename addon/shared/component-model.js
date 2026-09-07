@@ -21,6 +21,12 @@ export const COMPONENT_TYPES = Object.freeze({
   PROFILE: "Profile",
   USER: "User",
   LIGHTNING_PAGE: "LightningPage",
+  LIGHTNING_WEB_COMPONENT: "LightningWebComponent",
+  AURA_COMPONENT: "AuraComponent",
+  RECORD_TYPE: "RecordType",
+  EMAIL_TEMPLATE: "EmailTemplate",
+  CUSTOM_LABEL: "CustomLabel",
+  STATIC_RESOURCE: "StaticResource",
   UNKNOWN: "Unknown"
 });
 

@@ -24,6 +24,8 @@ storage.** This map records what exists today and where the workbench will add s
 | `{sfHost}_isSandbox`, `{sfHost}_orgInstance`, `{sfHost}_trialExpirationDate` | org environment facts (seeded by `sfConn.getSession`) |
 | `{sfHost}_customFavicon` | custom favicon color |
 | `{sfHost}_exportAgentForcePrompt` | Agentforce prompt template name for Data Export |
+| `{sfHost}_contextualAiPrompt` | Developer name of the published Salesforce Flex Prompt Template used by Contextual AI Explain; no generated content or evidence is persisted |
+| `{sfHost}_metadata360Recent` | At most eight lightweight recent component identities used for Metadata 360 navigation; no raw metadata, permission report, token, or AI output |
 | `{sfHost}_userSearchExclusions` | user-search exclusions (org-specific) |
 | `{sfHost}_orgInfo` (sessionStorage) | org info (Id, InstanceName, OrganizationType) |
 | `{sfHost}_latestApiVersionFromOrg` (sessionStorage) | max API version |
@@ -68,3 +70,5 @@ Buttons checkboxes are stored as JSON arrays under `hide…ButtonsOption` / `ove
    freshness semantics stay explicit and never look "current" without a refresh path.
 5. Only the *user's* extension view of a cache is authoritative; every freshness-sensitive display
    exposes the retrieved timestamp and a "Refresh from Salesforce" action.
+6. Metadata 360 search/profile caches are memory-only and expire after three minutes. Access and
+   Usage reuse the in-memory caches and evidence semantics of their owning feature services.

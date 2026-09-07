@@ -323,3 +323,106 @@ The real-org workflow will:
 - **Test Data Cleanup:** Tests may create/modify data. Consider using a dedicated test org or cleaning up after tests.
 - **API Limits:** Running tests against a real org consumes API calls. Monitor your org's API usage.
 - **Parallel Execution:** Tests run in parallel by default. This can increase API usage but speeds up test execution.
+
+## Permission Analysis
+
+Permission Analysis is available from the popup's **Intelligence** section or directly at
+`permission-analysis.html?host=<salesforce-host>`. It reuses the extension's current `sfConn`
+session and shared authenticated-user header. It does not create another login flow or transport.
+
+Supported analysis modes:
+
+| Mode | Question answered | Retrieval scope |
+|------|-------------------|-----------------|
+| User | What does this user receive, and from which Profile or assigned Permission Set? | One user, that user's Profile-backed Permission Set, assignments, and relevant permission rows |
+| Object | Which discovered users receive object-level permissions for this object? | One object, granting/non-granting permission rows, related sources, and users |
+| Field | Which discovered users receive Read or Edit for this field? | One `Object.Field`, related sources, and users |
+| Permission | Which discovered users receive this supported system permission? | One allowlisted PermissionSet boolean and its related users |
+
+Using the page:
+
+1. Choose **User**, **Object**, **Field**, or **System permission** based on the question shown in the mode card.
+2. Enter a search and select an item from the returned Salesforce suggestions. Selecting—not merely typing—the item starts analysis.
+3. In User mode, the first result is the user's overall object and system-permission view. To check one target, use the separate optional target selector, choose **Object** or **Field**, search, and select a real target.
+4. For a field such as Account Number, Field mode accepts `Account Number`, `AccountNumber`, or `Account.AccountNumber`.
+5. Select any colored permission state to open its Profile/Permission Set assignment and permission-row evidence.
+6. Use **Refresh** to bypass the current in-memory report cache, or **Open in Salesforce** to compare the selected source in Setup.
+
+Object and field discovery intentionally use separate bounded Tooling API queries for API name and label. They do not use disjunctive `OR` filters because some Salesforce `EntityDefinition`/`FieldDefinition` query implementations reject those filters with `MALFORMED_QUERY: Disjunctions not supported`.
+
+Object permissions: Read, Create, Edit, Delete, View All, and Modify All.
+Field permissions: Read and Edit are kept separate. Supported system permissions: Modify All
+Data, View All Data, Manage Users, Customize Application, and API Enabled.
+
+Results use evidence states **Granted**, **Not Granted**, **Not Detected**, **Unknown**, and
+**Unavailable**. “Not Granted” means all returned rows explicitly reported false; it is not a
+Salesforce denial rule. Missing or failed sources are never presented as denied. Record access can
+also depend on sharing, ownership, role hierarchy, teams, territories, restriction rules, licenses,
+and runtime context. Permission Set Group components and muting permission sets are not expanded in
+this version and are shown as an explicit limitation.
+
+The page retrieves progressively, keeps its sensitive report cache in memory for five minutes, and
+preserves a previous successful report as stale if refresh fails. It never displays or copies session
+IDs, access tokens, refresh tokens, or cookies. **Explain Access** opens the optional Contextual AI
+drawer for the selected evidence trace. The drawer sends only bounded, minimized evidence through
+the existing Salesforce Prompt Template transport; deterministic results remain authoritative.
+
+Run focused verification:
+
+```bash
+npm run test:unit
+npx playwright test tests/e2e/permission-analysis.spec.js
+npx playwright test tests/e2e/popup.spec.js --grep "Permission Analysis"
+npx eslint addon/permission-analysis.js addon/shared/permission-analysis-service.js tests/unit/permission-analysis-service.test.mjs tests/e2e/permission-analysis.spec.js
+npm run chrome-release-build
+```
+
+The mocked browser suite covers all four modes, additive Profile/Permission Set resolution, evidence
+trace interaction, high-privilege labeling, partial-source semantics, stale refresh preservation,
+and inert rendering of Salesforce-supplied text. Real-org runs require a session whose user can read
+the relevant setup objects; an unavailable object is reported as unavailable rather than as no access.
+
+## Contextual AI Explain
+
+Contextual AI Explain uses the existing authenticated `sfConn` and Salesforce Prompt Template
+Generations endpoint. Automated browser tests mock that endpoint and verify Flow, Permission, and
+Likely Unused explanations without sending data outside the test browser. Real-org acceptance also
+requires deploying/publishing the `ContextualExplain` Flex Prompt Template and granting the test user
+the required Salesforce Prompt Template access.
+
+Run focused verification:
+
+```bash
+npm run test:unit
+npx playwright test tests/e2e/flow-intelligence.spec.js tests/e2e/permission-analysis.spec.js tests/e2e/likely-unused.spec.js tests/e2e/options.spec.js
+npx eslint addon/shared/ai-context.js addon/shared/ai-provider.js addon/contextual-ai.js addon/components/ContextualAiPanel.js addon/flow-intelligence.js addon/permission-analysis.js addon/likely-unused.js addon/utils.js tests/unit/contextual-ai.test.mjs
+npm run chrome-release-build
+npm run firefox-release-build
+```
+
+See `docs/contextual-ai.md` for configuration, trust boundaries, output validation, and known
+limitations. AI failure never removes the underlying deterministic analysis.
+
+## Metadata 360
+
+Metadata 360 is available from the popup's **Intelligence** section or at
+`metadata-360.html?host=<salesforce-host>`. Search is live and scoped by component type. Select a
+Salesforce suggestion to load its evidence profile; Access and Usage load only when their tabs are
+opened. The page reuses the existing session, authenticated-user header, capability layer,
+Permission Analysis service, Likely Unused service, and Contextual AI provider.
+
+Run focused verification:
+
+```bash
+node --test tests/unit/metadata-360-service.test.mjs
+npx playwright test tests/e2e/metadata-360.spec.js --project=chromium --workers=1
+npx playwright test tests/e2e/popup.spec.js --grep "Metadata 360"
+npx eslint addon/metadata-360.js addon/shared/metadata-360-service.js tests/unit/metadata-360-service.test.mjs tests/e2e/metadata-360.spec.js
+npm run chrome-release-build
+npm run firefox-release-build
+```
+
+The browser suite covers scoped search, selection, directional dependencies, impact, lazy feature
+integration, unavailable-source semantics, inert Salesforce text, and safe outbound links. Mock mode
+does not prove real-org metadata visibility; record real-org results separately before claiming that
+acceptance gate.
