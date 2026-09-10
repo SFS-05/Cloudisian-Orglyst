@@ -1,4 +1,4 @@
-/* global React ReactDOM */
+/* global React ReactDOM initButton */
 import {sfConn, apiVersion} from "./inspector.js";
 import {
   SalesforceCapabilityLayer, Metadata360Service, METADATA_360_TYPES, METADATA_360_TYPE_LABELS,
@@ -612,4 +612,5 @@ class App extends React.Component {
 }
 
 // eslint-disable-next-line react/no-deprecated -- this extension bundles React 15.
+initButton(sfHost, true);
 ReactDOM.render(h(App), document.getElementById("root"));

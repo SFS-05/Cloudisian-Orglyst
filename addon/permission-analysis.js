@@ -1,4 +1,4 @@
-/* global React ReactDOM */
+/* global React ReactDOM initButton */
 import {sfConn, apiVersion} from "./inspector.js";
 import {
   SalesforceCapabilityLayer, PermissionAnalysisService, PERMISSION_MODES,
@@ -19,9 +19,9 @@ const MODE_CONFIG = Object.freeze({
   [PERMISSION_MODES.USER]: Object.freeze({label: "User",
     question: "What can this user access?",
     inputLabel: "Find a Salesforce user",
-    placeholder: "Name, username, email, or User ID",
-    hint: "Example: Mohammed Adam",
-    action: "Find user"}),
+    placeholder: "Name, username, email, User ID, or type 'users'",
+    hint: "Search one person, or leave blank/type users to browse every visible user.",
+    action: "Show users"}),
   [PERMISSION_MODES.OBJECT]: Object.freeze({label: "Object",
     question: "Who can access this object?",
     inputLabel: "Find a Salesforce object",
@@ -88,6 +88,9 @@ class App extends React.Component {
       focusComplete: false,
       focusError: null,
       suggestions: [],
+      userDirectory: [],
+      userStatusFilter: "all",
+      userDirectoryLimit: 100,
       selected: null,
       report: null,
       trace: null,
@@ -166,6 +169,9 @@ class App extends React.Component {
       focusComplete: false,
       focusError: null,
       suggestions: [],
+      userDirectory: [],
+      userStatusFilter: "all",
+      userDirectoryLimit: 100,
       selected: null,
       report: null,
       trace: null,
@@ -178,11 +184,23 @@ class App extends React.Component {
 
   search = async () => {
     const {service, mode, query} = this.state;
-    if (!service || (mode !== PERMISSION_MODES.PERMISSION && !query.trim())) return;
-    this.setState({searching: true, error: null, suggestions: [], searchComplete: false});
+    if (!service || ([PERMISSION_MODES.OBJECT, PERMISSION_MODES.FIELD].includes(mode) && !query.trim())) return;
+    this.setState({searching: true,
+      error: null,
+      suggestions: [],
+      userDirectory: mode === PERMISSION_MODES.USER ? [] : this.state.userDirectory,
+      searchComplete: false});
     try {
-      const suggestions = await service.search(mode, query);
-      if (this.mounted) this.setState({suggestions, searching: false, searchComplete: true});
+      const results = await service.search(mode, query);
+      if (this.mounted) {
+        this.setState({
+          suggestions: mode === PERMISSION_MODES.USER ? [] : results,
+          userDirectory: mode === PERMISSION_MODES.USER ? results : [],
+          userDirectoryLimit: 100,
+          searching: false,
+          searchComplete: true
+        });
+      }
     } catch (error) {
       if (this.mounted) this.setState({searching: false, error});
     }
@@ -199,7 +217,7 @@ class App extends React.Component {
       focusComplete: false,
       focusError: null,
       visibleRowLimit: 200,
-      searchComplete: false},
+      searchComplete: this.state.mode === PERMISSION_MODES.USER},
     () => this.analyze(false));
   };
 
@@ -289,6 +307,7 @@ class App extends React.Component {
     if (event.key === "Escape") {
       this.setState({query: "",
         suggestions: [],
+        userDirectory: [],
         selected: null,
         report: null,
         trace: null,
@@ -390,32 +409,92 @@ class App extends React.Component {
             placeholder: config.placeholder,
             "aria-label": "Permission analysis search",
             onChange: event => this.setState({query: event.target.value,
+              userDirectory: this.state.mode === PERMISSION_MODES.USER ? [] : this.state.userDirectory,
               searchComplete: false}),
             onKeyDown: this.onSearchKey}),
-          this.state.suggestions.length ? h("div", {className: "permission-analysis__suggestions", role: "listbox"},
-            this.state.suggestions.map(item => h("button", {type: "button",
-              role: "option",
-              className: "permission-analysis__suggestion",
-              key: `${item.type}:${item.id}`,
-              onClick: () => this.choose(item)},
-            h("strong", null, item.label), h("span", null, `${item.apiName} · ${title(item.type)}`))))
-          : (this.state.searchComplete ? h("div", {className: "permission-analysis__no-results", role: "status"},
-            "No matching permission subject was returned.") : null)),
+          this.state.mode !== PERMISSION_MODES.USER && this.state.suggestions.length
+            ? h("div", {className: "permission-analysis__suggestions", role: "listbox"},
+              this.state.suggestions.map(item => h("button", {type: "button",
+                role: "option",
+                className: "permission-analysis__suggestion",
+                key: `${item.type}:${item.id}`,
+                onClick: () => this.choose(item)},
+              h("strong", null, item.label), h("span", null, `${item.apiName} · ${title(item.type)}`))))
+            : (this.state.mode !== PERMISSION_MODES.USER && this.state.searchComplete
+              ? h("div", {className: "permission-analysis__no-results", role: "status"},
+                "No matching permission subject was returned.") : null)),
         h("button", {type: "button",
           className: "slds-button slds-button_brand",
-          disabled: this.state.searching || (this.state.mode !== PERMISSION_MODES.PERMISSION && !this.state.query.trim()),
+          disabled: this.state.searching
+            || ([PERMISSION_MODES.OBJECT, PERMISSION_MODES.FIELD].includes(this.state.mode) && !this.state.query.trim()),
           onClick: this.search}, this.state.searching ? "Searching..." : config.action),
         this.state.loading ? h("button", {type: "button",
           className: "slds-button slds-button_neutral",
           onClick: () => this.controller?.abort()}, "Cancel") : null),
       h("p", {className: "permission-analysis__search-hint"}, config.hint,
         " Select a suggestion to run the analysis."),
+      this.state.mode === PERMISSION_MODES.USER && this.state.searchComplete ? this.renderUserDirectory() : null,
       this.state.selected ? h("div", {className: "permission-analysis__selection", role: "status"},
         h("span", null, "Current selection"),
         h("strong", null, this.state.selected.label || this.state.selected.apiName),
         h("code", null, this.state.selected.apiName)) : null,
       this.state.mode === PERMISSION_MODES.USER && this.state.selected ? this.renderFocusSelector() : null,
       this.renderProgress());
+  }
+
+  renderUserDirectory() {
+    const {userDirectory, userStatusFilter, userDirectoryLimit, selected} = this.state;
+    const activeCount = userDirectory.filter(item => item.active === true).length;
+    const inactiveCount = userDirectory.filter(item => item.active === false).length;
+    const unknownCount = userDirectory.length - activeCount - inactiveCount;
+    const filtered = userDirectory.filter(item => userStatusFilter === "all"
+      || (userStatusFilter === "active" && item.active === true)
+      || (userStatusFilter === "inactive" && item.active === false));
+    const visible = filtered.slice(0, userDirectoryLimit);
+    const filters = [["all", "All", userDirectory.length], ["active", "Active", activeCount],
+      ["inactive", "Inactive", inactiveCount]];
+    return h("section", {className: "permission-analysis__directory", "aria-label": "Salesforce user directory"},
+      h("div", {className: "permission-analysis__directory-head"},
+        h("div", null,
+          h("h2", null, "Salesforce users"),
+          h("p", null, `${userDirectory.length} visible users returned by the authenticated org`)),
+        h("div", {className: "permission-analysis__status-filters", role: "group", "aria-label": "Filter users by status"},
+          filters.map(([value, label, count]) => h("button", {type: "button",
+            key: value,
+            className: userStatusFilter === value ? "is-active" : "",
+            "aria-pressed": userStatusFilter === value,
+            onClick: () => this.setState({userStatusFilter: value, userDirectoryLimit: 100})},
+          `${label} ${count}`)))),
+      unknownCount ? h("p", {className: "permission-analysis__directory-warning"},
+        `${unknownCount} users have an unavailable status because Salesforce did not expose IsActive.`) : null,
+      visible.length ? h("div", {className: "permission-analysis__user-grid",
+        role: "listbox",
+        "aria-label": "Choose a Salesforce user"},
+      visible.map(item => {
+        const isSelected = selected?.id === item.id;
+        const status = item.active == null ? "Status unavailable" : (item.active ? "Active" : "Inactive");
+        return h("button", {type: "button",
+          role: "option",
+          "aria-selected": isSelected,
+          className: `permission-analysis__user-card${isSelected ? " is-selected" : ""}`,
+          key: item.id,
+          onClick: () => this.choose(item)},
+        h("span", {className: "permission-analysis__user-avatar", "aria-hidden": "true"},
+          String(item.label || "U").split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()),
+        h("span", {className: "permission-analysis__user-main"},
+          h("strong", null, item.label),
+          h("small", null, item.apiName)),
+        h("span", {className: "permission-analysis__user-detail"},
+          h("small", null, "Role"), h("strong", null, item.roleName || "No role assigned")),
+        h("span", {className: "permission-analysis__user-detail"},
+          h("small", null, "Profile"), h("strong", null, item.profileName || "Unavailable")),
+        h("span", {className: `permission-analysis__status permission-analysis__status--${item.active == null ? "unknown" : (item.active ? "active" : "inactive")}`}, status));
+      })) : h("div", {className: "permission-analysis__directory-empty", role: "status"},
+        userDirectory.length ? `No ${userStatusFilter} users match this filter.` : "No matching users were returned."),
+      filtered.length > visible.length ? h("button", {type: "button",
+        className: "slds-button slds-button_neutral permission-analysis__more",
+        onClick: () => this.setState(state => ({userDirectoryLimit: state.userDirectoryLimit + 100}))},
+      `Show 100 more (${filtered.length - visible.length} remaining)`) : null);
   }
 
   renderFocusSelector() {
@@ -504,7 +583,7 @@ class App extends React.Component {
     const values = [];
     if (report.mode === PERMISSION_MODES.USER) {
       values.push(["Sources", report.sources.length], ["Objects", report.objects.length],
-        ["Fields requested", report.fields.length],
+        ["Fields", report.fields.length],
         ["System grants", Object.values(report.systemPermissions).filter(item => item.granted).length]);
     } else {
       Object.entries(report.summary || {}).forEach(([label, value]) => values.push([title(label), value]));
@@ -534,11 +613,15 @@ class App extends React.Component {
             target: "_blank",
             rel: "noopener noreferrer"}, "Open in Salesforce") : null)),
       report.mode === PERMISSION_MODES.USER ? h("div", {className: "permission-analysis__facts"},
-        [["Profile", report.subject.profileName || "Unavailable"], ["Status", report.subject.active == null
-          ? "Unavailable" : (report.subject.active ? "Active" : "Inactive")],
-        ["Username", report.subject.username], ["Email", report.subject.email || "Unavailable"]]
+        [["Status", report.subject.active == null ? "Unavailable" : (report.subject.active ? "Active" : "Inactive")],
+          ["Role", report.subject.roleName || "No role assigned"],
+          ["Profile", report.subject.profileName || "Unavailable"],
+          ["User type", report.subject.userType || "Unavailable"],
+          ["Username", report.subject.username], ["Email", report.subject.email || "Unavailable"]]
           .map(([label, value]) => h("div", {className: "permission-analysis__fact", key: label},
-            h("span", null, label), h("strong", null, value)))) : null);
+            h("span", null, label), h("strong", null, value)))) : null,
+      report.mode === PERMISSION_MODES.USER ? h("p", {className: "permission-analysis__identity-note"},
+        "Role is shown as record-access context. Permission grants below come from the user’s Profile and assigned Permission Sets; record ownership, sharing, and role hierarchy can add runtime record access.") : null);
   }
 
   renderSources() {
@@ -594,7 +677,9 @@ class App extends React.Component {
       report.fields.length ? this.renderAccessTable("Field-level access", fieldRows, report.fields[0].permissions, "Field")
       : h("section", {className: "permission-analysis__section"}, h("h3", null, "Field-level access"),
         h("p", {className: "permission-analysis__muted"},
-          "Not requested. Use the optional target selector above, choose Field, and select a Salesforce field.")),
+          report.sourceStates?.fieldPermissions?.state === "unavailable"
+            ? "Field permission evidence is unavailable for this user. Missing evidence is not treated as no access."
+            : "Salesforce returned no explicit FieldPermissions rows for this user’s Profile or assigned Permission Sets.")),
       this.renderAccessTable("Supported system permissions", systemRows, report.systemPermissions, "User"));
   }
 
@@ -707,5 +792,6 @@ class App extends React.Component {
   }
 }
 
+initButton(sfHost, true);
 // eslint-disable-next-line react/no-deprecated -- this extension bundles React 15.
 ReactDOM.render(h(App), document.getElementById("root"));

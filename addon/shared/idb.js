@@ -18,20 +18,24 @@ function cloneValue(value) {
   return value == null ? value : JSON.parse(JSON.stringify(value));
 }
 
+function entryTimestamp(value) {
+  return value && (value.timestamp ?? value.retrievedAt ?? value.generatedAt ?? value.lastFetch ?? null);
+}
+
 /** Apply bounded-growth policy to one store's entries (oldest evicted first). */
 export function applyBounds(entries, {maxAgeMs = null, maxEntries = null, now = Date.now()} = {}) {
   let list = [...entries];
   if (maxAgeMs != null) {
     const cutoff = now - maxAgeMs;
     list = list.filter(([, value]) => {
-      const ts = value && (value.timestamp ?? value.retrievedAt ?? value.lastFetch ?? null);
+      const ts = entryTimestamp(value);
       return ts == null || ts > cutoff;
     });
   }
   if (maxEntries != null && list.length > maxEntries) {
     list.sort((a, b) => {
-      const ta = a[1] && (a[1].timestamp ?? a[1].retrievedAt ?? a[1].lastFetch ?? 0);
-      const tb = b[1] && (b[1].timestamp ?? b[1].retrievedAt ?? b[1].lastFetch ?? 0);
+      const ta = entryTimestamp(a[1]) ?? 0;
+      const tb = entryTimestamp(b[1]) ?? 0;
       return ta - tb;
     });
     list = list.slice(list.length - maxEntries);
@@ -41,7 +45,7 @@ export function applyBounds(entries, {maxAgeMs = null, maxEntries = null, now = 
 
 /**
  * Promise-based object-store facade. Methods:
- *   open(), get(store, key), put(store, key, value), delete(store, key),
+ *   open(), get(store, key), put(store, key, value), putMany(store, entries), delete(store, key),
  *   getAll(store), clear(store), count(store), close()
  *
  * `config.stores` shape:
@@ -79,8 +83,17 @@ export class InMemoryIDBStore {
   }
 
   async put(store, key, value) {
+    await this.putMany(store, [[key, value]]);
+    return true;
+  }
+
+  /** Write a collection with one bounded-growth pass instead of one per item. */
+  async putMany(store, entries) {
     const map = this._requireStore(store);
-    map.set(key, cloneValue(value));
+    if (!Array.isArray(entries)) throw new TypeError("entries must be an array");
+    for (const [key, value] of entries) {
+      map.set(key, cloneValue(value));
+    }
     const config = this._config[store] || {};
     if (config.maxEntries != null || config.maxAgeMs != null) {
       const bounded = applyBounds([...map.entries()], {
@@ -216,9 +229,19 @@ export class NativeIDBStore {
   }
 
   async put(store, key, value) {
+    await this.putMany(store, [[key, value]]);
+    return true;
+  }
+
+  /** Commit many values in one transaction and enforce bounds once. */
+  async putMany(store, entries) {
+    if (!Array.isArray(entries)) throw new TypeError("entries must be an array");
+    if (!entries.length) return true;
     const config = this._stores[store] || {};
-    const cloned = cloneValue(value);
-    await this._tx(store, "readwrite", (os) => requestPromise(os.put(cloned, key)));
+    const cloned = entries.map(([key, value]) => [key, cloneValue(value)]);
+    await this._tx(store, "readwrite", (os) => Promise.all(
+      cloned.map(([key, value]) => requestPromise(os.put(value, key)))
+    ));
     if (config.maxEntries != null || config.maxAgeMs != null) {
       await this._enforceBounds(store, config);
     }
@@ -332,6 +355,12 @@ export class IntelligenceRepository {
     return this.store.put("components", component.key, cloneSerializable(component));
   }
 
+  async putComponents(components) {
+    const values = components || [];
+    values.forEach(component => requireKind(component, "component", "key"));
+    return this._putMany("components", values.map(component => [component.key, component]));
+  }
+
   async getComponent(key) {
     return this.store.get("components", key);
   }
@@ -339,6 +368,12 @@ export class IntelligenceRepository {
   async putRelationship(relationship) {
     requireKind(relationship, "relationship");
     return this.store.put("relationships", relationship.id, cloneSerializable(relationship));
+  }
+
+  async putRelationships(relationships) {
+    const values = relationships || [];
+    values.forEach(relationship => requireKind(relationship, "relationship"));
+    return this._putMany("relationships", values.map(relationship => [relationship.id, relationship]));
   }
 
   async listRelationshipsFor(componentKey) {
@@ -349,6 +384,12 @@ export class IntelligenceRepository {
   async putEvidence(evidence) {
     requireKind(evidence, "evidence");
     return this.store.put("evidence", evidence.id, cloneSerializable(evidence));
+  }
+
+  async putEvidenceBatch(evidence) {
+    const values = evidence || [];
+    values.forEach(item => requireKind(item, "evidence"));
+    return this._putMany("evidence", values.map(item => [item.id, item]));
   }
 
   async getEvidence(id) {
@@ -371,8 +412,24 @@ export class IntelligenceRepository {
     return this.store.put("analysisResults", result.id, cloneSerializable(result));
   }
 
+  async putAnalysisResults(results) {
+    const values = results || [];
+    values.forEach(validateAnalysisResult);
+    return this._putMany("analysisResults", values.map(result => [result.id, result]));
+  }
+
   async getAnalysisResult(id) {
     return this.store.get("analysisResults", id);
+  }
+
+  async _putMany(storeName, entries) {
+    if (!entries.length) return true;
+    const serialized = entries.map(([key, value]) => [key, cloneSerializable(value)]);
+    if (typeof this.store.putMany === "function") {
+      return this.store.putMany(storeName, serialized);
+    }
+    await Promise.all(serialized.map(([key, value]) => this.store.put(storeName, key, value)));
+    return true;
   }
 }
 

@@ -686,6 +686,14 @@ export class SalesforceCapabilityLayer {
     };
   }
 
+  listCustomObjects(options = {}) {
+    return this._queryToolingWithFieldFallback([
+      "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, ManageableState, DeploymentStatus, LastModifiedDate FROM CustomObject ORDER BY DeveloperName",
+      "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, ManageableState FROM CustomObject ORDER BY DeveloperName",
+      "SELECT Id, DeveloperName, NamespacePrefix FROM CustomObject ORDER BY DeveloperName"
+    ], {...options, allPages: true}, "unused-custom-objects", "unused-custom-objects");
+  }
+
   listApexClasses(options = {}) {
     return this._queryToolingWithFieldFallback([
       "SELECT Id, Name, NamespacePrefix, Status, LastModifiedDate FROM ApexClass ORDER BY Name",
@@ -741,7 +749,7 @@ export class SalesforceCapabilityLayer {
   /** Lazy single-component detail for Likely Unused deep analysis. */
   async getUnusedMetadataDetail({type, id = null, flowVersionId = null, metadataFullName = null,
     forceRefresh = false, signal = null} = {}) {
-    if (!["CustomField", "Flow", "ApexClass", "ApexTrigger", "ValidationRule", "Layout"].includes(type)) {
+    if (!["CustomObject", "CustomField", "Flow", "ApexClass", "ApexTrigger", "ValidationRule", "Layout"].includes(type)) {
       throw new TypeError(`Unsupported cleanup-analysis metadata type: ${String(type)}`);
     }
     const options = {forceRefresh, signal};
@@ -842,17 +850,37 @@ export class SalesforceCapabilityLayer {
       : `(Name LIKE '%${escaped}%' OR Username LIKE '%${escaped}%' OR Email LIKE '%${escaped}%')`;
     const limitedWhere = isId ? where : `(Name LIKE '%${escaped}%' OR Username LIKE '%${escaped}%')`;
     return this._queryNormalWithFieldFallback([
-      `SELECT Id, Name, Username, Email, IsActive, ProfileId, Profile.Name FROM User WHERE ${where} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`,
+      "SELECT Id, Name, Username, Email, IsActive, UserType, ProfileId, Profile.Name, UserRoleId, UserRole.Name "
+        + `FROM User WHERE ${where} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`,
+      "SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name, UserRoleId, UserRole.Name "
+        + `FROM User WHERE ${limitedWhere} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`,
       `SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name FROM User WHERE ${limitedWhere} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`,
       `SELECT Id, Name, Username, IsActive FROM User WHERE ${limitedWhere} WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}`
     ], {key: options.key || `permission-user-search:${term}:${limit}`, ...options},
     "permission-user-search", "permission-user-search");
   }
 
+  /** Complete visible User directory for Permission Analysis. */
+  listPermissionUsers(options = {}) {
+    return this._queryNormalWithFieldFallback([
+      "SELECT Id, Name, Username, Email, IsActive, UserType, ProfileId, Profile.Name, UserRoleId, UserRole.Name "
+        + "FROM User WITH USER_MODE ORDER BY IsActive DESC, Name",
+      "SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name, UserRoleId, UserRole.Name "
+        + "FROM User WITH USER_MODE ORDER BY IsActive DESC, Name",
+      "SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name "
+        + "FROM User WITH USER_MODE ORDER BY IsActive DESC, Name",
+      "SELECT Id, Name, Username, IsActive FROM User WITH USER_MODE ORDER BY IsActive DESC, Name"
+    ], {key: options.key || "permission-user-directory", allPages: true, ...options},
+    "permission-user-directory", "permission-user-directory");
+  }
+
   getPermissionUser(userId, options = {}) {
     const id = requireSalesforceId(userId, "userId");
     return this._queryNormalWithFieldFallback([
-      `SELECT Id, Name, Username, Email, IsActive, ProfileId, Profile.Name FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
+      "SELECT Id, Name, Username, Email, IsActive, UserType, ProfileId, Profile.Name, UserRoleId, UserRole.Name "
+        + `FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
+      "SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name, UserRoleId, UserRole.Name "
+        + `FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
       `SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
       `SELECT Id, Name, Username, IsActive FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`
     ], {key: options.key || `permission-user:${id}`, ...options},
@@ -938,7 +966,9 @@ export class SalesforceCapabilityLayer {
   getUsersByProfileIds(profileIds, options = {}) {
     const ids = requireSalesforceIds(profileIds, "profileIds");
     return this._queryNormalWithFieldFallback([
-      "SELECT Id, Name, Username, Email, IsActive, ProfileId, Profile.Name FROM User "
+      "SELECT Id, Name, Username, Email, IsActive, UserType, ProfileId, Profile.Name, UserRoleId, UserRole.Name FROM User "
+        + `WHERE ProfileId IN (${toSoqlIdList(ids)}) WITH USER_MODE ORDER BY Name`,
+      "SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name, UserRoleId, UserRole.Name FROM User "
         + `WHERE ProfileId IN (${toSoqlIdList(ids)}) WITH USER_MODE ORDER BY Name`,
       "SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name FROM User "
         + `WHERE ProfileId IN (${toSoqlIdList(ids)}) WITH USER_MODE ORDER BY Name`,

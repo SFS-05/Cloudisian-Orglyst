@@ -1,4 +1,4 @@
-/* global React ReactDOM */
+/* global React ReactDOM initButton */
 import {sfConn, apiVersion} from "./inspector.js";
 import {
   SalesforceCapabilityLayer, UnusedMetadataService, UNUSED_MODES,
@@ -39,6 +39,9 @@ function salesforceLink(candidate) {
   const id = candidate.component.id;
   const type = candidate.component.type;
   if (type === "Flow") return `${base}/lightning/setup/Flows/home`;
+  if (type === "CustomObject") {
+    return `${base}/lightning/setup/ObjectManager/${encodeURIComponent(candidate.component.qualifiedName)}/Details/view`;
+  }
   if (type === "ApexClass" && id) return `${base}/lightning/setup/ApexClasses/page?address=${encodeURIComponent(`/${id}`)}`;
   if (type === "ApexTrigger" && id) return `${base}/lightning/setup/ApexTriggers/page?address=${encodeURIComponent(`/${id}`)}`;
   if (type === "CustomField") {
@@ -267,7 +270,7 @@ class App extends React.Component {
     if (!progress) return null;
     const percent = progress.total ? Math.min(100, Math.round(progress.completed / progress.total * 100)) : 0;
     return h("div", {className: "likely-unused__progress", role: "status", "aria-live": "polite"},
-      `${progress.stage === "inventory" ? "Loading metadata inventories" : progress.stage === "deep" ? "Deep analysis" : "Analyzing"}: ${progress.completed} / ${progress.total}${progress.candidates != null ? ` · ${progress.candidates} components discovered` : ""}`,
+      `${progress.stage === "inventory" ? "Loading metadata inventories" : progress.stage === "deep" ? "Deep analysis" : progress.stage === "persist" ? "Saving local analysis" : "Analyzing"}: ${progress.completed} / ${progress.total}${progress.candidates != null ? ` · ${progress.candidates} components discovered` : ""}`,
       h("div", {className: "likely-unused__progress-track"}, h("div", {className: "likely-unused__progress-bar", style: {width: `${percent}%`}}))
     );
   }
@@ -398,7 +401,7 @@ class App extends React.Component {
   }
 
   render() {
-    const {loading, deepLoading, error, refreshError, report, userInfoLoading} = this.state;
+    const {loading, deepLoading, error, refreshError, report, userInfoLoading, progress} = this.state;
     return h("main", {className: "likely-unused"},
       h(PageHeader, {pageTitle: "Likely Unused Metadata",
         orgName,
@@ -433,7 +436,10 @@ class App extends React.Component {
           h("section", {className: "likely-unused__card likely-unused__workspace", key: "workspace"}, this.renderList(), this.renderDetail()),
           h("div", {className: "likely-unused__card likely-unused__footer-note", key: "freshness"},
             `${report.cacheState === "fresh" ? "Fresh local cache" : (report.cacheState === "stale" ? "Stale preserved analysis" : "Live Salesforce")} · Last analyzed ${dateTime(report.analyzedAt)} · Historical observation began ${dateTime(report.comparison?.historicalObservationBegan)}`)] : null,
-        loading && !report && !error ? h("section", {className: "likely-unused__card likely-unused__empty", role: "status"}, "Loading live Salesforce metadata inventories...") : null),
+        loading && !report && !error ? h("section", {className: "likely-unused__card likely-unused__empty", role: "status"},
+          progress?.stage === "classify" ? "Evaluating live Salesforce evidence..."
+          : progress?.stage === "persist" ? "Saving the completed analysis locally..."
+          : "Loading live Salesforce metadata inventories...") : null),
       h(ContextualAiPanel, {
         open: this.state.aiOpen,
         context: this.state.aiContext,
@@ -453,5 +459,6 @@ class App extends React.Component {
   }
 }
 
+initButton(sfHost, true);
 // eslint-disable-next-line react/no-deprecated -- this extension bundles React 15.
 ReactDOM.render(h(App), document.getElementById("root"));

@@ -101,6 +101,9 @@ function normalizeUser(record, orgId, retrievedAt) {
     email: text(source.Email),
     username: text(source.Username) || component.apiName,
     active: typeof source.IsActive === "boolean" ? source.IsActive : null,
+    userType: text(source.UserType),
+    roleId: text(source.UserRoleId),
+    roleName: text(source.UserRole?.Name),
     profileId: text(source.ProfileId) || text(record?.ProfileId),
     profileName: text(source.Profile?.Name) || text(record?.Profile?.Name)});
 }
@@ -277,15 +280,24 @@ export class PermissionAnalysisService {
         .filter(([key, item]) => !needle || `${key} ${item.label}`.toLocaleLowerCase().includes(needle))
         .map(([key, item]) => ({id: key, apiName: key, label: item.label, type: "SystemPermission"}));
     }
-    const method = mode === PERMISSION_MODES.USER ? "searchPermissionUsers"
-      : (mode === PERMISSION_MODES.OBJECT ? "searchPermissionObjects" : "searchPermissionFields");
-    const response = await this.capabilities[method](term, options);
+    const normalizedTerm = String(term || "").trim().toLocaleLowerCase();
+    const browseUsers = mode === PERMISSION_MODES.USER
+      && (!normalizedTerm || normalizedTerm === "users" || normalizedTerm === "all users");
+    const method = browseUsers ? "listPermissionUsers"
+      : (mode === PERMISSION_MODES.USER ? "searchPermissionUsers"
+      : (mode === PERMISSION_MODES.OBJECT ? "searchPermissionObjects" : "searchPermissionFields"));
+    const response = browseUsers ? await this.capabilities[method](options)
+      : await this.capabilities[method](term, options);
     return (response?.records || []).map(record => {
       if (mode === PERMISSION_MODES.USER) {
         return {id: record.Id,
           apiName: record.Username || record.Id,
           label: record.Name || record.Username || record.Id,
           type: COMPONENT_TYPES.USER,
+          active: typeof record.IsActive === "boolean" ? record.IsActive : null,
+          roleName: text(record.UserRole?.Name),
+          profileName: text(record.Profile?.Name),
+          userType: text(record.UserType),
           record};
       }
       if (mode === PERMISSION_MODES.OBJECT) {
@@ -448,18 +460,16 @@ export class PermissionAnalysisService {
       states.objectPermissions = {state: "unavailable", error: sourceError(error)};
     }
     let fieldRows = [];
-    if (options.fieldApiName) {
-      try {
-        fieldRows = sourceIds.length ? await sequentialBatches(sourceIds,
-          batch => this.capabilities.getFieldPermissions(batch, {fieldApiNames: [options.fieldApiName],
-            allPages: true,
-            ...options}), options.signal) : [];
-        states.fieldPermissions = {state: "available", count: fieldRows.length};
-      } catch (error) {
-        states.fieldPermissions = {state: "unavailable", error: sourceError(error)};
-      }
-    } else {
-      states.fieldPermissions = {state: "notRequested"};
+    try {
+      fieldRows = sourceIds.length ? await sequentialBatches(sourceIds,
+        batch => this.capabilities.getFieldPermissions(batch, {
+          fieldApiNames: options.fieldApiName ? [options.fieldApiName] : null,
+          allPages: true,
+          ...options
+        }), options.signal) : [];
+      states.fieldPermissions = {state: "available", count: fieldRows.length};
+    } catch (error) {
+      states.fieldPermissions = {state: "unavailable", error: sourceError(error)};
     }
     const artifacts = this._userArtifacts(user, sources, assignments, objectRows, fieldRows, states, retrievedAt,
       options.objectApiName, options.fieldApiName);
@@ -499,9 +509,11 @@ export class PermissionAnalysisService {
       && states.permissionSets.state === "available" ? "available" : "partial";
     const objects = objectNames.sort().map(name => effectiveTarget(objectTarget(name, this.orgId, retrievedAt),
       OBJECT_PERMISSION_FIELDS, objectArtifacts.rows.filter(item => item.target.apiName === name), objectCoverage));
-    const fields = fieldFilter ? [effectiveTarget(fieldTarget(fieldFilter, this.orgId, retrievedAt),
-      FIELD_PERMISSION_FIELDS, fieldArtifacts.rows.filter(item => item.target.apiName === fieldFilter),
-      states.fieldPermissions.state === "available" ? objectCoverage : "unavailable")] : [];
+    const fieldNames = [...new Set(fieldRows.map(item => item.Field).filter(Boolean))];
+    if (fieldFilter && !fieldNames.includes(fieldFilter)) fieldNames.push(fieldFilter);
+    const fields = fieldNames.sort().map(name => effectiveTarget(fieldTarget(name, this.orgId, retrievedAt),
+      FIELD_PERMISSION_FIELDS, fieldArtifacts.rows.filter(item => item.target.apiName === name),
+      states.fieldPermissions.state === "available" ? objectCoverage : "unavailable"));
     const systemRows = [];
     for (const source of sources) {
       for (const [key, definition] of Object.entries(SYSTEM_PERMISSIONS)) {

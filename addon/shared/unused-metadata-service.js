@@ -25,6 +25,7 @@ export const UNUSED_CLASSIFICATIONS = Object.freeze({
 export const UNUSED_MODES = Object.freeze({QUICK: "quick", DEEP: "deep"});
 
 export const UNUSED_SUPPORTED_TYPES = Object.freeze([
+  COMPONENT_TYPES.CUSTOM_OBJECT,
   COMPONENT_TYPES.CUSTOM_FIELD,
   COMPONENT_TYPES.FLOW,
   COMPONENT_TYPES.APEX_CLASS,
@@ -58,20 +59,9 @@ function throwIfCancelled(signal) {
   }
 }
 
-async function runBounded(items, concurrency, worker) {
-  let cursor = 0;
-  const runners = Array.from({length: Math.min(concurrency, items.length)}, async () => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      await worker(items[index], index);
-    }
-  });
-  await Promise.all(runners);
-}
-
 function inventoryDescriptor(type) {
   return {
+    [COMPONENT_TYPES.CUSTOM_OBJECT]: {method: "listCustomObjects", label: "Custom Objects"},
     [COMPONENT_TYPES.CUSTOM_FIELD]: {method: "listCustomFields", label: "Custom Fields"},
     [COMPONENT_TYPES.FLOW]: {method: "listFlowDefinitionViews", label: "Flows"},
     [COMPONENT_TYPES.APEX_CLASS]: {method: "listApexClasses", label: "Apex Classes"},
@@ -95,7 +85,12 @@ function normalizeInventoryRecord(type, record, orgId, retrievedAt) {
   let parentObject = objectName(record);
   let metadataFullName = null;
 
-  if (type === COMPONENT_TYPES.CUSTOM_FIELD) {
+  if (type === COMPONENT_TYPES.CUSTOM_OBJECT) {
+    apiName = text(record?.DeveloperName) || text(record?.QualifiedApiName) || id;
+    label = text(record?.MasterLabel) || apiName;
+    status = text(record?.DeploymentStatus);
+    metadataFullName = apiName;
+  } else if (type === COMPONENT_TYPES.CUSTOM_FIELD) {
     const fieldName = text(record?.DeveloperName) || id;
     apiName = parentObject && fieldName ? `${parentObject}.${fieldName}` : fieldName;
     label = text(record?.MasterLabel) || apiName;
@@ -128,6 +123,9 @@ function normalizeInventoryRecord(type, record, orgId, retrievedAt) {
   }
   if (!apiName) return null;
   const namespace = text(record?.NamespacePrefix);
+  if (type === COMPONENT_TYPES.CUSTOM_OBJECT && namespace && !apiName.startsWith(`${namespace}__`)) {
+    metadataFullName = `${namespace}__${apiName}`;
+  }
   const component = createComponent({
     id,
     type,
@@ -236,6 +234,48 @@ function buildNativeEvidence(candidate, records, sourceAvailable, retrievedAt) {
       : "The native dependency source could not be evaluated."
   }));
   return {incoming, outgoing, evidence, relationships};
+}
+
+/**
+ * Index dependency endpoints once. The former candidate-by-candidate full scan
+ * did candidates x dependency-record comparisons and became noticeable in
+ * larger orgs even after Salesforce had already returned all data.
+ */
+function indexDependencyRecords(records) {
+  const index = new Map();
+  const add = (key, record) => {
+    if (!key) return;
+    if (!index.has(key)) index.set(key, new Set());
+    index.get(key).add(record);
+  };
+  for (const record of records) {
+    for (const prefix of ["MetadataComponent", "RefMetadataComponent"]) {
+      const id = text(record?.[`${prefix}Id`]);
+      const type = normalizeName(record?.[`${prefix}Type`]);
+      const name = normalizeName(record?.[`${prefix}Name`]);
+      if (id) add(`id:${id}`, record);
+      if (name) add(`name:${type || "*"}:${name}`, record);
+    }
+  }
+  return index;
+}
+
+function dependencyRecordsForCandidate(candidate, index) {
+  const component = candidate.component;
+  const records = new Set();
+  const type = normalizeName(component.type);
+  const names = new Set([
+    normalizeName(component.apiName),
+    normalizeName(component.qualifiedName),
+    normalizeName(component.apiName.split(".").pop())
+  ]);
+  const collect = key => index.get(key)?.forEach(record => records.add(record));
+  if (component.id) collect(`id:${component.id}`);
+  names.forEach(name => {
+    collect(`name:${type}:${name}`);
+    collect(`name:*:${name}`);
+  });
+  return [...records];
 }
 
 function classify({incomingCount, sourceAvailable, active, mode, detailAvailable = false}) {
@@ -408,6 +448,11 @@ export class UnusedMetadataService {
     throwIfCancelled(signal);
     const analyzedAt = this.now();
     const descriptors = UNUSED_SUPPORTED_TYPES.map(type => ({type, ...inventoryDescriptor(type)}));
+    // Native dependencies are independent of the inventories. Starting this
+    // request now removes a complete Salesforce round trip from Quick Scan.
+    const dependencyPromise = Promise.resolve().then(() => this.capabilities.listMetadataDependencies({
+      componentTypes: UNUSED_SUPPORTED_TYPES, forceRefresh, signal
+    })).then(value => ({status: "fulfilled", value}), reason => ({status: "rejected", reason}));
     const settled = await Promise.allSettled(descriptors.map(({method}) => {
       if (typeof this.capabilities[method] !== "function") throw new Error(`Capability unavailable: ${method}`);
       return this.capabilities[method]({forceRefresh, signal});
@@ -442,13 +487,11 @@ export class UnusedMetadataService {
     throwIfCancelled(signal);
     let dependencyRecords = [];
     let dependencyError = null;
-    try {
-      const response = await this.capabilities.listMetadataDependencies({
-        componentTypes: UNUSED_SUPPORTED_TYPES, forceRefresh, signal
-      });
-      dependencyRecords = response?.records || [];
-    } catch (error) {
-      dependencyError = sourceError(error);
+    const dependencyOutcome = await dependencyPromise;
+    if (dependencyOutcome.status === "fulfilled") {
+      dependencyRecords = dependencyOutcome.value?.records || [];
+    } else {
+      dependencyError = sourceError(dependencyOutcome.reason);
     }
     if (dependencyError && cached.entry?.data) {
       return {...cached.entry.data,
@@ -457,12 +500,14 @@ export class UnusedMetadataService {
         refreshError: dependencyError};
     }
     const nativeAvailable = !dependencyError;
+    const dependencyIndex = indexDependencyRecords(dependencyRecords);
     const results = [];
     const allRelationships = [];
     const allEvidence = [];
     for (let index = 0; index < candidates.length; index += 1) {
       throwIfCancelled(signal);
-      const native = buildNativeEvidence(candidates[index], dependencyRecords, nativeAvailable, analyzedAt);
+      const relevantDependencies = dependencyRecordsForCandidate(candidates[index], dependencyIndex);
+      const native = buildNativeEvidence(candidates[index], relevantDependencies, nativeAvailable, analyzedAt);
       const result = resultForCandidate(candidates[index], native, {mode, nativeAvailable, analyzedAt, detailAvailable: false});
       results.push(result);
       allRelationships.push(...result.relationships);
@@ -496,7 +541,9 @@ export class UnusedMetadataService {
     await this.cacheStore.set(key, makeCacheEntry(response, {now: analyzedAt,
       orgId: this.orgId,
       source: "Live Salesforce metadata inventories and MetadataComponentDependency"}));
+    onProgress?.({stage: "persist", completed: 0, total: 1, candidates: candidates.length});
     await this.persist(response, allRelationships, allEvidence);
+    onProgress?.({stage: "persist", completed: 1, total: 1, candidates: candidates.length});
     return response;
   }
 
@@ -668,21 +715,26 @@ export class UnusedMetadataService {
 
   async persist(response, relationships = [], evidence = []) {
     if (!this.repository) return;
-    await runBounded(response.results || [], 8, async result => {
-      await this.repository.putComponent(result.candidate.component);
-      await this.repository.putAnalysisResult({
-        id: `likely-unused:${result.componentKey}`,
-        componentKey: result.componentKey,
-        conclusion: result.classification,
-        confidence: result.confidence,
-        evidenceIds: result.evidenceIds,
-        generatedAt: result.analyzedAt,
-        limitations: result.limitations
-      });
-    });
-    await runBounded(relationships, 8, item => this.repository.putRelationship(item));
-    await runBounded(evidence, 8, item => this.repository.putEvidence(item));
-    if ((response.results || []).length > 1) {
+    const results = response.results || [];
+    const components = results.map(result => result.candidate.component);
+    const analysisResults = results.map(result => ({
+      id: `likely-unused:${result.componentKey}`,
+      componentKey: result.componentKey,
+      conclusion: result.classification,
+      confidence: result.confidence,
+      evidenceIds: result.evidenceIds,
+      generatedAt: result.analyzedAt,
+      limitations: result.limitations
+    }));
+    // Each collection is validated by the repository and committed with one
+    // transaction/bounds pass. This replaces thousands of per-record scans.
+    await Promise.all([
+      this.repository.putComponents(components),
+      this.repository.putAnalysisResults(analysisResults),
+      this.repository.putRelationships(relationships),
+      this.repository.putEvidenceBatch(evidence)
+    ]);
+    if (results.length > 1) {
       const id = `likely-unused:${this.orgId || "current-org"}`;
       const previous = await this.repository.getSnapshot(id);
       await this.repository.putSnapshot({
@@ -690,7 +742,7 @@ export class UnusedMetadataService {
         scope: `LikelyUnusedMetadata:${this.orgId || "current-org"}`,
         retrievedAt: response.analyzedAt,
         historicalObservationBegan: previous?.historicalObservationBegan || response.analyzedAt,
-        componentKeys: response.results.map(item => item.componentKey),
+        componentKeys: results.map(item => item.componentKey),
         relationshipIds: relationships.map(item => item.id),
         evidenceIds: evidence.map(item => item.id)
       });

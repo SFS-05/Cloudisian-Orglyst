@@ -2392,21 +2392,34 @@ class App extends React.Component {
         spinnerCount: model.spinnerCount,
         ...model.userInfoModel.getProps()
       }),
-      h("div", {
-        className: "slds-m-top_xx-large",
-        style: {
-          display: "flex",
-          flexDirection: "column",
-          height: "calc(100vh - 4rem)"
-        }
-      },
+      h("div", {className: "dep-page-shell"},
       h("div", {className: "area", id: "dependencies-area"},
+        h("section", {className: "dep-hero"},
+          h("div", {className: "dep-hero-copy"},
+            h("span", {className: "dep-eyebrow"}, "METADATA IMPACT"),
+            h("h1", null, "Dependencies Explorer"),
+            h("p", null, "See what a Salesforce component uses and what could be affected if it changes.")),
+          h("div", {className: "dep-relationship-guide", "aria-label": "Relationship guide"},
+            h("div", null,
+              h("strong", null, "Used By"),
+              h("span", null, "Components that rely on your selection")),
+            h("div", null,
+              h("strong", null, "Depends On"),
+              h("span", null, "Components your selection needs")))),
         h("div", {className: "result-bar dep-result-bar"},
+          h("div", {className: "dep-builder-heading"},
+            h("h2", null, "Choose a component"),
+            h("p", null, "Select a metadata type, choose one component, then run the analysis.")),
+          h("div", {className: "dep-workflow-steps", "aria-hidden": "true"},
+            h("span", null, h("b", null, "1"), " Metadata type"),
+            h("span", null, h("b", null, "2"), " Component"),
+            h("span", null, h("b", null, "3"), " Analyze")),
           h("div", {className: "dep-controls"},
             h("select", {
               value: model.selectedMetadataType,
               onChange: e => model.setMetadataType(e.target.value),
-              className: "dep-select"
+              className: "dep-select",
+              "aria-label": "Metadata type"
             },
             ...metadataTypes.map(type => h("option", {value: type.value}, type.label))
             ),
@@ -2414,7 +2427,11 @@ class App extends React.Component {
               tabIndex: 0,
               ref: dropdownRef,
               className: "dep-dropdown-container",
-              onBlur: handleDropdownBlur
+              onBlur: handleDropdownBlur,
+              role: "combobox",
+              "aria-label": "Salesforce component",
+              "aria-expanded": model._dropdownOpen,
+              "aria-haspopup": "listbox"
             },
             h("div", {
               className: `dep-dropdown-trigger ${model._dropdownOpen ? "dep-dropdown-open" : ""} ${selectedItem ? "dep-dropdown-default" : "dep-dropdown-placeholder"}`,
@@ -2429,7 +2446,8 @@ class App extends React.Component {
             }, "▶")
             ),
             model._dropdownOpen && h("div", {
-              className: "dep-dropdown-panel"
+              className: "dep-dropdown-panel",
+              role: "listbox"
             },
             model.isLoadingMetadataItems
               ? h("div", {
@@ -2479,6 +2497,8 @@ class App extends React.Component {
                       fontWeight: selectedItem && selectedItem.id === item.id ? 600 : 400
                     },
                     title: item.fullName,
+                    role: "option",
+                    "aria-selected": Boolean(selectedItem && selectedItem.id === item.id),
                     onClick: () => { model.setMetadataItem(item); model.closeDropdown(); }
                   }, item.fullName)
                 )
@@ -2489,10 +2509,11 @@ class App extends React.Component {
             h("button", {
               onClick: () => model.fetchDependencies(),
               disabled: model.spinnerCount > 0 || !model.selectedMetadataItem,
-              className: "slds-button slds-button_brand"
+              className: "slds-button slds-button_brand dep-analyze-button"
             }, "Analyze Dependencies")
           ),
           h("div", {className: "dep-buttons-left"},
+            h("span", {className: "dep-output-label"}, "Output tools"),
             h("button", {
               onClick: () => model.downloadPackageXml(),
               disabled: !model.dependencyResults || !model.dependencyResults.dependsOn.length || model.currentFilter !== "dependsOn",
@@ -2559,15 +2580,17 @@ class App extends React.Component {
         ),
         h("div", {id: "dependencies-content", className: "dep-container"},
           model.spinnerCount > 0 && h("div", {
-            className: "dep-loading"
+            className: "dep-loading",
+            role: "status",
+            "aria-live": "polite"
           },
-          h("div", {
-            className: "dep-loading-spinner"
-          },
-          h("span", {className: "dep-loading-dot"}),
-          h("span", {className: "dep-loading-dot"}),
-          h("span", {className: "dep-loading-dot"})
-          )
+          h("div", {className: "dep-loading-panel"},
+            h("div", {className: "dep-loading-spinner"},
+              h("span", {className: "dep-loading-dot"}),
+              h("span", {className: "dep-loading-dot"}),
+              h("span", {className: "dep-loading-dot"})),
+            h("strong", null, "Analyzing dependencies"),
+            h("span", null, "Reading relationship evidence from Salesforce..."))
           ),
           model.dependencyError && h("div", {
             className: "dep-error"
@@ -2577,7 +2600,7 @@ class App extends React.Component {
             h("div", {
               className: "slds-card dep-header"
             },
-            h("div", {},
+            h("div", {className: "dep-result-heading"},
               h("h3", {
                 className: "dep-section-title"
               },
@@ -2608,81 +2631,33 @@ class App extends React.Component {
                 }
                 return `${item.fullName} — ${model.selectedMetadataType} Dependencies`;
               })()
-              ),
-              (model.dependencyResults.dependedOnBy.length > 0 || model.dependencyResults.dependsOn.length > 0) && h("div", {
-                className: "dep-filter-badges"
-              },
-              model.dependencyResults.dependedOnBy.length > 0 && (model.currentFilter === "dependedOnBy" ? h("div", {
-                key: "dependedOnBy-wrapper",
-                className: "slds-theme_info"
-              },
-              h("span", {
-                key: "dependedOnBy",
-                className: "slds-badge",
-                onClick: () => model.setFilter("dependedOnBy"),
-                title: "Show components that use or rely on this metadata",
-                role: "button",
-                tabIndex: 0,
-                onKeyDown: (e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    model.setFilter("dependedOnBy");
-                  }
-                }
-              }, `Referenced By (${model.getReferencedByCount()})`)
-              ) : h("span", {
-                key: "dependedOnBy",
-                className: "slds-badge slds-badge_lightest",
-                onClick: () => model.setFilter("dependedOnBy"),
-                title: "Show components that use or rely on this metadata",
-                role: "button",
-                tabIndex: 0,
-                onKeyDown: (e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    model.setFilter("dependedOnBy");
-                  }
-                }
-              }, `Referenced By (${model.getReferencedByCount()})`)
-              ),
-              model.dependencyResults.dependsOn.length > 0 && (model.currentFilter === "dependsOn" ? h("div", {
-                key: "dependsOn-wrapper",
-                className: "slds-theme_info"
-              },
-              h("span", {
-                key: "dependsOn",
-                className: "slds-badge",
-                onClick: () => model.setFilter("dependsOn"),
-                title: "Show components this metadata requires to function",
-                role: "button",
-                tabIndex: 0,
-                onKeyDown: (e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    model.setFilter("dependsOn");
-                  }
-                }
-              }, `Depends On (${model.getDependsOnCount()})`)
-              ) : h("span", {
-                key: "dependsOn",
-                className: "slds-badge slds-badge_lightest",
-                onClick: () => model.setFilter("dependsOn"),
-                title: "Show components this metadata requires to function",
-                role: "button",
-                tabIndex: 0,
-                onKeyDown: (e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    model.setFilter("dependsOn");
-                  }
-                }
-              }, `Depends On (${model.getDependsOnCount()})`)
-              )
-              ),
+              )),
+              h("div", {className: "dep-direction-tabs", role: "tablist", "aria-label": "Dependency direction"},
+                h("button", {
+                  type: "button",
+                  role: "tab",
+                  "aria-selected": model.currentFilter === "dependedOnBy",
+                  className: `dep-direction-tab ${model.currentFilter === "dependedOnBy" ? "is-active" : ""}`,
+                  onClick: () => model.setFilter("dependedOnBy")
+                },
+                h("span", {className: "dep-direction-tab__top"},
+                  h("strong", null, "Used By"),
+                  h("span", {className: "dep-direction-count"}, model.getReferencedByCount())),
+                h("span", {className: "dep-direction-description"}, "What could be affected if this component changes")),
+                h("button", {
+                  type: "button",
+                  role: "tab",
+                  "aria-selected": model.currentFilter === "dependsOn",
+                  className: `dep-direction-tab ${model.currentFilter === "dependsOn" ? "is-active" : ""}`,
+                  onClick: () => model.setFilter("dependsOn")
+                },
+                h("span", {className: "dep-direction-tab__top"},
+                  h("strong", null, "Depends On"),
+                  h("span", {className: "dep-direction-count"}, model.getDependsOnCount())),
+                h("span", {className: "dep-direction-description"}, "What this component needs in order to work"))),
               model.dependencyTree.length === 0 && model.spinnerCount === 0 && h("span", {
                 className: "dep-section-subtitle"
               }, "No dependencies found")
-              )
             )
             ),
 
@@ -2771,9 +2746,25 @@ class App extends React.Component {
           !model.dependencyTree && !model.dependencyError && h("div", {
             className: "dep-empty"
           },
+          h("div", {className: "dep-empty-mark", "aria-hidden": "true"},
+            h("span", null, "1"),
+            h("span", null, "2"),
+            h("span", null, "3")),
           h("h3", {}, "Welcome to the Dependencies Explorer!"),
           h("p", {}, "Select a metadata type and item to analyze its dependencies."),
-          h("p", {className: "small"}, "This tool automatically shows what your metadata references and what references it.")
+          h("div", {className: "dep-empty-steps"},
+            h("div", null,
+              h("strong", null, "Choose"),
+              h("span", null, "Pick the kind of metadata you want to inspect.")),
+            h("div", null,
+              h("strong", null, "Select"),
+              h("span", null, "Find the exact Salesforce component.")),
+            h("div", null,
+              h("strong", null, "Understand"),
+              h("span", null, "Review both incoming and outgoing relationships."))),
+          h("p", {className: "small dep-empty-tip"},
+            h("strong", null, "Tip: "),
+            "Use Used By before changing a component to understand its potential impact.")
           ),
 
           h("div", {},
