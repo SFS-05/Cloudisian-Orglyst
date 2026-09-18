@@ -9,13 +9,19 @@ from app.agent.tool_registry import ToolRegistry
 from app.agent.tool_router import ToolRouter
 from app.api.errors import ERROR_HANDLERS
 from app.api.routes.agent import router as agent_router
+from app.api.routes.auth import router as salesforce_auth_router
 from app.api.routes.health import router as health_router
 from app.api.schemas import ErrorResponse
 from app.common.logging import configure_logging
 from app.config.settings import Settings
 from app.llm.factory import create_provider
+from app.persistence.connections import EncryptedSecretVault, InMemoryConnectionStore
 from app.persistence.database import Database
+from app.salesforce.connections import SalesforceConnectionService
+from app.salesforce.oauth import SalesforceAuthService
+from app.salesforce.oauth_state import InMemoryStateStore
 from app.security.authentication import Authenticator, DenyAuthenticator, DevelopmentAuthenticator
+from app.security.crypto import SecretCipher
 from app.security.resources import ResourceMiddleware
 from app.tools.status import BackendStatusTool
 
@@ -41,6 +47,21 @@ def create_app(
             )
             app.state.database = database
             app.state.llm = create_provider(settings, client)
+            # Salesforce authorization is wired only when the server holds both
+            # client credentials and a token-encryption key. Without them the
+            # routes fail closed with 503 rather than running unencrypted.
+            auth_service = SalesforceAuthService(client, settings)
+            if auth_service.configured() and settings.token_encryption_key:
+                store = InMemoryConnectionStore()
+                vault = EncryptedSecretVault(SecretCipher(settings.token_encryption_key), store)
+                app.state.salesforce_auth = auth_service
+                app.state.oauth_states = InMemoryStateStore(settings.oauth_state_ttl_seconds)
+                app.state.salesforce_connections = SalesforceConnectionService(
+                    store=store,
+                    vault=vault,
+                    auth=auth_service,
+                    login_base_url=settings.salesforce_login_base_url,
+                )
             try:
                 yield
             finally:
@@ -58,6 +79,9 @@ def create_app(
         },
     )
     app.state.settings = settings
+    app.state.salesforce_auth = None
+    app.state.oauth_states = None
+    app.state.salesforce_connections = None
     app.state.authenticator = authenticator or (
         DevelopmentAuthenticator(settings)
         if settings.auth_mode == "development"
@@ -71,4 +95,5 @@ def create_app(
     app.add_middleware(ResourceMiddleware, settings=settings, logger=logger)
     app.include_router(health_router)
     app.include_router(agent_router)
+    app.include_router(salesforce_auth_router)
     return app

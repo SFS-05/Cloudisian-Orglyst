@@ -99,3 +99,147 @@ centralized audit/retention; dependency and image vulnerability scanning; image
 digest pinning/release provenance; backup/recovery; secret rotation; load tests;
 model prompt-injection evaluations and deterministic claim validation. No model,
 OAuth, live-org or production security assurance is implied by unit tests.
+
+---
+
+# Salesforce authorization (Phase 2)
+
+## Two separate identities
+
+The single most important boundary in this phase: **application authentication
+is not Salesforce authorization**, and one never substitutes for the other.
+
+```
+Application user  --authenticates-->  Backend      (who is calling?)
+Backend           --authorizes---->   Salesforce   (which org may they use?)
+```
+
+Every `/api/v1/auth/salesforce/*` route resolves the application identity first
+via `tenant_context`, and only then resolves which connection that identity may
+use. Holding a valid OAuth `state` proves nothing about who the caller is —
+`test_a_valid_oauth_state_is_not_application_authentication` asserts a callback
+with a genuine state but no bearer token is rejected 401.
+
+## The browser session is never forwarded
+
+The extension's Salesforce `sid` cookie is a browser credential scoped to a
+Salesforce domain. It is not a credential this backend may hold, and it is never
+sent, accepted, or stored.
+
+`app/api/dependencies.py` rejects `x-salesforce-session` and `x-tenant-id`
+outright with 403 — a client cannot assert its own tenancy, and a forwarded
+session is refused rather than ignored. A `sid` cookie on a request does not
+authenticate anything.
+
+## OAuth flow
+
+Authorization code with PKCE, against the Salesforce External Client App model.
+The web-server flow is used rather than user-agent/implicit, so the code is
+redeemed server-side and **no token material ever reaches the browser**.
+
+```
+extension -> GET /auth/salesforce/start      (authenticated)
+             server issues state + verifier, returns authorization URL as data
+          -> Salesforce authorization page
+          -> GET /auth/salesforce/callback   (authenticated)
+             redeem state (single-use) -> exchange code + verifier
+             -> fetch identity from Salesforce -> seal tokens -> ConnectionView
+```
+
+`start` returns the URL as data rather than issuing a 302, so the backend never
+redirects a caller it has not verified.
+
+### State
+
+Server-side, not a signed cookie, because single-use has to be *enforced* — a
+signed token stays valid until expiry, and replay-once is the property that
+matters. State is 32 random bytes, TTL-bounded (default 600s), bound to the
+issuing tenant *and* user, and removed before validation so a replay finds
+nothing. Unknown, expired, replayed and cross-identity failures all raise the
+same `OAuthStateError`; distinguishing them would be an oracle.
+
+A callback is never accepted merely because it carries a `code`.
+
+### PKCE
+
+S256 only. The verifier stays on the server: the authorization URL carries the
+challenge, and `test_authorization_url_carries_s256_challenge_not_the_verifier`
+asserts the verifier never appears in it.
+
+### Identity
+
+Org id, Salesforce user id and username come from the identity endpoint using
+the freshly issued access token — never from anything the client sent. The `id`
+URL in the token response is validated to be a Salesforce host first, so a
+spoofed `id` cannot cause the access token to be sent to an attacker.
+
+## Token handling
+
+| Property | How |
+|---|---|
+| Never reaches the frontend | `ConnectionView` is built field by field; no response model has a token field |
+| Encrypted at rest | AES-256-GCM, `app/security/crypto.py` |
+| Bound to its owner | Tenant + connection + reference are the AEAD additional authenticated data |
+| Out of logs | `SecretStr` everywhere in memory; `redact`/`redact_text` on log paths |
+| Out of exceptions | Upstream `error_description` is never read into an error or logged |
+| Refreshed | 120s skew before expiry; `invalid_grant` marks the connection EXPIRED |
+| Revocable | `disconnect` revokes at Salesforce, then destroys local material regardless |
+
+The AAD binding is the load-bearing part: a ciphertext row lifted from one
+tenant and replayed under another **fails authentication rather than
+decrypting**, so a row-level mix-up cannot become cross-tenant disclosure.
+
+## Tenant isolation
+
+```
+application user -> tenant -> connection -> Salesforce org
+```
+
+`InMemoryConnectionStore` has no lookup-by-id-alone on its interface. Ownership
+is not a step a caller may forget; it is the only way in. Both the tenant and
+the authorizing user are checked, so one member of a tenant cannot drive
+another member's grant.
+
+A foreign connection id and an unknown one both return **404**. A 403 for the
+former would confirm the id exists.
+
+## Connection lifecycle
+
+`PENDING · ACTIVE · EXPIRED · REVOKED · ERROR · DISCONNECTED`
+
+Explicit states; `NULL` never stands in for one. `REVOKED` and `DISCONNECTED`
+are terminal — re-authorization creates a new record rather than resurrecting
+one the user or an admin deliberately ended. A terminal record must carry
+`revoked_at`, enforced by a model validator.
+
+## Threat model addressed here
+
+| Threat | Defence |
+|---|---|
+| Forged/replayed callback | Single-use, TTL-bounded, identity-bound state |
+| Code interception at redirect | PKCE S256 |
+| Open redirect / code leak | Redirect URI is server-owned and validated; no client-supplied redirect |
+| Token exfiltration via API | No response model carries token material |
+| Token exfiltration via logs | `SecretStr` + redaction; upstream bodies never logged |
+| Cross-tenant access | Store-level ownership; AEAD binding; 404 on foreign ids |
+| Connection-id enumeration | Indistinguishable 404s |
+| SSRF via `id` or login host | Both restricted to Salesforce-operated hosts |
+| Credential survival after disconnect | Local material destroyed even when remote revoke fails |
+| Running without encryption | Fails closed with 503 when no key is configured |
+
+## Known limitations
+
+1. **`InMemoryConnectionStore` and `InMemoryStateStore` are process-local.** A
+   restart drops every authorization, and a multi-instance deployment would not
+   share state — breaking single-use across the fleet. A database-backed store
+   is required before multi-instance deployment.
+2. **One data-encryption key for all tenants.** `SecretCipher` is deliberately
+   narrow so a KMS supplying per-tenant data keys can replace it without
+   touching callers. Key rotation currently invalidates all stored tokens.
+3. **No rate limiting on the authorization endpoints.** `ResourceMiddleware`
+   bounds body size and concurrency, not per-identity attempt rate.
+4. **No audit log.** Connection creation, refresh and revocation are not yet
+   recorded as durable security events.
+5. **`REAL SALESFORCE ORG VALIDATED: NO.`** Every test uses a local mock
+   transport. The flow is verified against Salesforce's documented contract, not
+   against a live org.

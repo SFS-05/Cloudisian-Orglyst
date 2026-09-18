@@ -10,7 +10,19 @@ def test_openapi_version_and_strict_request(settings):
     with TestClient(create_app(settings)) as client:
         schema = client.get("/openapi.json").json()
         assert schema["info"]["version"] == "0.1.0"
-        assert set(schema["paths"]) == {"/health", "/ready", "/api/v1/health", "/api/v1/agent/chat"}
+        # Exact set: an endpoint added without updating this line is a
+        # deliberate contract change, not an accident.
+        assert set(schema["paths"]) == {
+            "/health",
+            "/ready",
+            "/api/v1/health",
+            "/api/v1/agent/chat",
+            "/api/v1/auth/salesforce/start",
+            "/api/v1/auth/salesforce/callback",
+            "/api/v1/auth/salesforce/connections",
+            "/api/v1/auth/salesforce/connections/{connection_id}",
+            "/api/v1/auth/salesforce/disconnect/{connection_id}",
+        }
         request = schema["components"]["schemas"]["ChatRequest"]
         assert request["additionalProperties"] is False
         assert set(request["properties"]) == {"message"}

@@ -27,7 +27,16 @@ class DevelopmentAuthenticator:
         self._context = TenantContext(
             tenant_id=settings.dev_tenant_id,
             user_id=settings.dev_user_id,
-            permissions=frozenset({"agent:chat", "backend:status"}),
+            permissions=frozenset(
+                {
+                    "agent:chat",
+                    "backend:status",
+                    # Authorizing a Salesforce org is a user action, not a tool
+                    # action, so it is granted to the identity rather than
+                    # carried by ToolRisk.
+                    "salesforce:connect",
+                }
+            ),
         )
 
     async def authenticate(self, authorization: str | None) -> TenantContext:

@@ -1,3 +1,5 @@
+from base64 import urlsafe_b64decode
+from binascii import Error as BinasciiError
 from typing import Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -6,6 +8,25 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
+
+
+def _pad_b64(value: str) -> str:
+    return value + "=" * (-len(value) % 4)
+
+
+def _is_salesforce_login_host(host: str) -> bool:
+    """Only Salesforce-operated authorization hosts.
+
+    Restricting this keeps a misconfiguration from pointing the authorization
+    redirect — and the client secret used at the token endpoint — at a host an
+    attacker controls.
+    """
+    return host in {
+        "login.salesforce.com",
+        "test.salesforce.com",
+        "login.salesforce.mil",
+        "test.salesforce.mil",
+    } or host.endswith((".my.salesforce.com", ".my.salesforce.mil"))
 
 
 class Settings(BaseSettings):
@@ -41,6 +62,69 @@ class Settings(BaseSettings):
     vllm_base_url: str = "http://localhost:8001"
     llm_api_key: SecretStr | None = None
     database_url: SecretStr | None = None
+
+    # --- Salesforce OAuth (Phase 2) ---------------------------------------
+    # Client credentials belong to the server alone. They are never sent to the
+    # extension, never logged, and never placed in model context.
+    salesforce_client_id: str | None = Field(default=None, min_length=1, max_length=256)
+    salesforce_client_secret: SecretStr | None = None
+    salesforce_redirect_uri: str | None = Field(default=None, min_length=1, max_length=512)
+    salesforce_login_base_url: str = "https://login.salesforce.com"
+    salesforce_scopes: str = "api refresh_token"
+    oauth_state_ttl_seconds: int = Field(default=600, ge=60, le=1800)
+    # 32 bytes, base64url-encoded: the data-encryption key for the token vault.
+    token_encryption_key: SecretStr | None = None
+
+    @field_validator("salesforce_login_base_url")
+    @classmethod
+    def validate_login_host(cls, value: str) -> str:
+        url = urlsplit(value)
+        host = url.hostname or ""
+        if (
+            url.scheme != "https"
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path not in {"", "/"}
+            or url.port not in {None, 443}
+            or not _is_salesforce_login_host(host)
+        ):
+            raise ValueError("Use an official Salesforce login or My Domain HTTPS origin")
+        return value.rstrip("/")
+
+    @field_validator("salesforce_redirect_uri")
+    @classmethod
+    def validate_redirect(cls, value: str | None) -> str | None:
+        """The redirect target is server-owned and fixed.
+
+        Salesforce matches it exactly against the External Client App
+        configuration; accepting a client-supplied redirect would turn the
+        callback into an open redirect and leak authorization codes.
+        """
+        if value is None:
+            return None
+        url = urlsplit(value)
+        if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password:
+            raise ValueError("Redirect URI must be an absolute HTTP(S) URL without credentials")
+        if url.scheme == "http" and url.hostname not in {"localhost", "127.0.0.1"}:
+            raise ValueError("Only loopback may use http; every other redirect must use https")
+        if url.fragment:
+            raise ValueError("Redirect URI must not contain a fragment")
+        return value
+
+    @field_validator("token_encryption_key")
+    @classmethod
+    def validate_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        try:
+            material = urlsafe_b64decode(_pad_b64(value.get_secret_value()))
+        except (ValueError, BinasciiError):
+            raise ValueError("Token encryption key must be base64url-encoded") from None
+        if len(material) != 32:
+            raise ValueError("Token encryption key must decode to exactly 32 bytes")
+        return value
 
     @field_validator("ollama_base_url", "vllm_base_url")
     @classmethod

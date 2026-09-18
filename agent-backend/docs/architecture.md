@@ -45,6 +45,34 @@ There is no `if provider == "ollama"` anywhere in the agent. `app/llm/factory.py
 selects the implementation once, at startup, from settings. The default is
 `disabled`, which raises `LLMUnavailableError` rather than silently degrading.
 
+## Salesforce authorization boundary (Phase 2)
+
+Application authentication and Salesforce authorization are separate steps.
+The backend establishes its own grant; the extension's browser session is never
+forwarded and never accepted.
+
+```mermaid
+flowchart TD
+    U[Application user] -->|bearer| API[Agent API]
+    API --> AUTHN[Application authentication<br/><i>who is calling</i>]
+    AUTHN --> STATE[OAuth state<br/><i>single-use · TTL · identity-bound</i>]
+    STATE --> SF[Salesforce authorization<br/><i>code + PKCE S256</i>]
+    SF --> SVC[SalesforceAuthService<br/><i>exchange · refresh · revoke</i>]
+    SVC --> VAULT[(Sealed tokens<br/>AES-256-GCM)]
+    SVC --> CONN[SalesforceConnectionService<br/><i>ownership · freshness</i>]
+    CONN --> CLIENT[Authenticated client<br/><i>Phase 3 boundary</i>]
+
+    classDef done fill:#e9f5fb,stroke:#42a7d8,color:#0b2c3d
+    classDef todo fill:#f4f9fc,stroke:#c2d4e0,color:#647889,stroke-dasharray:4 3
+    class U,API,AUTHN,STATE,SF,SVC,VAULT,CONN done
+    class CLIENT todo
+```
+
+Tools never hold or refresh tokens. A later phase asks
+`SalesforceConnectionService` for a token bound to a connection it is allowed to
+use; ownership, expiry and refresh are resolved there. Phase 2 stops at that
+boundary — see [security.md](security.md) for the threat model and known limits.
+
 ## Extension/backend boundary
 
 `agent-backend/` is independently runnable, testable, lockable and containerizable.
