@@ -1,0 +1,112 @@
+# Architecture
+
+## Extension/backend boundary
+
+`agent-backend/` is independently runnable, testable, lockable and containerizable.
+There are no imports from `addon/`, Chrome APIs, IndexedDB, or browser `sfConn`.
+The extension's current architecture and user changes are preserved. No frontend,
+manifest permission, CORS integration, or browser token forwarding was added.
+
+Repository inspection identified these future conceptual reuse candidates:
+
+| Existing code | Concept to preserve | Server-side boundary |
+| --- | --- | --- |
+| `addon/inspector.js` (`sfConn`) | REST, Tooling and Metadata API capabilities | Browser session acquisition, Chrome messages, XHR and SOAP session headers cannot be reused. Backend OAuth owns credentials. |
+| `addon/shared/capability-layer.js` | Explicit capabilities, bounded queries and API error categories | Its `sfConn` transport and broad REST/SOQL surface are not exposed to agent tools. |
+| `component-model.js` | Org/type/namespace/API-name identity | Add tenant and connection ownership when porting. |
+| `evidence-model.js`, `relationship-model.js` | Native vs static references, evidence IDs, timestamps, confidence and limitations | Python evidence adds explicit tenant, org, connection and provenance. No direct JS import. |
+| `flow-intelligence-service.js` | Deterministic Flow normalization, references, missing-definition states and findings | Port algorithms later against separately retrieved server metadata; no Flow engine exists here yet. |
+| `permission-analysis-service.js` | Additive grants; unknown/unavailable coverage must not become denial | Rebuild reads through typed OAuth connector; scoped principal/org authorization required. |
+| `unused-metadata-service.js` | No native references is not proof of non-use; preserve external/runtime limitations | Do not invent activity evidence or implement a whole-org scan now. |
+| `dependencies-explorer.js` | Dependency direction, bounded batches and Tooling `MetadataComponentDependency` | React/UI, browser globals and raw SOQL construction stay in the extension. |
+| `ai-context.js`, `ai-provider.js` | Projection, limits, provenance and replaceable inference | Independent typed provider and trusted context assembly; no shared browser credentials. |
+| `idb.js`, `storage.js`, `cache.js`, `request-planner.js` | Bounded storage, org scoping, budgets and deduplication | No IndexedDB or customer-global cache. Persistence is server-owned and currently empty. |
+| `tests/unit/`, `tests/e2e/` | Deterministic fixtures and explicit incomplete coverage | Existing Node checks provide regression coverage; backend tests use isolated Python mocks. |
+
+## Implemented request path
+
+```mermaid
+flowchart LR
+    API[FastAPI request] --> Limits[Body, concurrency and time limits]
+    Limits --> Auth[Backend authentication]
+    Auth --> Tenant[Server-owned tenant context]
+    Tenant --> Policy[Chat and tool authorization]
+    Policy --> Budget[Per-request iteration and call budget]
+    Budget --> Tool[backend_status]
+    Tool --> Result[Explicit foundation-only response]
+```
+
+Only trusted application code registers tools. Every definition specifies name,
+description, input/output schema, permissions and risk. Registration and execution
+both reject MUTATING and DESTRUCTIVE. Input is strictly validated before execution;
+output is revalidated afterward, with tenant/org/connection checks for evidence.
+There is no HTTP tool endpoint, dynamic tool import, arbitrary request tool, or
+LLM-driven planner in Phase 1.
+
+Evidence records have UUID identity, source type/identifier, tenant, org, connection,
+timezone-aware retrieval time, structured data, content, confidence, provenance and
+limitations. Validation checks scope, duplicate IDs and implausibly future times.
+These are structural checks, not proof that an arbitrary supplied record is true.
+Only future connector-backed trusted tools may originate Salesforce evidence.
+
+ContextBuilder accepts trusted relevance IDs and a field allowlist, excludes raw
+free-form metadata content, redacts sensitive fields, and bounds the complete
+message byte count. Byte budgets are conservative transport limits, not an exact
+model tokenizer. Instructions and JSON-escaped untrusted data are separate messages.
+No vector store, RAG ingestion or whole-org collection exists.
+
+## Infrastructure seams
+
+- **Salesforce:** `SalesforceClient` aggregates a REST read capability. The concrete
+  REST adapter implements only GET org limits, checking tenant, permission, OAuth
+  token scope/expiry, pinned My Domain origin, timeout and bounded response.
+  It is not registered as an agent tool or exposed by the API. Tooling field
+  dependency and Metadata Flow-read protocols define future typed reads; they have
+  no fake implementation. OAuth and connection repository protocols have no
+  production provider yet. A vault interface returns protected secret values;
+  no credential table or plaintext store exists.
+- **LLM:** `LLMProvider` supports async non-streaming chat, readiness and explicit
+  capability metadata. Ollama and vLLM are isolated HTTP adapters with bounded
+  responses, output budgets, cancellation propagation and safe errors. Streaming,
+  structured output and tool calling report false; implement separate capability
+  protocols when needed. Both adapters reject returned tool calls. Model text
+  remains explicitly unverified. Startup never probes or downloads a model.
+- **Persistence:** SQLAlchemy async engine/session lifecycle and empty declarative
+  metadata; Alembic environment has no revisions. No application tables, user
+  messages, OAuth tokens or metadata are persisted. Sessions carry tenant context,
+  but SQLAlchemy itself does not enforce row-level isolation. Before introducing
+  tables, add tenant-qualified repositories, ownership constraints, migrations,
+  isolation tests and PostgreSQL RLS as defense in depth.
+- **Resources:** per-process admission limit and per-request counters today.
+  Shared Redis admission/rate limiting may replace this at deployment boundaries;
+  Redis is not imported or mandatory. Multi-worker limits are additive.
+
+A factory owns application services and lifespan cleanup; no global Salesforce
+connection, org metadata, mutable singleton settings or customer cache exists.
+FastAPI router declarations and the process logging configuration are framework
+plumbing, not tenant state.
+
+## Deferred modules and deployment
+
+Planner, conversation memory, search, dependency/impact/permission/Flow/Apex engines,
+usage tools, repositories, OAuth routes and response claim verification are omitted
+because no Phase 1 execution path requires them. Empty implementations would
+misrepresent capability.
+
+Phase 2 should select browser/backend authentication and Salesforce OAuth deployment
+flows, install an encrypted token vault, then implement one evidence-backed field
+usage read. Production deployment will require ingress/TLS, validated identity,
+secret management, tenant membership storage, migration operations, centralized
+audit, shared quotas and model-output evaluation. No cloud vendor is required by
+the core. The Docker image runs Uvicorn without reload as a non-root user.
+
+## External contracts consulted
+
+- [Salesforce REST authorization and External Client Apps](https://developer.salesforce.com/docs/platform/api-rest/guide/intro-oauth-and-connected-apps.html)
+- [Salesforce External Client App OAuth flows](https://help.salesforce.com/s/articleView?id=sf.external_client_apps_oauth_flow_config.htm&language=en_US&type=5)
+- [Salesforce limits GET resource](https://developer.salesforce.com/docs/platform/api-rest/guide/resources-limits.html)
+- [Ollama chat API](https://docs.ollama.com/api/chat)
+- [vLLM compatible server](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/)
+
+The adapters follow these transport contracts. No live org or inference server was
+used to establish functional Salesforce/model behavior.
