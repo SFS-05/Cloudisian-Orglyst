@@ -91,6 +91,7 @@ Future model output must be checked against deterministic claims before publicat
 
 - [Architecture and extension reuse assessment](docs/architecture.md)
 - [Canonical evidence model and extension mapping](docs/evidence-model.md)
+- [Technical debt register](docs/technical-debt.md)
 - [Security and remaining production work](docs/security.md)
 - [Versioned API contract](docs/api-contract.md)
 - [Local development and configuration](docs/development.md)
