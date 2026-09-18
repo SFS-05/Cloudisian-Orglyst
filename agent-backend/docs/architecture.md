@@ -1,5 +1,50 @@
 # Architecture
 
+## Target shape
+
+Where this is going. Solid edges exist today; dashed edges are later phases.
+
+```mermaid
+flowchart TD
+    EXT[Chrome extension<br/><i>the client</i>] -->|HTTPS| API[Agent API<br/><i>versioned contract</i>]
+    API --> RT[Agent runtime<br/><i>orchestrator, budgets, guardrails</i>]
+    RT --> TOOLS[Tool router + registry<br/><i>typed, authorized per call</i>]
+    TOOLS -.-> SF[Salesforce services<br/><i>REST · Tooling · Metadata</i>]
+    SF -.-> EV[Evidence<br/><i>tenant · org · connection scoped</i>]
+    EV --> RT
+
+    classDef done fill:#e9f5fb,stroke:#42a7d8,color:#0b2c3d
+    classDef todo fill:#f4f9fc,stroke:#c2d4e0,color:#647889,stroke-dasharray:4 3
+    class EXT,API,RT,TOOLS done
+    class SF,EV todo
+```
+
+The loop matters: evidence returns to the runtime, and only evidence the runtime
+holds may reach a model. A model never becomes the source of a Salesforce fact.
+
+## Model provider
+
+The runtime depends on the `LLMProvider` protocol, never on a concrete server.
+Switching from local development to production is configuration
+(`AGENT_LLM_PROVIDER`), not a code change.
+
+```mermaid
+flowchart LR
+    AGENT[Agent runtime] --> P[LLMProvider<br/><i>protocol</i>]
+    P --> D[DisabledProvider<br/><i>default</i>]
+    P --> O[OllamaProvider<br/><i>local development</i>]
+    P --> V[VLLMProvider<br/><i>production</i>]
+    O --> OM[(open-weight model)]
+    V --> VM[(open-weight model)]
+
+    classDef done fill:#e9f5fb,stroke:#42a7d8,color:#0b2c3d
+    class AGENT,P,D,O,V done
+```
+
+There is no `if provider == "ollama"` anywhere in the agent. `app/llm/factory.py`
+selects the implementation once, at startup, from settings. The default is
+`disabled`, which raises `LLMUnavailableError` rather than silently degrading.
+
 ## Extension/backend boundary
 
 `agent-backend/` is independently runnable, testable, lockable and containerizable.

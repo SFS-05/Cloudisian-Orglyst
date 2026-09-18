@@ -31,19 +31,54 @@ See [development](docs/development.md) for local identity setup, Docker, and pro
 ## Validate
 
 ```sh
-uv run --locked python -m pytest -q
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked mypy app
-uv run --locked python scripts/smoke_startup.py
+uv run pytest            # 163 tests; no PYTHONPATH export needed
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy              # strict; covers app, tests, scripts, migrations
+uv run python scripts/smoke_startup.py
 docker compose build
 docker compose up -d
 docker compose exec -T backend python -c "import os; assert os.getuid() == 10001; print('PASS: non-root')"
 ```
 
-Dependencies and hashes are recorded in `uv.lock`; CI should use `--locked`.
-Tests use local HTTP mock transports; no live org/model is required.
-See [verification](docs/verification.md) for the actual environment results.
+`pyproject.toml` sets `pythonpath = ["."]`, so the suite runs from a clean
+checkout. If a command here needs an environment variable to work, that is a
+regression in the bootstrap — fix it rather than working around it.
+
+Dependencies and hashes are recorded in `uv.lock`; CI uses `--locked`.
+Tests use local HTTP mock transports; no live org or model is required.
+These gates run on every pull request via `.github/workflows/backend.yml`.
+
+## Project structure
+
+```
+app/
+  api/            FastAPI routes, schemas, error mapping
+  agent/          orchestrator, tool router, guardrails, context builder
+  tools/          tool base contract + backend_status (the only tool so far)
+  salesforce/     transport contract, models — no OAuth flow yet
+  intelligence/   canonical evidence model and extension adapters
+  llm/            provider abstraction: Ollama, vLLM, disabled
+  security/       authn, authz, tenancy, redaction, prompt-injection policy
+  persistence/    SQLAlchemy engine wiring
+  common/         errors, logging, HTTP, shared model base
+tests/            unit, contract, integration, security
+```
+
+## Implementation status
+
+| Phase | Area | State |
+|---|---|---|
+| 1 | Foundation, config, security boundaries, CI, evidence contract | Implemented |
+| 2 | Salesforce OAuth flow, token vault, refresh | **Protocol only** |
+| 3 | Salesforce REST/Tooling/Metadata layer | Thin |
+| 4 | Tool registry — ~30 tools specified | **1 tool** |
+| 5 | Planner and agent loop | **Not started** |
+| 6 | LLM tool-calling and structured output | Chat only |
+| 7+ | Intelligence port, memory, extension UI, evaluation | Not started |
+
+`REAL SALESFORCE ORG VALIDATED: NO` — no authenticated org has been used against
+this backend. Every test uses local mock transports.
 
 ## Boundaries
 
@@ -55,6 +90,22 @@ adapters are exercised independently; they do not imply a complete analysis loop
 Future model output must be checked against deterministic claims before publication.
 
 - [Architecture and extension reuse assessment](docs/architecture.md)
+- [Canonical evidence model and extension mapping](docs/evidence-model.md)
 - [Security and remaining production work](docs/security.md)
 - [Versioned API contract](docs/api-contract.md)
 - [Local development and configuration](docs/development.md)
+
+## How this differs from `../addon/`
+
+| | `addon/` | `agent-backend/` |
+|---|---|---|
+| Runs in | The user's browser (Chrome MV3) | A server you operate |
+| Salesforce auth | The user's own `sid` cookie, or per-user OAuth PKCE | Its own OAuth authorization, per tenant |
+| Tenancy | Single user, single org at a time | Multi-tenant by construction |
+| Language | JavaScript, no build step | Python 3.12+, typed strictly |
+| Storage | `localStorage`, IndexedDB | PostgreSQL |
+| Role | The client | The agent platform |
+
+The two are independent applications. The extension's `sfConn` session is **not**
+forwarded to the backend: a browser cookie scoped to a Salesforce domain is not a
+credential the backend may hold. The backend authorizes its own access.
