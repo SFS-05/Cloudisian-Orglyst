@@ -73,6 +73,37 @@ Tools never hold or refresh tokens. A later phase asks
 use; ownership, expiry and refresh are resolved there. Phase 2 stops at that
 boundary — see [security.md](security.md) for the threat model and known limits.
 
+## Tool registry and executor (Phase 4)
+
+What a future planner will be given — and what it will not be able to reach
+past. Tool selection does not exist yet; a caller names the tool.
+
+```mermaid
+flowchart TD
+    P[Planner<br/><i>Phase 5</i>] -.-> REG[ToolRegistry<br/><i>risk ceiling · versioned</i>]
+    REG --> EX[ToolExecutor<br/><i>authorize · budget · timeout</i>]
+    EX --> CONN[SalesforceConnectionService<br/><i>ownership</i>]
+    EX --> T[Tool<br/><i>7 read-only</i>]
+    T --> CL[REST · Tooling · Metadata]
+    CL --> EV[Canonical Evidence]
+    EV --> RES[ToolResult<br/><i>status · coverage · warnings</i>]
+
+    classDef done fill:#e9f5fb,stroke:#42a7d8,color:#0b2c3d
+    classDef todo fill:#f4f9fc,stroke:#c2d4e0,color:#647889,stroke-dasharray:4 3
+    class REG,EX,CONN,T,CL,EV,RES done
+    class P todo
+```
+
+Two invariants carry the design. **Execution context is not an argument** — a
+tool's input schema may not contain `tenant_id`, `org_id`, `connection_id` or a
+URL, and the registry refuses such a schema at startup, so a model cannot
+redirect a read. **Absence of evidence is a state** — `UNSUPPORTED` and
+`UNAUTHORIZED` never collapse into an empty `SUCCESS`.
+
+A `MUTATING` or `DESTRUCTIVE` tool cannot be registered at all, so read-only is
+structural rather than a prompt instruction. See
+[tool-registry.md](tool-registry.md).
+
 ## Salesforce API layer (Phase 3)
 
 Three read-only clients over one transport. The transport is the only code

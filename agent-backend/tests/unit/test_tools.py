@@ -65,7 +65,7 @@ async def test_invalid_tool_output_is_revalidated(context):
             # model_construct bypasses validation on purpose, so this fabricates
             # output no honest tool could produce; the router must reject it.
             return StatusOutput.model_construct(
-                status="invented",  # type: ignore[arg-type]
+                backend_state="invented",  # type: ignore[arg-type]
                 salesforce_queried=True,  # type: ignore[arg-type]
             )
 

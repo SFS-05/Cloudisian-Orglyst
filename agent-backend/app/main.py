@@ -5,6 +5,7 @@ import httpx
 from fastapi import FastAPI
 
 from app.agent.orchestrator import FoundationOrchestrator
+from app.agent.tool_executor import ToolExecutor
 from app.agent.tool_registry import ToolRegistry
 from app.agent.tool_router import ToolRouter
 from app.api.errors import ERROR_HANDLERS
@@ -18,11 +19,16 @@ from app.llm.factory import create_provider
 from app.persistence.connections import EncryptedSecretVault, InMemoryConnectionStore
 from app.persistence.database import Database
 from app.salesforce.connections import SalesforceConnectionService
+from app.salesforce.metadata import ReadOnlyMetadataClient
 from app.salesforce.oauth import SalesforceAuthService
 from app.salesforce.oauth_state import InMemoryStateStore
+from app.salesforce.rest import ReadOnlySalesforceRESTClient
+from app.salesforce.tooling import ReadOnlyToolingClient
+from app.salesforce.transport import SalesforceTransport
 from app.security.authentication import Authenticator, DenyAuthenticator, DevelopmentAuthenticator
 from app.security.crypto import SecretCipher
 from app.security.resources import ResourceMiddleware
+from app.tools.salesforce_tools import SalesforceToolDeps, salesforce_tools
 from app.tools.status import BackendStatusTool
 
 
@@ -56,12 +62,26 @@ def create_app(
                 vault = EncryptedSecretVault(SecretCipher(settings.token_encryption_key), store)
                 app.state.salesforce_auth = auth_service
                 app.state.oauth_states = InMemoryStateStore(settings.oauth_state_ttl_seconds)
-                app.state.salesforce_connections = SalesforceConnectionService(
+                connections = SalesforceConnectionService(
                     store=store,
                     vault=vault,
                     auth=auth_service,
                     login_base_url=settings.salesforce_login_base_url,
                 )
+                app.state.salesforce_connections = connections
+                # Salesforce tools are registered only when a real connection
+                # service exists. Without one they would be callable but unable
+                # to prove anything, which is worse than not being offered.
+                transport = SalesforceTransport(client, connections, settings)
+                rest = ReadOnlySalesforceRESTClient(transport, settings)
+                deps = SalesforceToolDeps(
+                    rest=rest,
+                    tooling=ReadOnlyToolingClient(transport, settings, rest),
+                    metadata=ReadOnlyMetadataClient(transport, settings),
+                )
+                for tool in salesforce_tools(deps):
+                    registry.register(tool)
+                app.state.tool_executor = ToolExecutor(registry, connections=connections)
             try:
                 yield
             finally:
@@ -89,6 +109,8 @@ def create_app(
     )
     registry = ToolRegistry()
     registry.register(BackendStatusTool())
+    app.state.tool_registry = registry
+    app.state.tool_executor = ToolExecutor(registry)
     app.state.orchestrator = FoundationOrchestrator(ToolRouter(registry), settings)
     for exception_type, handler in ERROR_HANDLERS:
         app.add_exception_handler(exception_type, handler)

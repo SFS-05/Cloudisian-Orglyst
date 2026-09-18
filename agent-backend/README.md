@@ -55,7 +55,7 @@ These gates run on every pull request via `.github/workflows/backend.yml`.
 app/
   api/            FastAPI routes, schemas, error mapping
   agent/          orchestrator, tool router, guardrails, context builder
-  tools/          tool base contract + backend_status (the only tool so far)
+  tools/          tool contract, registry schema, 7 read-only tools
   salesforce/     transport contract, models — no OAuth flow yet
   intelligence/   canonical evidence model and extension adapters
   llm/            provider abstraction: Ollama, vLLM, disabled
@@ -72,7 +72,7 @@ tests/            unit, contract, integration, security
 | 1 | Foundation, config, security boundaries, CI, evidence contract | Implemented |
 | 2 | Salesforce OAuth flow, token vault, refresh | Implemented |
 | 3 | Salesforce REST/Tooling/Metadata layer | Implemented (read-only) |
-| 4 | Tool registry — ~30 tools specified | **1 tool** |
+| 4 | Tool registry, executor, foundational tools | Implemented (7 tools) |
 | 5 | Planner and agent loop | **Not started** |
 | 6 | LLM tool-calling and structured output | Chat only |
 | 7+ | Intelligence port, memory, extension UI, evaluation | Not started |
@@ -92,6 +92,7 @@ Future model output must be checked against deterministic claims before publicat
 - [Architecture and extension reuse assessment](docs/architecture.md)
 - [Canonical evidence model and extension mapping](docs/evidence-model.md)
 - [Salesforce API layer: REST, Tooling, Metadata](docs/salesforce-api.md)
+- [Tool registry and execution contract](docs/tool-registry.md)
 - [Technical debt register](docs/technical-debt.md)
 - [Security and remaining production work](docs/security.md)
 - [Versioned API contract](docs/api-contract.md)

@@ -1,16 +1,45 @@
+"""The tool registry.
+
+Registration is where a tool's safety properties are checked once, so the
+executor does not have to re-derive them on every call:
+
+  - risk above ANALYSIS is refused outright, so a WRITE tool cannot be
+    registered at all under the current policy. The planner is never trusted to
+    avoid calling one — it is not there to call.
+  - a tool with no declared permissions is refused, so "forgot to authorize"
+    fails loudly at startup instead of silently allowing everything.
+  - an input schema containing tenant, org, connection or a URL field is
+    refused, which is what makes "context is not an argument" structural rather
+    than a convention.
+  - duplicate name+version is refused, so a second registration cannot silently
+    shadow the first.
+
+Ordering is deterministic (name, then version) so tests and any future LLM
+schema generation see a stable list.
+"""
+
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TypeVar
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from app.common.errors import ToolAuthorizationError, ToolValidationError
 from app.security.authorization import ToolRisk
-from app.tools.base import Tool, ToolDefinition, ToolOutput, ToolScope
+from app.tools.base import (
+    RESERVED_INPUT_FIELDS,
+    Tool,
+    ToolDefinition,
+    ToolOutput,
+    ToolScope,
+)
 
-InputT = TypeVar("InputT", bound=BaseModel)
-OutputT = TypeVar("OutputT", bound=ToolOutput)
+EXECUTABLE_RISKS = frozenset({ToolRisk.READ_ONLY, ToolRisk.ANALYSIS})
+NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+class DuplicateToolError(ValueError):
+    """A tool with this name and version is already registered."""
 
 
 @dataclass(frozen=True)
@@ -20,21 +49,35 @@ class RegisteredTool:
     output_schema: type[ToolOutput]
     invoke: Callable[[ToolScope, dict[str, JsonValue]], Awaitable[ToolOutput]]
 
+    @property
+    def key(self) -> str:
+        return self.definition.qualified_name
+
 
 class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, RegisteredTool] = {}
 
-    def register(self, tool: Tool[InputT, OutputT]) -> None:
+    def register[InputT: BaseModel, OutputT: ToolOutput](self, tool: Tool[InputT, OutputT]) -> None:
         definition = tool.definition
-        if definition.risk not in {ToolRisk.READ_ONLY, ToolRisk.ANALYSIS}:
+        if definition.risk not in EXECUTABLE_RISKS:
+            # Structural: a mutating tool cannot enter the registry, so no
+            # planner prompt is load-bearing for this.
             raise ToolAuthorizationError()
         if not definition.required_permissions:
             raise ValueError("Every tool must require explicit authorization")
-        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", definition.name):
+        if not NAME_PATTERN.fullmatch(definition.name):
             raise ValueError("Invalid tool name")
-        if definition.name in self._tools:
-            raise ValueError("Duplicate tool name")
+        if definition.version < 1:
+            raise ValueError("Tool version must be positive")
+        if definition.timeout_seconds <= 0 or definition.timeout_seconds > 120:
+            raise ValueError("Tool timeout must be between 0 and 120 seconds")
+
+        reserved = RESERVED_INPUT_FIELDS & set(tool.input_schema.model_fields)
+        if reserved:
+            raise ValueError(f"Tool input may not accept execution context: {sorted(reserved)}")
+        if definition.qualified_name in self._tools:
+            raise DuplicateToolError(f"{definition.qualified_name} is already registered")
 
         async def invoke(scope: ToolScope, arguments: dict[str, JsonValue]) -> ToolOutput:
             try:
@@ -43,23 +86,57 @@ class ToolRegistry:
                 raise ToolValidationError() from None
             result = await tool.execute(scope, parsed)
             try:
-                # Dump and validate again: model_construct/model_copy must not bypass output checks.
+                # Dump and re-validate: model_construct/model_copy must not
+                # bypass output checks, so a tool cannot fabricate a shape.
                 return tool.output_schema.model_validate(result.model_dump(), strict=True)
             except (ValidationError, AttributeError):
                 raise ToolValidationError() from None
 
-        self._tools[definition.name] = RegisteredTool(
+        self._tools[definition.qualified_name] = RegisteredTool(
             definition,
             tool.input_schema,
             tool.output_schema,
             invoke,
         )
 
-    def get(self, name: str) -> RegisteredTool:
+    def get(self, name: str, version: int | None = None) -> RegisteredTool:
+        """Look a tool up by name, or by name and explicit version.
+
+        Without a version the highest registered one wins, so a caller that does
+        not care tracks the newest while a pinned caller stays pinned.
+        """
+        if version is not None:
+            found = self._tools.get(f"{name}.v{version}")
+            if found is None:
+                raise ToolValidationError()
+            return found
+        candidates = [tool for tool in self._tools.values() if tool.definition.name == name]
+        if not candidates:
+            raise ToolValidationError()
+        return max(candidates, key=lambda tool: tool.definition.version)
+
+    def has(self, name: str, version: int | None = None) -> bool:
         try:
-            return self._tools[name]
-        except KeyError:
-            raise ToolValidationError() from None
+            self.get(name, version)
+        except ToolValidationError:
+            return False
+        return True
+
+    def list(self) -> tuple[RegisteredTool, ...]:
+        """Every registered tool, ordered by name then version."""
+        return tuple(
+            sorted(
+                self._tools.values(),
+                key=lambda tool: (tool.definition.name, tool.definition.version),
+            )
+        )
+
+    def definitions(self) -> tuple[ToolDefinition, ...]:
+        return tuple(tool.definition for tool in self.list())
 
     def names(self) -> tuple[str, ...]:
-        return tuple(sorted(self._tools))
+        """Distinct tool names, sorted. Kept for existing callers."""
+        return tuple(sorted({tool.definition.name for tool in self._tools.values()}))
+
+    def __len__(self) -> int:
+        return len(self._tools)

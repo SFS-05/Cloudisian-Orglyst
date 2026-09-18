@@ -10,16 +10,23 @@ class StatusInput(StrictModel):
 
 
 class StatusOutput(ToolOutput):
-    status: Literal["foundation_only"] = "foundation_only"
+    # Named backend_state, not status: ToolOutput.status is the execution
+    # envelope and must not be shadowed by a tool-specific value.
+    backend_state: Literal["available"] = "available"
     salesforce_queried: Literal[False] = False
 
 
 class BackendStatusTool(Tool[StatusInput, StatusOutput]):
     definition = ToolDefinition(
         name="backend_status",
-        description="Report backend foundation availability; performs no Salesforce operation.",
+        version=1,
+        description="Report backend availability. Performs no Salesforce operation.",
         required_permissions=frozenset({"backend:status"}),
         risk=ToolRisk.READ_ONLY,
+        timeout_seconds=5.0,
+        parameters=(),
+        returns="A liveness marker. Establishes nothing about any Salesforce org.",
+        limitations=("Says nothing about Salesforce connectivity or org state.",),
     )
     input_schema = StatusInput
     output_schema = StatusOutput
