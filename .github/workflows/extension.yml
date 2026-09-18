@@ -4,8 +4,10 @@ name: Extension
 # ran these — ci.yml only deploys mkdocs and e2e.yml needs org credentials.
 # Path-scoped so backend-only changes do not queue a Node job.
 on:
+  # Every branch, so a feature branch gets feedback before a PR exists. The
+  # path filter still keeps this workflow off backend-only changes.
   push:
-    branches: [main, beta, releaseCandidate]
+    branches: ["**"]
     paths:
       - "addon/**"
       - "tests/unit/**"
@@ -24,6 +26,12 @@ on:
 
 permissions:
   contents: read
+
+# A push and its pull request describe the same branch, so collapse them into
+# one group and cancel superseded runs instead of paying for both.
+concurrency:
+  group: extension-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit:

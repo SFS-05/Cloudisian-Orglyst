@@ -4,8 +4,10 @@ name: Agent Backend
 # not queue a Python job, and vice versa. This workflow is additive: it does not
 # touch ci.yml (mkdocs deployment) or e2e.yml (Playwright).
 on:
+  # Every branch, so a feature branch gets feedback before a PR exists. The
+  # path filter still keeps this workflow off extension-only changes.
   push:
-    branches: [main, beta, releaseCandidate]
+    branches: ["**"]
     paths:
       - "agent-backend/**"
       - ".github/workflows/backend.yml"
@@ -18,6 +20,12 @@ on:
 
 permissions:
   contents: read
+
+# A push and its pull request describe the same branch, so collapse them into
+# one group and cancel superseded runs instead of paying for both.
+concurrency:
+  group: backend-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:
