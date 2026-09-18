@@ -14,6 +14,9 @@ dependencies = [
   "alembic>=1.14,<2",
   # AES-GCM envelope encryption for Salesforce refresh/access tokens at rest.
   "cryptography>=44,<48",
+  # Hardened XML parsing for Metadata API SOAP responses. stdlib ElementTree is
+  # documented as unsafe against maliciously constructed data (entity expansion).
+  "defusedxml>=0.7,<1",
 ]
 
 [dependency-groups]

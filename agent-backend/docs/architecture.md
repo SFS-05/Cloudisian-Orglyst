@@ -73,6 +73,37 @@ Tools never hold or refresh tokens. A later phase asks
 use; ownership, expiry and refresh are resolved there. Phase 2 stops at that
 boundary — see [security.md](security.md) for the threat model and known limits.
 
+## Salesforce API layer (Phase 3)
+
+Three read-only clients over one transport. The transport is the only code
+that opens a socket to Salesforce, so host pinning, authorization, timeouts,
+retries and error translation exist once rather than three times.
+
+```mermaid
+flowchart TD
+    TOOL[Agent tool<br/><i>Phase 4</i>] -.-> SVC[Domain service<br/><i>Phase 7</i>]
+    SVC -.-> REST[REST client<br/><i>query · describe · limits</i>]
+    SVC -.-> TOOLING[Tooling client<br/><i>allowlisted SOQL · get</i>]
+    SVC -.-> META[Metadata client<br/><i>describeMetadata · listMetadata</i>]
+    REST --> TR[SalesforceTransport<br/><i>the only egress</i>]
+    TOOLING --> TR
+    META --> TR
+    TR --> CONN[SalesforceConnectionService<br/><i>Phase 2</i>]
+    TR --> SF[(Salesforce)]
+    TR --> EV[evidence_factory<br/><i>deterministic</i>]
+    EV --> E[Canonical Evidence]
+
+    classDef done fill:#e9f5fb,stroke:#42a7d8,color:#0b2c3d
+    classDef todo fill:#f4f9fc,stroke:#c2d4e0,color:#647889,stroke-dasharray:4 3
+    class REST,TOOLING,META,TR,CONN,SF,EV,E done
+    class TOOL,SVC todo
+```
+
+No client exposes a generic fetch, so a tool cannot reach an arbitrary host.
+Coverage (COMPLETE / PARTIAL / FAILED) propagates into evidence rather than
+being reinterpreted, so a budgeted read cannot be mistaken for a full one.
+See [salesforce-api.md](salesforce-api.md).
+
 ## Extension/backend boundary
 
 `agent-backend/` is independently runnable, testable, lockable and containerizable.

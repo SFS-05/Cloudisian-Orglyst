@@ -17,6 +17,11 @@ from app.config.settings import Settings
 from app.salesforce.models import OAuthAccessToken, SalesforceConnection
 from app.salesforce.rest import ReadOnlySalesforceRESTClient
 from app.salesforce.tooling import FieldReference
+from app.salesforce.transport import (
+    SalesforceForbiddenError,
+    SalesforceTransport,
+    SalesforceUnauthorizedError,
+)
 
 
 @pytest.fixture
@@ -46,6 +51,16 @@ class FakeOAuth:
         return self.token
 
 
+def rest_client(http, auth, *, retries=0):
+    """Build the client over a transport.
+
+    Retries default to 0 so request-count assertions stay exact; the retry
+    behaviour itself is covered separately in tests/contract/test_salesforce_api.py.
+    """
+    settings = Settings(_env_file=None, salesforce_max_retries=retries)
+    return ReadOnlySalesforceRESTClient(SalesforceTransport(http, auth, settings), settings)
+
+
 async def test_read_only_limits_wire_contract(context, connection):
     auth = FakeOAuth(connection)
 
@@ -60,9 +75,7 @@ async def test_read_only_limits_wire_contract(context, connection):
         return httpx.Response(200, json={"DailyApiRequests": {"Max": 15000, "Remaining": 14000}})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
-        result = await ReadOnlySalesforceRESTClient(
-            http, auth, Settings(_env_file=None)
-        ).read_limits(context, connection)
+        result = await rest_client(http, auth).read_limits(context, connection)
         assert result.values["DailyApiRequests"].remaining == 14000
         assert result.retrieved_at.tzinfo is not None
 
@@ -75,7 +88,7 @@ async def test_read_only_limits_wire_contract(context, connection):
         ("token_org", TenantIsolationError),
         ("token_connection", TenantIsolationError),
         ("token_tenant", TenantIsolationError),
-        ("expired", SalesforceError),
+        ("expired", SalesforceUnauthorizedError),
     ],
 )
 async def test_authorization_prevents_outbound_request(context, connection, mode, error):
@@ -100,9 +113,7 @@ async def test_authorization_prevents_outbound_request(context, connection, mode
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(forbidden)) as http:
         with pytest.raises(error):
-            await ReadOnlySalesforceRESTClient(http, auth, Settings(_env_file=None)).read_limits(
-                context, connection
-            )
+            await rest_client(http, auth).read_limits(context, connection)
     if mode in {"tenant", "permissions"}:
         assert auth.calls == 0
 
@@ -129,8 +140,8 @@ def test_untrusted_origins_rejected(connection, url):
 @pytest.mark.parametrize(
     "status,error",
     [
-        (401, SalesforceError),
-        (403, SalesforceError),
+        (401, SalesforceUnauthorizedError),
+        (403, SalesforceForbiddenError),
         (429, SalesforceRateLimitError),
         (500, SalesforceError),
         (302, SalesforceError),
@@ -147,9 +158,7 @@ async def test_upstream_errors_safe(context, connection, status, error):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
         with pytest.raises(error) as captured:
-            await ReadOnlySalesforceRESTClient(
-                http, FakeOAuth(connection), Settings(_env_file=None)
-            ).read_limits(context, connection)
+            await rest_client(http, FakeOAuth(connection)).read_limits(context, connection)
         assert "private-token" not in str(captured.value)
     assert len(requests) == 1
 
@@ -160,9 +169,7 @@ async def test_salesforce_timeout(context, connection):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
         with pytest.raises(SalesforceTimeoutError):
-            await ReadOnlySalesforceRESTClient(
-                http, FakeOAuth(connection), Settings(_env_file=None)
-            ).read_limits(context, connection)
+            await rest_client(http, FakeOAuth(connection)).read_limits(context, connection)
 
 
 def test_typed_field_input_rejects_query_injection():

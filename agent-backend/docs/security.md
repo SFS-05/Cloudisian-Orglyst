@@ -243,3 +243,79 @@ one the user or an admin deliberately ended. A terminal record must carry
 5. **`REAL SALESFORCE ORG VALIDATED: NO.`** Every test uses a local mock
    transport. The flow is verified against Salesforce's documented contract, not
    against a live org.
+
+---
+
+# Salesforce API layer (Phase 3)
+
+Full detail in [salesforce-api.md](salesforce-api.md); the security-relevant
+properties are summarized here.
+
+## One egress point
+
+Every REST, Tooling and Metadata call goes through `SalesforceTransport`. Host
+pinning, authorization, timeouts, retries, size bounds and error translation are
+applied once rather than in three places where one would be forgotten.
+
+## The clients are capabilities, not a proxy
+
+There is no `get(url)`, no `request(method, url, body)` and no generic fetch on
+any client — a test asserts none exists. A caller supplies a path; the origin
+comes from the verified connection. An agent tool cannot be argued into
+becoming an HTTP proxy because the method it would need is not there.
+
+## SSRF
+
+| Layer | Rejects |
+|---|---|
+| Origin | non-HTTPS, credentials, non-443 port, any host outside `*.my.salesforce.com`/`.mil` — re-checked at call time even for objects that bypassed the model |
+| Path | unrooted, `//`, `..`, `\`, `@`, control characters, any scheme or authority |
+| Query locator | a `nextRecordsUrl` outside this API version's path — Salesforce-supplied means untrusted |
+| Redirects | never followed; a 302 could carry the bearer off-origin |
+
+## Untrusted responses
+
+Salesforce content is data. Nothing returned is executed, interpolated into a
+command, or read as an instruction. Metadata labels and descriptions are
+attacker-influenced in any org accepting user-created metadata, so SOAP XML is
+parsed with `defusedxml` — the stdlib parser is documented as unsafe against
+maliciously constructed data.
+
+Responses are size-bounded while streaming (`ResourceLimitError` before
+buffering completes), so a huge or hostile response cannot exhaust memory.
+
+## Secrets
+
+The bearer is built inside `transport.request` and is never logged, returned or
+attached to an error. `ApiCallOutcome` carries identifiers and categories only —
+no URL query string, headers, body, or SOQL, since a query can carry filter
+values. Salesforce's own error message is captured for operator diagnosis and
+never surfaced: it echoes submitted SOQL and object names.
+
+## Absence is still not proof
+
+A budget stop yields `Coverage.PARTIAL` with a stated limitation, and
+`total_size` retains Salesforce's own count. "We stopped at 5,000 records"
+cannot reach a conclusion as "there are 5,000 records".
+
+## Retry restraint
+
+Authentication, authorization, malformed SOQL, unknown object and not-found are
+never retried. Beyond being pointless, retrying them burns the org's API budget
+and delays the real error. Jittered backoff keeps concurrent callers from
+retrying in lockstep against an org already rate-limiting us.
+
+## Cache isolation
+
+`RequestCache` keys include tenant, connection and org, and both `get` and `put`
+re-check that the caller owns the scope. Tokens, identity responses and limits
+are never cached.
+
+## Additional known limitations
+
+6. **`RequestCache` is process-local** and not shared across instances.
+7. **No per-tenant API budget accounting.** `read_limits` exposes the org's
+   remaining calls, but nothing yet stops one tenant's agent run from consuming
+   the org's daily quota.
+8. **Metadata `retrieve` is not implemented**, so metadata *bodies* (Flow XML,
+   Apex source) are not yet reachable — only inventory.

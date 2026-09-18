@@ -55,7 +55,19 @@ class Settings(BaseSettings):
     max_upstream_response_bytes: int = Field(default=262_144, ge=1024, le=1_048_576)
     max_concurrent_requests: int = Field(default=16, ge=1, le=256)
     max_output_tokens: int = Field(default=512, ge=1, le=4096)
+    # One configured version for every client. Upgrading is a single change
+    # here; see docs/salesforce-api.md for the upgrade procedure.
     salesforce_api_version: str = Field(default="66.0", pattern=r"^\d{2,3}\.0$")
+
+    # --- Salesforce API budgets (Phase 3) ---------------------------------
+    # Retries apply only to transient categories; see transport.RETRYABLE_STATUS.
+    salesforce_max_retries: int = Field(default=2, ge=0, le=5)
+    salesforce_retry_base_seconds: float = Field(default=0.5, gt=0, le=5)
+    # Pagination ceilings. These exist to stop an accidental whole-org read:
+    # reaching either one yields Coverage.PARTIAL with a stated limitation,
+    # never a silently truncated "complete" result.
+    salesforce_max_query_pages: int = Field(default=10, ge=1, le=200)
+    salesforce_max_query_records: int = Field(default=5_000, ge=1, le=200_000)
     llm_provider: Literal["disabled", "ollama", "vllm"] = "disabled"
     llm_model: str | None = Field(default=None, min_length=1, max_length=200)
     ollama_base_url: str = "http://localhost:11434"
