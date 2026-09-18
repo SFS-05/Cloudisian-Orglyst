@@ -90,15 +90,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # Production source must never embed an org endpoint — instance URLs come
-      # from a stored connection record, never from a literal. tests/ is
-      # deliberately excluded: it uses example.my.salesforce.com as a fixture to
-      # prove URL validation and SSRF rejection, which is correct practice.
-      - name: Assert no Salesforce hostnames in app/
+      # Production source must never embed an *org* endpoint — a My Domain or
+      # instance URL belongs in a stored connection record, resolved per tenant,
+      # never in a literal.
+      #
+      # The four global authorization hosts are excluded: login/test
+      # .salesforce.com and .salesforce.mil are not org endpoints, they are the
+      # configurable default for AGENT_SALESFORCE_LOGIN_BASE_URL and appear in
+      # settings.py by design.
+      #
+      # tests/ is excluded too: it uses example.my.salesforce.com as a fixture
+      # to prove URL validation and SSRF rejection, which is correct practice.
+      - name: Assert no Salesforce org endpoints in app/
         run: |
-          if grep -rInE 'https?://[A-Za-z0-9.-]*(salesforce|force)\.com' \
-              --include='*.py' app; then
-            echo "::error::A Salesforce hostname is hard-coded in app/. Instance URLs belong in connection records."
+          if grep -rInE 'https?://[A-Za-z0-9.-]*(salesforce|force)\.(com|mil)' \
+              --include='*.py' app \
+              | grep -vE 'https://(login|test)\.salesforce\.(com|mil)"?$'; then
+            echo "::error::A Salesforce org endpoint is hard-coded in app/. Instance URLs belong in connection records."
             exit 1
           fi
-          echo "OK: app/ contains no hard-coded Salesforce endpoints."
+          echo "OK: app/ embeds no Salesforce org endpoint."
