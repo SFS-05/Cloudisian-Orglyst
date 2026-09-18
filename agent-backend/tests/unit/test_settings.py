@@ -46,5 +46,7 @@ def test_empty_optional_compose_environment(monkeypatch):
 
 def test_invalid_settings_never_include_secret_input():
     with pytest.raises(ValidationError) as error:
-        Settings(_env_file=None, dev_tenant_id="private-value")
+        # Deliberately the wrong type: the assertion below proves a rejected
+        # value is not echoed back in the ValidationError message.
+        Settings(_env_file=None, dev_tenant_id="private-value")  # type: ignore[arg-type]
     assert "private-value" not in str(error.value)

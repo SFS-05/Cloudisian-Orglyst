@@ -1,0 +1,67 @@
+name: Extension
+
+# Lint and unit gates for the Chrome extension. Phase 0 found that no workflow
+# ran these — ci.yml only deploys mkdocs and e2e.yml needs org credentials.
+# Path-scoped so backend-only changes do not queue a Node job.
+on:
+  push:
+    branches: [main, beta, releaseCandidate]
+    paths:
+      - "addon/**"
+      - "tests/unit/**"
+      - "eslint.config.mjs"
+      - "package.json"
+      - ".github/workflows/extension.yml"
+  pull_request:
+    branches: [main, beta, releaseCandidate]
+    paths:
+      - "addon/**"
+      - "tests/unit/**"
+      - "eslint.config.mjs"
+      - "package.json"
+      - ".github/workflows/extension.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Node's own test runner over addon/shared/ — no browser required.
+      - name: npm run test:unit
+        run: npm run test:unit
+
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reports findings without blocking the merge: Phase 0 recorded one
+    # pre-existing error (ReactDOM.render deprecation in flow-intelligence.js)
+    # that predates this workflow. Remove this line once that is resolved so
+    # lint becomes a hard gate.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: npm run eslint
+        run: npm run eslint

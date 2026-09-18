@@ -62,7 +62,12 @@ async def test_router_validates_arguments_and_authorization(context):
 async def test_invalid_tool_output_is_revalidated(context):
     class BadOutputTool(BackendStatusTool):
         async def execute(self, scope, arguments):
-            return StatusOutput.model_construct(status="invented", salesforce_queried=True)
+            # model_construct bypasses validation on purpose, so this fabricates
+            # output no honest tool could produce; the router must reject it.
+            return StatusOutput.model_construct(
+                status="invented",  # type: ignore[arg-type]
+                salesforce_queried=True,  # type: ignore[arg-type]
+            )
 
     value = ToolRegistry()
     value.register(BadOutputTool())

@@ -6,7 +6,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.config.settings import Settings
-from app.intelligence.evidence import Evidence
+from app.intelligence.evidence import Evidence, EvidenceSystem
 from app.security.tenant import TenantContext
 
 
@@ -34,7 +34,7 @@ def settings(context):
 @pytest.fixture
 def evidence(context):
     return Evidence(
-        source_type="salesforce_rest",
+        source_type=EvidenceSystem.SALESFORCE_REST,
         source_identifier="Account.Customer_Tier__c",
         tenant_id=context.tenant_id,
         org_id="00D000000000001",

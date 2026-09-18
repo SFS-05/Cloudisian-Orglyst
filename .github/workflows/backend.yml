@@ -1,0 +1,96 @@
+name: Agent Backend
+
+# Quality gates for agent-backend/. Scoped by path so extension-only changes do
+# not queue a Python job, and vice versa. This workflow is additive: it does not
+# touch ci.yml (mkdocs deployment) or e2e.yml (Playwright).
+on:
+  push:
+    branches: [main, beta, releaseCandidate]
+    paths:
+      - "agent-backend/**"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    branches: [main, beta, releaseCandidate]
+    paths:
+      - "agent-backend/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: agent-backend
+
+jobs:
+  static-analysis:
+    name: Lint & types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: agent-backend/uv.lock
+
+      - name: Sync locked dependencies
+        run: uv sync --locked --all-groups
+
+      - name: ruff check
+        run: uv run ruff check .
+
+      - name: ruff format --check
+        run: uv run ruff format --check .
+
+      - name: mypy --strict
+        run: uv run mypy
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: agent-backend/uv.lock
+
+      - name: Sync locked dependencies
+        run: uv sync --locked --all-groups --python ${{ matrix.python-version }}
+
+      # No PYTHONPATH export: pyproject sets `pythonpath = ["."]` so a clean
+      # checkout runs the suite as-is. If this step needs an env hack, that is
+      # a regression in the bootstrap, not something to work around here.
+      - name: pytest
+        run: uv run --python ${{ matrix.python-version }} pytest -q
+
+  no-live-salesforce:
+    name: No live Salesforce calls
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      # Production source must never embed an org endpoint — instance URLs come
+      # from a stored connection record, never from a literal. tests/ is
+      # deliberately excluded: it uses example.my.salesforce.com as a fixture to
+      # prove URL validation and SSRF rejection, which is correct practice.
+      - name: Assert no Salesforce hostnames in app/
+        run: |
+          if grep -rInE 'https?://[A-Za-z0-9.-]*(salesforce|force)\.com' \
+              --include='*.py' app; then
+            echo "::error::A Salesforce hostname is hard-coded in app/. Instance URLs belong in connection records."
+            exit 1
+          fi
+          echo "OK: app/ contains no hard-coded Salesforce endpoints."
