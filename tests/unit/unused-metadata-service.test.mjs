@@ -8,6 +8,7 @@ import {
 } from "../../addon/shared/index.js";
 
 const ids = {
+  object: "01I000000000001",
   field: "00N000000000001",
   flow: "300000000000001",
   flowVersion: "301000000000001",
@@ -19,6 +20,7 @@ const ids = {
 
 function inventories(overrides = {}) {
   return {
+    CustomObject: [{Id: ids.object, DeveloperName: "Invoice__c", MasterLabel: "Invoice", DeploymentStatus: "Deployed"}],
     CustomField: [{Id: ids.field, DeveloperName: "Legacy__c", TableEnumOrId: "Account"}],
     Flow: [{DurableId: ids.flow,
       ApiName: "Order_Flow",
@@ -39,6 +41,7 @@ function inventories(overrides = {}) {
 function capabilities({data = inventories(), dependencies = [], fail = {}, detail = {Metadata: {formula: "Account.Legacy__c"}}} = {}) {
   const calls = [];
   const methodType = {
+    listCustomObjects: "CustomObject",
     listCustomFields: "CustomField",
     listFlowDefinitionViews: "Flow",
     listApexClasses: "ApexClass",
@@ -89,13 +92,16 @@ async function repository() {
 }
 
 describe("Likely Unused Metadata evidence service", () => {
-  test("supports all six V1 metadata types and classifies a Flow-referenced field", async () => {
+  test("supports all seven metadata types, including Custom Object, and classifies a Flow-referenced field", async () => {
     const service = new UnusedMetadataService({capabilities: capabilities({dependencies: [fieldReference()]}), orgId: "org"});
     const scan = await service.scan();
     assert.deepEqual(new Set(scan.results.map(item => item.candidate.component.type)), new Set([
-      COMPONENT_TYPES.CUSTOM_FIELD, COMPONENT_TYPES.FLOW, COMPONENT_TYPES.APEX_CLASS,
+      COMPONENT_TYPES.CUSTOM_OBJECT, COMPONENT_TYPES.CUSTOM_FIELD, COMPONENT_TYPES.FLOW, COMPONENT_TYPES.APEX_CLASS,
       COMPONENT_TYPES.APEX_TRIGGER, COMPONENT_TYPES.VALIDATION_RULE, COMPONENT_TYPES.LAYOUT
     ]));
+    const object = scan.results.find(item => item.candidate.component.type === COMPONENT_TYPES.CUSTOM_OBJECT);
+    assert.equal(object.candidate.component.label, "Invoice");
+    assert.equal(object.candidate.metadataFullName, "Invoice__c");
     const field = scan.results.find(item => item.candidate.component.type === COMPONENT_TYPES.CUSTOM_FIELD);
     assert.equal(field.classification, UNUSED_CLASSIFICATIONS.REFERENCED);
     assert.equal(field.confidence, "high");
@@ -216,7 +222,7 @@ describe("Likely Unused Metadata evidence service", () => {
     data.Layout = [];
     data.ApexClass.push({Id: "01p000000000002", Name: "NewClass"});
     const second = await service.scan({forceRefresh: true});
-    assert.equal(first.comparison.added.length, 6);
+    assert.equal(first.comparison.added.length, 7);
     assert.equal(second.comparison.added.length, 1);
     assert.equal(second.comparison.removed.length, 1);
     assert.equal(second.comparison.historicalObservationBegan, first.analyzedAt);
@@ -233,7 +239,7 @@ describe("Likely Unused Metadata evidence service", () => {
     assert.equal(cached.cacheState, "fresh");
     assert.equal(caps.calls.length, calls);
     Object.keys(data).forEach(type => { data[type] = null; });
-    for (const method of ["listCustomFields", "listFlowDefinitionViews", "listApexClasses", "listApexTriggers", "listValidationRules", "listLayouts"]) {
+    for (const method of ["listCustomObjects", "listCustomFields", "listFlowDefinitionViews", "listApexClasses", "listApexTriggers", "listValidationRules", "listLayouts"]) {
       caps[method] = async () => { throw new Error("refresh failed"); };
     }
     const stale = await service.scan({forceRefresh: true});

@@ -128,6 +128,25 @@ function fakeCapabilities({fail = {}, assignments = null, sources = null, object
     Name: `John ${term}`,
     Username: "john@example.com",
     IsActive: true,
+    UserRoleId: "00E000000000001",
+    UserRole: {Name: "Sales Manager"},
+    ProfileId: ids.profile,
+    Profile: {Name: "Standard"}}]});
+  cap.listPermissionUsers = async () => ({records: [{Id: ids.john,
+    Name: "John Smith",
+    Username: "john@example.com",
+    IsActive: true,
+    UserType: "Standard",
+    UserRoleId: "00E000000000001",
+    UserRole: {Name: "Sales Manager"},
+    ProfileId: ids.profile,
+    Profile: {Name: "Standard"}}, {Id: ids.jane,
+    Name: "Jane Doe",
+    Username: "jane@example.com",
+    IsActive: false,
+    UserType: "Standard",
+    UserRoleId: "00E000000000002",
+    UserRole: {Name: "Sales Representative"},
     ProfileId: ids.profile,
     Profile: {Name: "Standard"}}]});
   cap.searchPermissionObjects = async () => ({records: [{DurableId: "Account", QualifiedApiName: "Account", Label: "Account"}]});
@@ -140,6 +159,9 @@ function fakeCapabilities({fail = {}, assignments = null, sources = null, object
     Username: "john@example.com",
     Email: "john@example.com",
     IsActive: true,
+    UserType: "Standard",
+    UserRoleId: "00E000000000001",
+    UserRole: {Name: "Sales Manager"},
     ProfileId: ids.profile,
     Profile: {Name: "Standard"}}]});
   cap.getPermissionAssignments = async () => {
@@ -199,6 +221,8 @@ describe("Permission Analysis service", () => {
       mode: PERMISSION_MODES.USER, subject: ids.john, fieldApiName: "Account.Secret__c"
     });
     assert.equal(report.subject.profileName, "Standard");
+    assert.equal(report.subject.roleName, "Sales Manager");
+    assert.equal(report.subject.userType, "Standard");
     assert.equal(report.sources.filter(item => item.isProfile).length, 1);
     assert.equal(report.sources.filter(item => !item.isProfile).length, 2);
     const account = report.objects.find(item => item.target.apiName === "Account");
@@ -217,6 +241,8 @@ describe("Permission Analysis service", () => {
     const edit = report.objects.find(item => item.target.apiName === "Account").permissions.edit;
     assert.equal(edit.state, PERMISSION_STATES.GRANTED);
     assert.deepEqual(new Set(edit.sources.map(item => item.component.apiName)), new Set(["Sales_Admin", "Account_Editor"]));
+    assert.equal(report.fields[0].target.apiName, "Account.Secret__c");
+    assert.equal(report.sourceStates.fieldPermissions.state, "available");
   });
 
   test("explicit false is Not Granted, never Denied", async () => {
@@ -328,6 +354,11 @@ describe("Permission Analysis service", () => {
   test("search is mode-specific and system permissions are an explicit supported list", async () => {
     const service = new PermissionAnalysisService({capabilities: fakeCapabilities()});
     assert.equal((await service.search(PERMISSION_MODES.USER, "Smith"))[0].type, "User");
+    const directory = await service.search(PERMISSION_MODES.USER, "users");
+    assert.deepEqual(directory.map(item => [item.label, item.active, item.roleName]), [
+      ["John Smith", true, "Sales Manager"],
+      ["Jane Doe", false, "Sales Representative"]
+    ]);
     assert.equal((await service.search(PERMISSION_MODES.OBJECT, "Acc"))[0].apiName, "Account");
     assert.equal((await service.search(PERMISSION_MODES.FIELD, "Secret"))[0].apiName, "Account.Secret__c");
     assert.deepEqual((await service.search(PERMISSION_MODES.PERMISSION, "modify all")).map(item => item.id), ["ModifyAllData"]);

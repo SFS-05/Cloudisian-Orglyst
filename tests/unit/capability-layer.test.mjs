@@ -657,7 +657,8 @@ describe("salesforce capability layer", () => {
     }});
     const layer = new SalesforceCapabilityLayer({sfConn});
 
-    const [fields, classes, triggers, rules, layouts, dependencies] = await Promise.all([
+    const [objects, fields, classes, triggers, rules, layouts, dependencies] = await Promise.all([
+      layer.listCustomObjects(),
       layer.listCustomFields(),
       layer.listApexClasses(),
       layer.listApexTriggers(),
@@ -666,6 +667,7 @@ describe("salesforce capability layer", () => {
       layer.listMetadataDependencies({componentTypes: ["CustomField", "Flow"]})
     ]);
 
+    assert.equal(objects.records[0].DeveloperName, "Invoice__c");
     assert.equal(fields.records[0].EntityDefinition.QualifiedApiName, "Invoice__c");
     assert.equal(classes.records[0].Name, "LegacyClass");
     assert.equal(triggers.records[0].Name, "LegacyTrigger");
@@ -712,6 +714,7 @@ describe("salesforce capability layer", () => {
     const permissionSetId = "0PS000000000001";
 
     await layer.searchPermissionUsers("Ada");
+    await layer.listPermissionUsers();
     await layer.getPermissionUser(userId);
     await layer.searchPermissionObjects("Account");
     await layer.searchPermissionFields("Industry");
@@ -724,6 +727,8 @@ describe("salesforce capability layer", () => {
     await layer.getSystemPermissionSources("PermissionsModifyAllData");
 
     assert.ok(normalQueries.some(query => /FROM User WHERE \(Name LIKE '%Ada%'/i.test(query)));
+    assert.ok(normalQueries.some(query => /FROM User WITH USER_MODE ORDER BY IsActive DESC, Name/i.test(query)));
+    assert.ok(normalQueries.some(query => /UserRole\.Name/.test(query)));
     assert.ok(normalQueries.some(query => new RegExp(`FROM User WHERE Id = '${userId}'`).test(query)));
     assert.ok(normalQueries.some(query => /FROM ObjectPermissions WHERE SObjectType = 'Account'/.test(query)));
     assert.ok(normalQueries.some(query => /FROM FieldPermissions WHERE Field = 'Account\.Industry'/.test(query)));

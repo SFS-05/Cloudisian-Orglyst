@@ -63,6 +63,17 @@ describe("IndexedDB foundation (in-memory implementation)", () => {
     assert.deepEqual(all.map(x => x.value), [1]);
   });
 
+  test("putMany commits a collection and applies bounded growth once", async () => {
+    const idb = await new InMemoryIDBStore({stores}).open();
+    const now = Date.now();
+    await idb.putMany("snapshots", Array.from({length: 5}, (_, index) => [
+      `batch-${index}`,
+      {value: index, timestamp: now - ((5 - index) * 1000)}
+    ]));
+    assert.equal(await idb.count("snapshots"), 3);
+    assert.deepEqual((await idb.getAll("snapshots")).map(item => item.value).sort(), [2, 3, 4]);
+  });
+
   test("unknown store names throw", async () => {
     const idb = await new InMemoryIDBStore({stores}).open();
     await assert.rejects(() => idb.get("missing", "k"), /Unknown object store/);
@@ -151,6 +162,24 @@ describe("intelligence repository", () => {
     assert.deepEqual(await repository.getEvidence(evidence.id), evidence);
     assert.equal((await repository.getSnapshot("snapshot:1")).scope, flow.key);
     assert.equal((await repository.getAnalysisResult("analysis:1")).conclusion, "No conclusion");
+  });
+
+  test("bulk repository methods use one store batch per artifact collection", async () => {
+    const store = new InMemoryIDBStore({stores: DEFAULT_INTELLIGENCE_STORES});
+    await store.open();
+    const originalPutMany = store.putMany.bind(store);
+    const batches = [];
+    store.putMany = async (name, entries) => {
+      batches.push({name, count: entries.length});
+      return originalPutMany(name, entries);
+    };
+    const repository = new IntelligenceRepository({store});
+    const components = ["One__c", "Two__c"].map(apiName => createComponent({type: "CustomObject", apiName}));
+
+    await repository.putComponents(components);
+
+    assert.deepEqual(batches, [{name: "components", count: 2}]);
+    assert.equal((await store.getAll("components")).length, 2);
   });
 
   test("rejects snapshots and analysis results that try to persist Salesforce records", async () => {
