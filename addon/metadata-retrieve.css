@@ -80,7 +80,7 @@ label {
   margin-bottom: 20px;
 }
 .result-bar a:visited {
-  color: #0176d3;
+  color: #1f7ca8;
 }
 h2 {
   font-size: 14px;
@@ -97,7 +97,7 @@ ul {
   position: absolute;
   top: 50%;
   margin-top: -0.5rem;
-  fill: #9faab5;
+  fill: #93a8b8;
 }
 textarea {
   display: block;
@@ -121,8 +121,8 @@ textarea {
   width: 20em;
   padding: 0 2.5rem;
   background-color: #fff;
-  color: #16325c;
-  border: 1px solid #d8dde6;
+  color: #1f2d36;
+  border: 1px solid #dce8f0;
   border-radius: 0.25rem;
   transition: border 0.1s linear, background-color 0.1s linear;
   display: inline-block;
@@ -132,9 +132,9 @@ textarea {
 .filter-input:active,
 .filter-input:focus {
   outline: 0;
-  border-color: #1589ee;
+  border-color: #42a7d8;
   background-color: #fff;
-  box-shadow: 0 0 3px #0070d2;
+  box-shadow: 0 0 3px #1f7ca8;
 }
 .filter-icon {
   left: 0.75rem;
@@ -143,7 +143,7 @@ textarea {
   position: absolute;
   top: 50%;
   margin-top: -0.5rem;
-  fill: #9faab5;
+  fill: #93a8b8;
 }
 .filter-clear {
   right: 0.75rem;
@@ -152,10 +152,10 @@ textarea {
   position: absolute;
   top: 50%;
   margin-top: -0.5rem;
-  fill: #9faab5;
+  fill: #93a8b8;
   line-height: 1;
   vertical-align: middle;
-  color: #54698d;
+  color: #647889;
   display: inline-block;
   border: 1px solid transparent;
   border-radius: 0.25rem;
@@ -193,7 +193,7 @@ textarea {
 .options-text > h2 {
   font-size: 0.9rem;
   display: inline;
-  color: #080707;
+  color: #131d24;
   font-weight: 700;
   line-height: 1.25;
   margin: revert;

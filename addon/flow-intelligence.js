@@ -62,6 +62,37 @@ function isSearchableFlow(flow) {
   return [flow?.Label, flow?.ApiName].some(isAvailable);
 }
 
+/**
+ * Status filters for the Flow picker. `Status` comes straight from
+ * FlowDefinitionView.IsActive and is "Active", "Inactive" or "unavailable" —
+ * a definition whose status Salesforce did not report stays visible under
+ * "All" rather than being silently dropped into either bucket.
+ */
+const FLOW_STATUS_FILTERS = Object.freeze([
+  {key: "all", label: "All"},
+  {key: "active", label: "Active"},
+  {key: "inactive", label: "Inactive"}
+]);
+
+function matchesStatusFilter(flow, filter) {
+  if (filter === "active") return flow?.Status === "Active";
+  if (filter === "inactive") return flow?.Status === "Inactive";
+  return true;
+}
+
+/** Bucket for definitions whose ProcessType Salesforce did not report. */
+const PROCESS_TYPE_UNAVAILABLE = "unavailable";
+
+function matchesProcessType(flow, filter) {
+  if (!filter || filter === "all") return true;
+  const key = isAvailable(flow?.ProcessType) ? String(flow.ProcessType) : PROCESS_TYPE_UNAVAILABLE;
+  return key === filter;
+}
+
+function countByStatus(flows, filter) {
+  return flows.reduce((total, flow) => total + (matchesStatusFilter(flow, filter) ? 1 : 0), 0);
+}
+
 function normalizedSearchDisplay(value) {
   return String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ");
 }
@@ -280,6 +311,8 @@ class App extends React.Component {
       copyState: "",
       reportCopyState: "",
       catalogueMode: "flows",
+      statusFilter: "all",
+      processTypeFilter: "all",
       diagramZoom: 1,
       selectedNodeId: null,
       aiOpen: false,
@@ -534,13 +567,48 @@ class App extends React.Component {
     this.setState({search: event.target.value, pickerOpen: true, highlightedIndex: 0});
   }
 
+  /** Flows in the active catalogue tab, before the status filter and search. */
+  catalogueFlows() {
+    return this.state.flows.filter(flow => this.state.catalogueMode === "templates"
+      ? flow.IsTemplate === true : flow.IsTemplate !== true);
+  }
+
+  /**
+   * Process types present in the current catalogue, with counts, ordered by
+   * frequency. Built from the org's own records rather than a hard-coded list:
+   * FlowDefinitionView reports internal process types (Appointments,
+   * FieldServiceMobile, RoutingFlow...) that Salesforce Setup's Flow list hides,
+   * and that set differs per org depending on installed packages.
+   */
+  processTypeOptions() {
+    const counts = new Map();
+    this.catalogueFlows().forEach(flow => {
+      const key = isAvailable(flow?.ProcessType) ? String(flow.ProcessType) : PROCESS_TYPE_UNAVAILABLE;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+      .map(([key, count]) => ({key, count, label: readableApiValue(key)}));
+  }
+
   filteredFlows() {
     const term = normalizeSearchText(this.state.search);
-    const catalogue = this.state.flows.filter(flow => this.state.catalogueMode === "templates"
-      ? flow.IsTemplate === true : flow.IsTemplate !== true);
+    const catalogue = this.catalogueFlows()
+      .filter(flow => matchesStatusFilter(flow, this.state.statusFilter))
+      .filter(flow => matchesProcessType(flow, this.state.processTypeFilter));
     if (!term) return catalogue;
     return catalogue.filter(flow => [flow.Label, flow.ApiName]
       .filter(Boolean).some(value => normalizeSearchText(value).includes(term)));
+  }
+
+  chooseStatusFilter(statusFilter) {
+    if (statusFilter === this.state.statusFilter) return;
+    this.setState({statusFilter, pickerOpen: true, highlightedIndex: 0});
+  }
+
+  chooseProcessType(processTypeFilter) {
+    if (processTypeFilter === this.state.processTypeFilter) return;
+    this.setState({processTypeFilter, pickerOpen: true, highlightedIndex: 0});
   }
 
   handlePickerKeyDown(event) {
@@ -826,6 +894,11 @@ class App extends React.Component {
   renderSelector() {
     const {listLoading, listError, flows, pickerOpen, highlightedIndex, listContext, listRetrievedAt} = this.state;
     const filtered = this.filteredFlows();
+    const catalogue = this.catalogueFlows();
+    const processTypes = this.processTypeOptions();
+    // Status counts are scoped to the selected process type so the two filters
+    // always describe the same set of records.
+    const statusScope = catalogue.filter(flow => matchesProcessType(flow, this.state.processTypeFilter));
     const templateCount = flows.filter(flow => flow.IsTemplate === true).length;
     const activeId = pickerOpen && filtered[highlightedIndex] ? `flow-option-${highlightedIndex}` : undefined;
     return h("section", {className: "flow-intelligence__card flow-intelligence__selector-card", "aria-labelledby": "flow-selector-title"},
@@ -852,16 +925,47 @@ class App extends React.Component {
           role: "tab",
           "aria-selected": this.state.catalogueMode === "flows",
           className: this.state.catalogueMode === "flows" ? "is-active" : "",
-          onClick: () => this.setState({catalogueMode: "flows", search: "", pickerOpen: true, highlightedIndex: 0})
+          onClick: () => this.setState({catalogueMode: "flows", search: "", processTypeFilter: "all", pickerOpen: true, highlightedIndex: 0})
         }, `Flows (${flows.length - templateCount})`),
         h("button", {
           type: "button",
           role: "tab",
           "aria-selected": this.state.catalogueMode === "templates",
           className: this.state.catalogueMode === "templates" ? "is-active" : "",
-          onClick: () => this.setState({catalogueMode: "templates", search: "", pickerOpen: true, highlightedIndex: 0})
+          onClick: () => this.setState({catalogueMode: "templates", search: "", processTypeFilter: "all", pickerOpen: true, highlightedIndex: 0})
         }, `Templates (${templateCount})`)
       ),
+      h("div", {className: "flow-intelligence__status-filter", role: "group", "aria-label": "Filter by activation status"},
+        h("span", {className: "flow-intelligence__status-filter-label"}, "Status"),
+        ...FLOW_STATUS_FILTERS.map(option => {
+          const count = countByStatus(statusScope, option.key);
+          return h("button", {
+            key: option.key,
+            type: "button",
+            "aria-pressed": this.state.statusFilter === option.key,
+            className: this.state.statusFilter === option.key ? "is-active" : "",
+            onClick: () => this.chooseStatusFilter(option.key)
+          }, `${option.label} (${count})`);
+        }),
+        processTypes.length > 1 ? h("label", {className: "flow-intelligence__process-type"},
+          h("span", {className: "flow-intelligence__status-filter-label"}, "Process type"),
+          h("select", {
+            className: "slds-select",
+            value: this.state.processTypeFilter,
+            onChange: event => this.chooseProcessType(event.target.value)
+          },
+          h("option", {value: "all"}, `All types (${catalogue.length})`),
+          ...processTypes.map(option => h("option", {key: option.key, value: option.key},
+            `${option.label} (${option.count})`))
+          )
+        ) : null
+      ),
+      h("p", {className: "flow-intelligence__inventory-note"},
+        `Salesforce returned ${flows.length} Flow definitions from FlowDefinitionView `
+        + `(${flows.length - templateCount} Flows, ${templateCount} templates) across `
+        + `${processTypes.length} process ${processTypes.length === 1 ? "type" : "types"} in this tab. `
+        + "Setup's Flows list shows fewer because it hides internal process types such as Appointments "
+        + "and Field Service; filter by process type above to reconcile the two."),
       h("label", {className: "flow-intelligence__input-label", htmlFor: "flow-search"}, "Search flows"),
       h("div", {
         className: "flow-intelligence__combobox",
@@ -918,7 +1022,9 @@ class App extends React.Component {
             ? "Salesforce did not expose any Flow templates to this authenticated user."
             : (!flows.some(isSearchableFlow)
               ? "Flow discovery returned no searchable records."
-              : `No Flows match "${normalizedSearchDisplay(this.state.search)}".`)))
+              : (this.state.statusFilter !== "all" && countByStatus(statusScope, this.state.statusFilter) === 0
+                ? `No ${this.state.statusFilter} ${this.state.catalogueMode === "templates" ? "templates" : "Flows"} in this org. Choose "All" to see every definition.`
+                : `No Flows match "${normalizedSearchDisplay(this.state.search)}".`))))
       ) : null),
       listLoading ? h("div", {className: "flow-intelligence__inline-status", role: "status", "aria-live": "polite"},
         h("span", {className: "flow-intelligence__spinner", "aria-hidden": "true"}), "Loading Flows from Salesforce...") : null,

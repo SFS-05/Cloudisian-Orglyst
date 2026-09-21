@@ -71,7 +71,7 @@ figcaption > div {
 }
 .meter-value {
   font: bold 1.25rem/1.6 sans-serif;
-  color: #333;
+  color: #1f2d36;
   line-height: 2.5rem;
   white-space: pre;
   transition: 1.5s;

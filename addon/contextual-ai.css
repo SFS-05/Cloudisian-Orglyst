@@ -24,7 +24,7 @@
   height: 100%;
   background: #fff;
   box-shadow: -0.25rem 0 1.25rem rgb(0 0 0 / 24%);
-  color: #181818;
+  color: #1f2d36;
 }
 
 .contextual-ai__header,
@@ -33,13 +33,13 @@
   align-items: center;
   gap: 0.65rem;
   padding: 1rem 1.25rem;
-  border-color: #c9c9c9;
+  border-color: #c2d4e0;
   background: #fff;
 }
 
 .contextual-ai__header {
   justify-content: space-between;
-  border-bottom: 1px solid #c9c9c9;
+  border-bottom: 1px solid #c2d4e0;
 }
 
 .contextual-ai__header h2,
@@ -59,12 +59,12 @@
 .contextual-ai__header p,
 .contextual-ai__muted,
 .contextual-ai__question small {
-  color: #5c5c5c;
+  color: #4a5b6a;
   font-size: 0.75rem;
 }
 
 .contextual-ai__eyebrow {
-  color: #014486;
+  color: #11455f;
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -82,19 +82,19 @@
 .contextual-ai__error {
   margin-bottom: 1rem;
   padding: 0.75rem;
-  border-left: 3px solid #0176d3;
-  background: #eef4ff;
+  border-left: 3px solid #1f7ca8;
+  background: #e9f5fb;
   line-height: 1.45;
 }
 
 .contextual-ai__notice {
-  border-left-color: #fe9339;
-  background: #fff7e6;
+  border-left-color: #f59e0b;
+  background: #fffbeb;
 }
 
 .contextual-ai__error {
-  border-left-color: #ba0517;
-  background: #fef1ee;
+  border-left-color: #e11d48;
+  background: #fff1f3;
 }
 
 .contextual-ai__error p {
@@ -122,21 +122,21 @@
   min-height: 4.5rem;
   margin: 1rem 0;
   padding: 0.75rem;
-  border: 1px solid #c9c9c9;
+  border: 1px solid #c2d4e0;
   border-radius: 0.25rem;
 }
 
 .contextual-ai__generating span:last-child {
   grid-column: 2;
-  color: #5c5c5c;
+  color: #4a5b6a;
 }
 
 .contextual-ai__spinner {
   width: 1.25rem;
   height: 1.25rem;
   grid-row: span 2;
-  border: 2px solid #d8edff;
-  border-top-color: #0176d3;
+  border: 2px solid #d4ebf7;
+  border-top-color: #1f7ca8;
   border-radius: 50%;
   animation: contextual-ai-spin 0.8s linear infinite;
 }
@@ -155,7 +155,7 @@
 .contextual-ai__answer,
 .contextual-ai__section {
   padding: 0.8rem;
-  border: 1px solid #dddbda;
+  border: 1px solid #dce8f0;
   border-radius: 0.25rem;
   background: #fff;
 }
@@ -182,17 +182,17 @@
 }
 
 .contextual-ai__section li small {
-  color: #5c5c5c;
+  color: #4a5b6a;
 }
 
-.contextual-ai__section .is-confirmed { border-left: 3px solid #2e844a; padding-left: 0.55rem; }
-.contextual-ai__section .is-inferred { border-left: 3px solid #fe9339; padding-left: 0.55rem; }
-.contextual-ai__section .is-unknown { border-left: 3px solid #706e6b; padding-left: 0.55rem; }
-.contextual-ai__section .is-unsupported { border-left: 3px solid #ba0517; padding-left: 0.55rem; }
+.contextual-ai__section .is-confirmed { border-left: 3px solid #10b981; padding-left: 0.55rem; }
+.contextual-ai__section .is-inferred { border-left: 3px solid #f59e0b; padding-left: 0.55rem; }
+.contextual-ai__section .is-unknown { border-left: 3px solid #647889; padding-left: 0.55rem; }
+.contextual-ai__section .is-unsupported { border-left: 3px solid #e11d48; padding-left: 0.55rem; }
 
 .contextual-ai__footer {
   justify-content: flex-end;
-  border-top: 1px solid #c9c9c9;
+  border-top: 1px solid #c2d4e0;
 }
 
 @media (max-width: 40rem) {

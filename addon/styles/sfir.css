@@ -1,6 +1,1175 @@
+/* =============================================================================
+   SFIR — "Cloudisian" Design System
+   -----------------------------------------------------------------------------
+   Presentation layer only. No markup or logic depends on this file; it restyles
+   the vendored SLDS library through its official SLDS 2 global styling hooks,
+   which means every page picks up the new look without changing a component.
+
+   Load order (guaranteed by every *.html in this addon):
+       styles/slds/slds.css  ->  styles/sfir.css  ->  <page>.css
+
+   Sections
+     1.  Design tokens
+     2.  SLDS global hook overrides (light)
+     3.  Dark theme (opt-in: <html data-sfir-theme="dark">)
+     4.  Base & typography
+     5.  Builder header (shared page chrome)
+     6.  Surfaces: cards, panels, boxes
+     7.  Buttons
+     8.  Form controls
+     9.  Tables
+     10. Tabs
+     11. Badges, pills & chips
+     12. Modals, popovers & tooltips
+     13. Spinners, progress & notifications
+     14. Scrollbars & selection
+     15. Motion, focus & accessibility
+     16. Original SFIR utilities (preserved)
+   ========================================================================== */
+
+
+/* =============================================================================
+   1. DESIGN TOKENS
+   ========================================================================== */
+
 :root {
-    --sfir-custom-color: var(--slds-g-color-surface-inverse-1, var(--slds-g-color-brand-base-20));
+  /* ---- Brand ramp, built from the Cloudisian mark ------------------------
+     The logo blue is #42a7d8 (H199.6 S66 L55) and sits at step 60. Steps
+     40-50 are the readable half used for type and fills; 60-95 are the
+     accent and wash range. --------------------------------------------- */
+  --sfir-brand-10:  #03131c;
+  --sfir-brand-15:  #06202f;
+  --sfir-brand-20:  #0b2c3d;
+  --sfir-brand-30:  #11455f;
+  --sfir-brand-40:  #176389;
+  --sfir-brand-50:  #1f7ca8;
+  --sfir-brand-60:  #42a7d8;
+  --sfir-brand-65:  #5eb4de;
+  --sfir-brand-70:  #80c3e5;
+  --sfir-brand-80:  #aad7ee;
+  --sfir-brand-90:  #d4ebf7;
+  --sfir-brand-95:  #e9f5fb;
+
+  /* ---- Accents ----------------------------------------------------------
+     cyan + deep bracket the logo blue to give gradients a sweep without
+     leaving the brand family. mint/amber/rose are status only — they are
+     deliberately NOT brand colours, so state stays readable at a glance. */
+  --sfir-accent-cyan:  #5ad1e8;
+  --sfir-accent-deep:  #176389;
+  --sfir-accent-mint:  #10b981;
+  --sfir-accent-amber: #f59e0b;
+  --sfir-accent-rose:  #f43f5e;
+
+  /* ---- Neutral ramp, biased toward the brand hue (H~200), not pure gray -- */
+  --sfir-n-0:   #ffffff;
+  --sfir-n-25:  #fbfdfe;
+  --sfir-n-50:  #f4f9fc;
+  --sfir-n-100: #eaf2f7;
+  --sfir-n-200: #dce8f0;
+  --sfir-n-300: #c2d4e0;
+  --sfir-n-400: #93a8b8;
+  --sfir-n-500: #647889;
+  --sfir-n-600: #4a5b6a;
+  --sfir-n-700: #35434f;
+  --sfir-n-800: #1f2d36;
+  --sfir-n-900: #131d24;
+
+  /* ---- Semantic surfaces ------------------------------------------------ */
+  --sfir-canvas:        var(--sfir-n-50);
+  --sfir-surface:       var(--sfir-n-0);
+  --sfir-surface-muted: var(--sfir-n-100);
+  --sfir-surface-sunk:  var(--sfir-n-25);
+  --sfir-border:        var(--sfir-n-200);
+  --sfir-border-strong: var(--sfir-n-300);
+  --sfir-text:          var(--sfir-n-800);
+  --sfir-text-muted:    var(--sfir-n-500);
+  --sfir-text-faint:    var(--sfir-n-400);
+  --sfir-link:          var(--sfir-brand-50);
+
+  /* ---- Gradients -------------------------------------------------------- */
+  /* Primary fill stays in the readable half of the ramp (brand-40 -> brand-50):
+     white type on the bright logo blue only clears 2.7:1, which is fine for a
+     72pt wordmark and not for a 13px button label. The logo blue earns its
+     presence as the accent rail, focus ring and active indicator instead. */
+  --sfir-grad-brand:  linear-gradient(135deg, var(--sfir-brand-40) 0%, var(--sfir-brand-50) 100%);
+  --sfir-grad-header: linear-gradient(112deg, #0b2c3d 0%, #11455f 42%, #176389 78%, #1f7ca8 100%);
+  --sfir-grad-sheen:  linear-gradient(115deg, rgba(90, 190, 230, .30) 0%, rgba(90, 209, 232, .13) 44%, rgba(255, 255, 255, 0) 74%);
+  --sfir-grad-accent: linear-gradient(90deg, var(--sfir-accent-cyan), var(--sfir-brand-60) 45%, var(--sfir-accent-deep));
+  /* A soft cloud-shaped bloom, echoing the mark. Used behind the page header. */
+  --sfir-grad-cloud:  radial-gradient(760px 220px at 22% -40%, rgba(90, 209, 232, .30), transparent 68%);
+
+  /* ---- Elevation: layered, tinted with the brand hue --------------------- */
+  --sfir-shadow-xs: 0 1px 2px rgba(11, 44, 61, .06);
+  --sfir-shadow-sm: 0 1px 2px rgba(11, 44, 61, .06), 0 2px 6px rgba(11, 44, 61, .05);
+  --sfir-shadow-md: 0 2px 4px rgba(11, 44, 61, .05), 0 6px 16px rgba(11, 44, 61, .08);
+  --sfir-shadow-lg: 0 4px 10px rgba(11, 44, 61, .07), 0 16px 36px rgba(11, 44, 61, .11);
+  --sfir-shadow-xl: 0 8px 20px rgba(11, 44, 61, .10), 0 32px 64px rgba(11, 44, 61, .16);
+  --sfir-shadow-brand: 0 2px 6px rgba(31, 124, 168, .24), 0 8px 20px rgba(31, 124, 168, .20);
+  --sfir-ring: 0 0 0 3px rgba(66, 167, 216, .32);
+
+  /* ---- Radii ------------------------------------------------------------ */
+  --sfir-r-xs: 4px;
+  --sfir-r-sm: 6px;
+  --sfir-r-md: 9px;
+  --sfir-r-lg: 13px;
+  --sfir-r-xl: 18px;
+  --sfir-r-pill: 999px;
+
+  /* ---- Motion ----------------------------------------------------------- */
+  --sfir-ease: cubic-bezier(.4, 0, .2, 1);
+  --sfir-ease-out: cubic-bezier(.16, 1, .3, 1);
+  --sfir-t-fast: 120ms;
+  --sfir-t-base: 180ms;
+  --sfir-t-slow: 280ms;
+
+  /* ---- Legacy alias (kept: referenced by the PageHeader override) -------- */
+  --sfir-custom-color: var(--slds-g-color-surface-inverse-1, var(--sfir-brand-20));
 }
+
+
+/* =============================================================================
+   2. SLDS GLOBAL HOOK OVERRIDES  —  retheme the whole component library
+   ========================================================================== */
+
+:root {
+  /* Brand ramp drives buttons, links, active states, focus rings */
+  --slds-g-color-brand-base-10:  var(--sfir-brand-10);
+  --slds-g-color-brand-base-15:  var(--sfir-brand-15);
+  --slds-g-color-brand-base-20:  var(--sfir-brand-20);
+  --slds-g-color-brand-base-30:  var(--sfir-brand-30);
+  --slds-g-color-brand-base-40:  var(--sfir-brand-40);
+  --slds-g-color-brand-base-50:  var(--sfir-brand-50);
+  --slds-g-color-brand-base-60:  var(--sfir-brand-60);
+  --slds-g-color-brand-base-65:  var(--sfir-brand-65);
+  --slds-g-color-brand-base-70:  var(--sfir-brand-70);
+  --slds-g-color-brand-base-80:  var(--sfir-brand-80);
+  --slds-g-color-brand-base-90:  var(--sfir-brand-90);
+  --slds-g-color-brand-base-95:  var(--sfir-brand-95);
+
+  /* Neutral ramp drives borders, dividers, disabled + surface containers */
+  --slds-g-color-neutral-base-15:  var(--sfir-n-900);
+  --slds-g-color-neutral-base-20:  var(--sfir-n-800);
+  --slds-g-color-neutral-base-30:  var(--sfir-n-700);
+  --slds-g-color-neutral-base-40:  var(--sfir-n-600);
+  --slds-g-color-neutral-base-50:  var(--sfir-n-500);
+  --slds-g-color-neutral-base-60:  var(--sfir-n-400);
+  --slds-g-color-neutral-base-65:  var(--sfir-n-400);
+  --slds-g-color-neutral-base-70:  var(--sfir-n-300);
+  --slds-g-color-neutral-base-80:  var(--sfir-n-200);
+  --slds-g-color-neutral-base-90:  var(--sfir-n-100);
+  --slds-g-color-neutral-base-95:  var(--sfir-n-50);
+  --slds-g-color-neutral-base-100: var(--sfir-n-0);
+
+  /* Surfaces */
+  --slds-g-color-surface-1:             var(--sfir-canvas);
+  --slds-g-color-surface-2:             var(--sfir-surface-muted);
+  --slds-g-color-surface-3:             var(--sfir-surface-sunk);
+  --slds-g-color-surface-container-1:   var(--sfir-surface);
+  --slds-g-color-surface-container-2:   var(--sfir-surface-muted);
+  --slds-g-color-surface-container-3:   var(--sfir-n-200);
+  --slds-g-color-surface-inverse-1:     var(--sfir-brand-20);
+  --slds-g-color-surface-inverse-2:     var(--sfir-brand-30);
+  --slds-g-color-surface-container-inverse-1: var(--sfir-brand-15);
+  --slds-g-color-surface-container-inverse-2: var(--sfir-brand-30);
+
+  /* Text on surfaces */
+  --slds-g-color-on-surface-1: var(--sfir-text);
+  --slds-g-color-on-surface-2: var(--sfir-text-muted);
+  --slds-g-color-on-surface-3: var(--sfir-text-faint);
+  --slds-g-color-on-surface-inverse-1: #ffffff;
+  --slds-g-color-on-surface-inverse-2: var(--sfir-brand-90);
+
+  /* Borders */
+  --slds-g-color-border-1:          var(--sfir-border);
+  --slds-g-color-border-2:          var(--sfir-border-strong);
+  --slds-g-color-border-base-1:     var(--sfir-border);
+  --slds-g-color-border-accent-1:   var(--sfir-brand-50);
+  --slds-g-color-border-accent-2:   var(--sfir-brand-60);
+  --slds-g-color-border-accent-3:   var(--sfir-brand-70);
+  --slds-g-color-border-inverse-1:  rgba(255, 255, 255, .22);
+  --slds-g-color-border-inverse-2:  rgba(255, 255, 255, .14);
+  --slds-g-color-border-disabled-1: var(--sfir-n-200);
+
+  /* Accent = primary action colour */
+  --slds-g-color-accent-1:           var(--sfir-brand-50);
+  --slds-g-color-accent-2:           var(--sfir-brand-60);
+  --slds-g-color-accent-3:           var(--sfir-brand-65);
+  --slds-g-color-accent-dark-1:      var(--sfir-brand-40);
+  --slds-g-color-accent-dark-2:      var(--sfir-brand-30);
+  --slds-g-color-accent-light-1:     var(--sfir-brand-80);
+  --slds-g-color-accent-light-2:     var(--sfir-brand-90);
+  --slds-g-color-accent-container-1: var(--sfir-brand-95);
+  --slds-g-color-accent-container-2: var(--sfir-brand-90);
+  --slds-g-color-accent-container-3: var(--sfir-brand-80);
+  --slds-g-color-on-accent-1: #ffffff;
+  --slds-g-color-on-accent-2: #ffffff;
+  --slds-g-color-on-accent-3: var(--sfir-brand-20);
+
+  /* Status colours — warmer and more saturated than stock SLDS */
+  --slds-g-color-error-1:           var(--sfir-accent-rose);
+  --slds-g-color-error-container-1: #fff1f3;
+  --slds-g-color-error-container-2: #ffe4e8;
+  --slds-g-color-border-error-1:    var(--sfir-accent-rose);
+  --slds-g-color-border-error-2:    #fda4af;
+  --slds-g-color-on-error-1: #ffffff;
+
+  --slds-g-color-success-1:           var(--sfir-accent-mint);
+  --slds-g-color-success-container-1: #ecfdf5;
+  --slds-g-color-success-container-2: #d1fae5;
+  --slds-g-color-border-success-1:    var(--sfir-accent-mint);
+  --slds-g-color-border-success-2:    #6ee7b7;
+  --slds-g-color-on-success-1: #ffffff;
+
+  --slds-g-color-warning-1:           var(--sfir-accent-amber);
+  --slds-g-color-warning-container-1: #fffbeb;
+  --slds-g-color-warning-container-2: #fef3c7;
+  --slds-g-color-border-warning-1:    var(--sfir-accent-amber);
+  --slds-g-color-on-warning-1: #3b2a06;
+
+  --slds-g-color-info-1:           var(--sfir-brand-60);
+  --slds-g-color-info-container-1: var(--sfir-brand-95);
+  --slds-g-color-on-info-1: #ffffff;
+
+  /* Disabled */
+  --slds-g-color-disabled-1:           var(--sfir-n-200);
+  --slds-g-color-disabled-2:           var(--sfir-n-300);
+  --slds-g-color-disabled-container-1: var(--sfir-n-100);
+  --slds-g-color-disabled-container-2: var(--sfir-n-200);
+  --slds-g-color-on-disabled-1:        var(--sfir-n-400);
+  --slds-g-color-on-disabled-2:        var(--sfir-n-400);
+
+  /* Radii — the single biggest "modern" lever across the library */
+  --slds-g-radius-border-1: var(--sfir-r-xs);
+  --slds-g-radius-border-2: var(--sfir-r-sm);
+  --slds-g-radius-border-3: var(--sfir-r-md);
+  --slds-g-radius-border-4: var(--sfir-r-lg);
+
+  /* Elevation */
+  --slds-g-shadow-1: var(--sfir-shadow-xs);
+  --slds-g-shadow-2: var(--sfir-shadow-sm);
+  --slds-g-shadow-3: var(--sfir-shadow-md);
+  --slds-g-shadow-4: var(--sfir-shadow-lg);
+  --slds-g-shadow-5: var(--sfir-shadow-xl);
+  --slds-g-shadow-6: var(--sfir-shadow-xl);
+  --slds-g-shadow-outline-focus-1: var(--sfir-ring);
+  --slds-g-shadow-outset-focus-1:  var(--sfir-ring);
+  --slds-g-shadow-inset-focus-1:   inset 0 0 0 2px var(--sfir-brand-60);
+
+  /* The electric-blue palette slot drives popup links; align it to brand. */
+  --slds-g-color-palette-electric-blue-50: var(--sfir-brand-50);
+  --slds-g-color-palette-electric-blue-60: var(--sfir-brand-60);
+}
+
+
+/* =============================================================================
+   3. DARK THEME  —  opt-in via <html data-sfir-theme="dark">
+   -----------------------------------------------------------------------------
+   Deliberately NOT bound to prefers-color-scheme: several feature stylesheets
+   still hard-code light surface colours, so auto-switching would be uneven.
+   Setting the attribute re-themes the shared chrome and every SLDS component.
+   ========================================================================== */
+
+[data-sfir-theme="dark"] {
+  --sfir-canvas:        #061319;
+  --sfir-surface:       #0e1c24;
+  --sfir-surface-muted: #16262f;
+  --sfir-surface-sunk:  #0a161d;
+  --sfir-border:        #1f333e;
+  --sfir-border-strong: #2b4451;
+  --sfir-text:          #e2edf3;
+  --sfir-text-muted:    #9bb3c1;
+  --sfir-text-faint:    #6b8593;
+  --sfir-link:          var(--sfir-brand-70);
+
+  --sfir-shadow-xs: 0 1px 2px rgba(0, 0, 0, .40);
+  --sfir-shadow-sm: 0 1px 3px rgba(0, 0, 0, .45), 0 2px 8px rgba(0, 0, 0, .32);
+  --sfir-shadow-md: 0 3px 8px rgba(0, 0, 0, .48), 0 8px 22px rgba(0, 0, 0, .38);
+  --sfir-shadow-lg: 0 6px 16px rgba(0, 0, 0, .52), 0 20px 44px rgba(0, 0, 0, .46);
+  --sfir-shadow-xl: 0 10px 28px rgba(0, 0, 0, .58), 0 36px 72px rgba(0, 0, 0, .52);
+  --sfir-ring: 0 0 0 3px rgba(128, 195, 229, .42);
+
+  --slds-g-color-surface-1:           var(--sfir-canvas);
+  --slds-g-color-surface-2:           var(--sfir-surface-muted);
+  --slds-g-color-surface-3:           var(--sfir-surface-sunk);
+  --slds-g-color-surface-container-1: var(--sfir-surface);
+  --slds-g-color-surface-container-2: var(--sfir-surface-muted);
+  --slds-g-color-surface-container-3: #1a303b;
+
+  --slds-g-color-on-surface-1: var(--sfir-text);
+  --slds-g-color-on-surface-2: var(--sfir-text-muted);
+  --slds-g-color-on-surface-3: var(--sfir-text-faint);
+
+  --slds-g-color-border-1:      var(--sfir-border);
+  --slds-g-color-border-2:      var(--sfir-border-strong);
+  --slds-g-color-border-base-1: var(--sfir-border);
+
+  --slds-g-color-neutral-base-95:  var(--sfir-surface-muted);
+  --slds-g-color-neutral-base-90:  #16262f;
+  --slds-g-color-neutral-base-100: var(--sfir-surface);
+
+  --slds-g-color-accent-container-1:  #0f2e3d;
+  --slds-g-color-accent-container-2:  #133a4d;
+  --slds-g-color-error-container-1:   #2e1220;
+  --slds-g-color-success-container-1: #06281f;
+  --slds-g-color-warning-container-1: #2c2008;
+  --slds-g-color-info-container-1:    #0c2d3c;
+
+  --sfir-grad-header: linear-gradient(112deg, #06202f 0%, #0b2c3d 44%, #11455f 100%);
+  color-scheme: dark;
+}
+
+[data-sfir-theme="dark"] body {
+  background-color: var(--sfir-canvas);
+  color: var(--sfir-text);
+}
+
+
+/* =============================================================================
+   4. BASE & TYPOGRAPHY
+   ========================================================================== */
+
+body {
+  margin: 0;
+  background-color: var(--sfir-canvas);
+  color: var(--sfir-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tighter tracking on headings reads more "designed" at small sizes. */
+.slds-text-heading_large,
+.slds-text-heading_medium,
+.slds-text-heading_small {
+  letter-spacing: -.012em;
+  font-weight: 650;
+  color: var(--sfir-text);
+}
+
+.slds-text-title,
+.slds-text-title_caps {
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  font-weight: 600;
+  font-size: .68rem;
+  color: var(--sfir-text-muted);
+}
+
+/* Monospace surfaces (payloads, SOQL, logs) get a proper stack. */
+code, pre,
+.sfir-agentforce-textarea,
+.sfir-generate-event-payload {
+  font-family: "JetBrains Mono", "SF Mono", "Cascadia Mono", ui-monospace,
+               Menlo, Consolas, monospace;
+  font-variant-ligatures: none;
+}
+
+a {
+  color: var(--sfir-link);
+  text-underline-offset: 2px;
+  transition: color var(--sfir-t-fast) var(--sfir-ease);
+}
+
+a:hover { color: var(--sfir-brand-60); }
+
+
+/* =============================================================================
+   5. BUILDER HEADER  —  the chrome shared by 18 pages
+   ========================================================================== */
+
+.slds-builder-header_container {
+  position: relative;
+  z-index: 10;
+}
+
+.slds-builder-header,
+.slds-builder-header.sfir-header-override {
+  background-color: var(--sfir-custom-color);
+  /* Two translucent layers — a cloud-shaped bloom over a directional sheen.
+     Both are alpha-only, so they sit over whatever custom colour the user picks
+     in Options and the per-org header colour feature keeps working unchanged. */
+  background-image: var(--sfir-grad-cloud), var(--sfir-grad-sheen);
+  border-bottom: 1px solid rgba(255, 255, 255, .10);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, var(--sfir-shadow-md);
+  position: relative;
+  isolation: isolate;
+}
+
+/* Hairline accent rail along the bottom edge — the signature detail. */
+.slds-builder-header::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--sfir-grad-accent);
+  opacity: .9;
+  pointer-events: none;
+}
+
+.slds-builder-header__item {
+  border-color: rgba(255, 255, 255, .12) !important;
+}
+
+.slds-builder-header__item-label,
+.slds-builder-header .slds-text-heading_small {
+  color: #fff;
+  font-weight: 620;
+  letter-spacing: -.005em;
+}
+
+/* Org badge — frosted pill */
+.slds-builder-header .slds-badge,
+.slds-builder-header .slds-badge_lightest {
+  background: rgba(255, 255, 255, .13);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .17);
+  border-radius: var(--sfir-r-pill);
+  padding: .22rem .68rem;
+  font-weight: 600;
+  letter-spacing: .035em;
+  font-size: .69rem;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-base) var(--sfir-ease-out);
+}
+
+.slds-builder-header a:hover .slds-badge {
+  background: rgba(255, 255, 255, .22);
+  transform: translateY(-1px);
+}
+
+.slds-builder-header .slds-badge svg,
+.slds-builder-header__utilities svg {
+  fill: currentColor;
+}
+
+/* Header nav items become quiet tabs with an animated underline. */
+.slds-builder-header__nav-item > a,
+.slds-builder-header__nav-item > button {
+  position: relative;
+  color: rgba(255, 255, 255, .80);
+  font-weight: 560;
+  border-radius: var(--sfir-r-sm);
+  transition: color var(--sfir-t-base) var(--sfir-ease),
+              background var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-builder-header__nav-item > a::after,
+.slds-builder-header__nav-item > button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  right: 50%;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sfir-accent-cyan);
+  opacity: 0;
+  transition: left var(--sfir-t-slow) var(--sfir-ease-out),
+              right var(--sfir-t-slow) var(--sfir-ease-out),
+              opacity var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-builder-header__nav-item > a:hover,
+.slds-builder-header__nav-item > button:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, .09);
+  text-decoration: none;
+}
+
+.slds-builder-header__nav-item > a:hover::after,
+.slds-builder-header__nav-item > button:hover::after {
+  left: 12%;
+  right: 12%;
+  opacity: 1;
+}
+
+/* Avatar — gradient fill with a lifted ring on hover */
+.slds-builder-header .slds-avatar_circle,
+.slds-builder-header .slds-avatar {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .22), var(--sfir-shadow-sm);
+  transition: box-shadow var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-base) var(--sfir-ease-out);
+}
+
+.slds-builder-header .sfir-display-popover-trigger:hover .slds-avatar {
+  box-shadow: 0 0 0 2px var(--sfir-accent-cyan), var(--sfir-shadow-md);
+  transform: translateY(-1px) scale(1.04);
+}
+
+.slds-builder-header .slds-avatar__initials_inverse {
+  background: var(--sfir-grad-brand);
+  color: #fff;
+  font-weight: 650;
+  letter-spacing: .02em;
+}
+
+/* Production-org warning tint — same semantic, refined palette. */
+html:has(body.sfir-prod),
+.sfir-prod {
+    background-color: #f7dfe4 !important;
+    background-image:
+      radial-gradient(1200px 340px at 50% -10%, rgba(244, 63, 94, .16), transparent 70%) !important;
+    background-repeat: no-repeat !important;
+    background-size: cover !important;
+    background-attachment: fixed !important;
+}
+
+body.sfir-prod .slds-builder-header::after {
+  background: linear-gradient(90deg, var(--sfir-accent-rose), #fb7185, var(--sfir-accent-amber));
+}
+
+
+/* =============================================================================
+   6. SURFACES: cards, panels, boxes
+   ========================================================================== */
+
+.slds-card,
+.slds-box,
+.slds-panel {
+  background: var(--sfir-surface);
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-lg);
+  box-shadow: var(--sfir-shadow-sm);
+  transition: box-shadow var(--sfir-t-slow) var(--sfir-ease),
+              border-color var(--sfir-t-slow) var(--sfir-ease);
+}
+
+.slds-card:hover {
+  box-shadow: var(--sfir-shadow-md);
+  border-color: var(--sfir-border-strong);
+}
+
+.slds-card__header {
+  padding-block: .85rem;
+  border-bottom: 1px solid var(--sfir-border);
+  margin-bottom: 0;
+}
+
+.slds-card__header-title,
+.slds-card__header-title > a {
+  font-weight: 640;
+  letter-spacing: -.008em;
+  color: var(--sfir-text);
+}
+
+.slds-box_border,
+.slds-theme_shade {
+  background: var(--sfir-surface-muted);
+  border-color: var(--sfir-border);
+  border-radius: var(--sfir-r-md);
+}
+
+.slds-theme_default { background-color: var(--sfir-surface); }
+
+.slds-section__title {
+  font-weight: 640;
+  letter-spacing: -.005em;
+  border-radius: var(--sfir-r-sm);
+  transition: background var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-section__title:hover { background: var(--sfir-surface-muted); }
+
+hr,
+.slds-has-divider_bottom,
+.slds-has-divider_top {
+  border-color: var(--sfir-border);
+}
+
+
+/* =============================================================================
+   7. BUTTONS
+   ========================================================================== */
+
+.slds-button {
+  border-radius: var(--sfir-r-sm);
+  font-weight: 580;
+  letter-spacing: -.002em;
+  transition: background var(--sfir-t-base) var(--sfir-ease),
+              border-color var(--sfir-t-base) var(--sfir-ease),
+              box-shadow var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-fast) var(--sfir-ease-out),
+              color var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-button:not(:disabled):active { transform: translateY(1px); }
+
+/* Primary — gradient fill + brand-tinted elevation */
+.slds-button_brand,
+.slds-button--brand {
+  background: var(--sfir-grad-brand);
+  border: 1px solid transparent;
+  color: #fff;
+  box-shadow: var(--sfir-shadow-brand);
+}
+
+.slds-button_brand:hover,
+.slds-button_brand:focus,
+.slds-button--brand:hover {
+  background: linear-gradient(135deg, var(--sfir-brand-60) 0%, var(--sfir-brand-65) 55%, #6ec6ea 130%);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(31, 124, 168, .30), 0 12px 28px rgba(31, 124, 168, .26);
+  transform: translateY(-1px);
+}
+
+.slds-button_brand:disabled,
+.slds-button_brand[disabled] {
+  background: var(--sfir-n-200);
+  color: var(--sfir-n-400);
+  box-shadow: none;
+}
+
+/* Neutral — crisp, slightly elevated */
+.slds-button_neutral,
+.slds-button--neutral {
+  background: var(--sfir-surface);
+  border: 1px solid var(--sfir-border-strong);
+  color: var(--sfir-text);
+  box-shadow: var(--sfir-shadow-xs);
+}
+
+.slds-button_neutral:hover,
+.slds-button--neutral:hover {
+  background: var(--sfir-surface-muted);
+  border-color: var(--sfir-brand-70);
+  color: var(--sfir-brand-50);
+  box-shadow: var(--sfir-shadow-sm);
+  transform: translateY(-1px);
+}
+
+/* Destructive */
+.slds-button_destructive,
+.slds-button--destructive {
+  background: linear-gradient(135deg, var(--sfir-accent-rose), #e11d48);
+  border-color: transparent;
+  box-shadow: 0 2px 6px rgba(244, 63, 94, .26);
+}
+
+.slds-button_destructive:hover {
+  background: linear-gradient(135deg, #fb7185, var(--sfir-accent-rose));
+  transform: translateY(-1px);
+}
+
+.slds-button_success {
+  background: linear-gradient(135deg, var(--sfir-accent-mint), #059669);
+  border-color: transparent;
+  color: #fff;
+}
+
+/* Icon buttons — soft hover wash */
+.slds-button_icon,
+.slds-button--icon {
+  border-radius: var(--sfir-r-sm);
+  transition: background var(--sfir-t-base) var(--sfir-ease),
+              color var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-fast) var(--sfir-ease-out);
+}
+
+.slds-button_icon:hover {
+  background: var(--sfir-surface-muted);
+  color: var(--sfir-brand-50);
+  transform: translateY(-1px);
+}
+
+.slds-button_icon-border,
+.slds-button_icon-border-filled {
+  border-radius: var(--sfir-r-sm);
+  border-color: var(--sfir-border-strong);
+}
+
+/* Button groups: seamless segmented control */
+.slds-button-group .slds-button:first-child {
+  border-start-start-radius: var(--sfir-r-sm);
+  border-end-start-radius: var(--sfir-r-sm);
+}
+
+.slds-button-group .slds-button:last-child {
+  border-start-end-radius: var(--sfir-r-sm);
+  border-end-end-radius: var(--sfir-r-sm);
+}
+
+
+/* =============================================================================
+   8. FORM CONTROLS
+   ========================================================================== */
+
+.slds-input,
+.slds-textarea,
+.slds-select,
+.slds-combobox__input {
+  background: var(--sfir-surface);
+  border: 1px solid var(--sfir-border-strong);
+  border-radius: var(--sfir-r-sm);
+  color: var(--sfir-text);
+  transition: border-color var(--sfir-t-base) var(--sfir-ease),
+              box-shadow var(--sfir-t-base) var(--sfir-ease),
+              background var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-input::placeholder,
+.slds-textarea::placeholder {
+  color: var(--sfir-text-faint);
+}
+
+.slds-input:hover,
+.slds-textarea:hover,
+.slds-select:hover {
+  border-color: var(--sfir-n-400);
+}
+
+.slds-input:focus,
+.slds-textarea:focus,
+.slds-select:focus,
+.slds-combobox__input:focus {
+  outline: none;
+  border-color: var(--sfir-brand-60);
+  box-shadow: var(--sfir-ring);
+  background: var(--sfir-surface);
+}
+
+.slds-form-element__label {
+  font-weight: 600;
+  font-size: .75rem;
+  color: var(--sfir-text-muted);
+  letter-spacing: .012em;
+}
+
+.slds-has-error .slds-input,
+.slds-has-error .slds-textarea {
+  border-color: var(--sfir-accent-rose);
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, .18);
+}
+
+/* Checkboxes & radios pick up the brand gradient */
+.slds-checkbox .slds-checkbox_faux,
+.slds-checkbox_faux {
+  border-radius: var(--sfir-r-xs);
+  border-color: var(--sfir-border-strong);
+  transition: background var(--sfir-t-fast) var(--sfir-ease),
+              border-color var(--sfir-t-fast) var(--sfir-ease);
+}
+
+.slds-checkbox [type="checkbox"]:checked + .slds-checkbox__label .slds-checkbox_faux,
+.slds-checkbox [type="checkbox"]:checked ~ .slds-checkbox_faux {
+  background: var(--sfir-grad-brand);
+  border-color: transparent;
+}
+
+.slds-checkbox [type="checkbox"]:focus + .slds-checkbox__label .slds-checkbox_faux {
+  box-shadow: var(--sfir-ring);
+}
+
+.slds-checkbox_faux_container .slds-checkbox_faux {
+  border-radius: var(--sfir-r-pill);
+}
+
+.slds-checkbox_toggle [type="checkbox"]:checked + .slds-checkbox_faux,
+.slds-checkbox_toggle [type="checkbox"]:checked ~ .slds-checkbox_faux {
+  background: var(--sfir-grad-brand);
+}
+
+/* Combobox / listbox dropdowns */
+.slds-dropdown,
+.slds-listbox_vertical,
+.slds-dropdown_fluid {
+  background: var(--sfir-surface);
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-md);
+  box-shadow: var(--sfir-shadow-lg);
+  padding-block: .25rem;
+}
+
+.slds-dropdown__item > a,
+.slds-listbox__option {
+  border-radius: var(--sfir-r-xs);
+  margin-inline: .25rem;
+  transition: background var(--sfir-t-fast) var(--sfir-ease),
+              color var(--sfir-t-fast) var(--sfir-ease);
+}
+
+.slds-dropdown__item > a:hover,
+.slds-listbox__option:hover,
+.slds-listbox__option[aria-selected="true"] {
+  background: var(--sfir-brand-95);
+  color: var(--sfir-brand-40);
+  text-decoration: none;
+}
+
+[data-sfir-theme="dark"] .slds-dropdown__item > a:hover,
+[data-sfir-theme="dark"] .slds-listbox__option:hover {
+  background: #0f2e3d;
+  color: var(--sfir-brand-80);
+}
+
+
+/* =============================================================================
+   9. TABLES
+   ========================================================================== */
+
+.slds-table {
+  background: var(--sfir-surface);
+  border-radius: var(--sfir-r-md);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.slds-table thead th,
+.slds-table th {
+  background: var(--sfir-surface-muted);
+  color: var(--sfir-text-muted);
+  font-weight: 620;
+  font-size: .72rem;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--sfir-border);
+}
+
+.slds-table td {
+  border-bottom: 1px solid var(--sfir-border);
+  color: var(--sfir-text);
+}
+
+.slds-table tbody tr {
+  transition: background var(--sfir-t-fast) var(--sfir-ease);
+}
+
+.slds-table tbody tr:hover {
+  background: var(--sfir-brand-95);
+}
+
+[data-sfir-theme="dark"] .slds-table tbody tr:hover {
+  background: #102630;
+}
+
+.slds-table_striped tbody tr:nth-of-type(odd) {
+  background-color: var(--sfir-surface-sunk);
+}
+
+.slds-table tbody tr:last-child td { border-bottom: none; }
+
+.slds-is-sortable__action:hover {
+  background: var(--sfir-brand-90);
+  border-radius: var(--sfir-r-xs);
+}
+
+
+/* =============================================================================
+   10. TABS
+   ========================================================================== */
+
+.slds-tabs_default__nav,
+.slds-tabs_scoped__nav,
+.slds-tabs_medium__nav {
+  border-bottom: 1px solid var(--sfir-border);
+  gap: .15rem;
+}
+
+.slds-tabs_default__link,
+.slds-tabs_scoped__link,
+.slds-tabs_medium__link {
+  font-weight: 580;
+  color: var(--sfir-text-muted);
+  border: none !important;
+  border-radius: var(--sfir-r-sm) var(--sfir-r-sm) 0 0;
+  position: relative;
+  transition: color var(--sfir-t-base) var(--sfir-ease),
+              background var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-tabs_default__link:hover,
+.slds-tabs_scoped__link:hover {
+  color: var(--sfir-brand-50);
+  background: var(--sfir-surface-muted);
+  text-decoration: none;
+}
+
+/* Animated active indicator */
+.slds-tabs_default__item.slds-is-active .slds-tabs_default__link::after,
+.slds-tabs_scoped__item.slds-is-active .slds-tabs_scoped__link::after,
+.slds-tabs_medium__item.slds-is-active .slds-tabs_medium__link::after {
+  content: "";
+  position: absolute;
+  inset-inline: .35rem;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--sfir-grad-accent);
+  animation: sfir-tab-in var(--sfir-t-slow) var(--sfir-ease-out);
+}
+
+.slds-tabs_default__item.slds-is-active .slds-tabs_default__link,
+.slds-tabs_scoped__item.slds-is-active .slds-tabs_scoped__link {
+  color: var(--sfir-brand-50);
+  font-weight: 640;
+}
+
+@keyframes sfir-tab-in {
+  from { transform: scaleX(.3); opacity: 0; }
+  to   { transform: scaleX(1);  opacity: 1; }
+}
+
+.slds-tabs_scoped__nav { background: transparent; }
+
+
+/* =============================================================================
+   11. BADGES, PILLS & CHIPS
+   ========================================================================== */
+
+.slds-badge {
+  border-radius: var(--sfir-r-pill);
+  font-weight: 620;
+  font-size: .69rem;
+  letter-spacing: .028em;
+  padding: .2rem .62rem;
+  background: var(--sfir-surface-muted);
+  color: var(--sfir-text-muted);
+  border: 1px solid var(--sfir-border);
+}
+
+.slds-badge_inverse {
+  background: var(--sfir-brand-20);
+  color: #fff;
+  border-color: transparent;
+}
+
+.slds-badge_success,
+.slds-theme_success {
+  background: var(--slds-g-color-success-container-1);
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.slds-badge_warning,
+.slds-theme_warning {
+  background: var(--slds-g-color-warning-container-1);
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.slds-badge_error,
+.slds-theme_error {
+  background: var(--slds-g-color-error-container-1);
+  color: #be123c;
+  border-color: #fecdd3;
+}
+
+.slds-pill {
+  border-radius: var(--sfir-r-pill);
+  border-color: var(--sfir-border);
+  background: var(--sfir-surface);
+  transition: border-color var(--sfir-t-base) var(--sfir-ease),
+              box-shadow var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-pill:hover {
+  border-color: var(--sfir-brand-70);
+  box-shadow: var(--sfir-shadow-xs);
+}
+
+.slds-icon_container.slds-icon-standard-default,
+.slds-icon_container_circle {
+  border-radius: var(--sfir-r-md);
+}
+
+
+/* =============================================================================
+   12. MODALS, POPOVERS & TOOLTIPS
+   ========================================================================== */
+
+.slds-modal__container {
+  border-radius: var(--sfir-r-xl);
+  box-shadow: var(--sfir-shadow-xl);
+  animation: sfir-modal-in var(--sfir-t-slow) var(--sfir-ease-out);
+}
+
+@keyframes sfir-modal-in {
+  from { opacity: 0; transform: translateY(14px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+.slds-modal__header {
+  background: var(--sfir-surface);
+  border-bottom: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-xl) var(--sfir-r-xl) 0 0;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Accent rail across the top of every modal. */
+.slds-modal__header::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  background: var(--sfir-grad-accent);
+}
+
+.slds-modal__content { background: var(--sfir-surface); }
+
+.slds-modal__footer {
+  background: var(--sfir-surface-sunk);
+  border-top: 1px solid var(--sfir-border);
+  border-radius: 0 0 var(--sfir-r-xl) var(--sfir-r-xl);
+}
+
+.slds-popover {
+  border-radius: var(--sfir-r-md);
+  border: 1px solid var(--sfir-border);
+  box-shadow: var(--sfir-shadow-lg);
+  background: var(--sfir-surface);
+  animation: sfir-pop-in var(--sfir-t-base) var(--sfir-ease-out);
+}
+
+@keyframes sfir-pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+.slds-popover__body { color: var(--sfir-text); }
+
+.slds-popover_tooltip {
+  background: var(--sfir-n-900);
+  border-color: transparent;
+  border-radius: var(--sfir-r-sm);
+  box-shadow: var(--sfir-shadow-md);
+}
+
+.slds-popover_tooltip .slds-popover__body {
+  color: #fff;
+  font-size: .75rem;
+}
+
+
+/* =============================================================================
+   13. SPINNERS, PROGRESS & NOTIFICATIONS
+   ========================================================================== */
+
+.slds-spinner__dot-a::before,
+.slds-spinner__dot-b::before,
+.slds-spinner__dot-a::after,
+.slds-spinner__dot-b::after,
+.slds-spinner::before,
+.slds-spinner::after {
+  background: var(--sfir-brand-60);
+}
+
+.slds-spinner_inverse .slds-spinner__dot-a::before,
+.slds-spinner_inverse .slds-spinner__dot-b::before,
+.slds-spinner_inverse::before,
+.slds-spinner_inverse::after {
+  background: #fff;
+}
+
+.slds-progress-bar {
+  border-radius: var(--sfir-r-pill);
+  background: var(--sfir-surface-muted);
+  overflow: hidden;
+}
+
+.slds-progress-bar__value {
+  background: var(--sfir-grad-accent);
+  border-radius: var(--sfir-r-pill);
+  transition: width var(--sfir-t-slow) var(--sfir-ease);
+}
+
+.slds-notify,
+.slds-notify_toast {
+  border-radius: var(--sfir-r-md);
+  box-shadow: var(--sfir-shadow-lg);
+  animation: sfir-toast-in var(--sfir-t-slow) var(--sfir-ease-out);
+}
+
+@keyframes sfir-toast-in {
+  from { opacity: 0; transform: translateY(-10px) scale(.97); }
+  to   { opacity: 1; transform: none; }
+}
+
+.slds-scoped-notification {
+  border-radius: var(--sfir-r-md);
+  border: 1px solid var(--sfir-border);
+  background: var(--sfir-surface-muted);
+}
+
+
+/* =============================================================================
+   14. SCROLLBARS & SELECTION
+   ========================================================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sfir-n-300) transparent;
+}
+
+[data-sfir-theme="dark"] * {
+  scrollbar-color: #2f4956 transparent;
+}
+
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+::-webkit-scrollbar-thumb {
+  background: var(--sfir-n-300);
+  border-radius: var(--sfir-r-pill);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  transition: background var(--sfir-t-base) var(--sfir-ease);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--sfir-n-400);
+  background-clip: content-box;
+}
+
+[data-sfir-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: #2f4956;
+  background-clip: content-box;
+}
+
+::selection {
+  background: var(--sfir-brand-80);
+  color: var(--sfir-brand-15);
+}
+
+
+/* =============================================================================
+   15. MOTION, FOCUS & ACCESSIBILITY
+   ========================================================================== */
+
+/* One consistent, visible focus ring everywhere. */
+:focus-visible {
+  outline: 2px solid var(--sfir-brand-60);
+  outline-offset: 2px;
+  border-radius: var(--sfir-r-xs);
+}
+
+.slds-button:focus-visible,
+.slds-input:focus-visible {
+  outline: none;
+  box-shadow: var(--sfir-ring);
+}
+
+/* Respect the user's motion preference — no exceptions. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+
+/* =============================================================================
+   16. ORIGINAL SFIR UTILITIES  (behaviour preserved)
+   ========================================================================== */
 
 .sfir-display-popover-target {
     visibility: hidden;
@@ -15,10 +1184,6 @@
     z-index: 1002;
 }
 
-.slds-builder-header.sfir-header-override {
-    background-color: var(--sfir-custom-color);
-}
-
 .sfir-page-container {
     display: flex;
     flex-direction: column;
@@ -31,18 +1196,6 @@
 
 .sfir-full-width{
     width: 100%;
-}
-
-html:has(body.sfir-prod),
-.sfir-prod {
-    background-color: #e0a4b5 !important;
-    background-repeat: no-repeat !important;
-    background-size: contain !important;
-    background-attachment: fixed !important;
-}
-
-body{
-    margin: 0px;
 }
 
 .sfir-border-none{
@@ -72,7 +1225,7 @@ a.view-salesforce .icon {
     -webkit-mask-size: 1rem;
     -webkit-mask-image: url(../images/salesforce1.svg);
     -webkit-mask-position: center;
-    background-color: #009DDC;
+    background-color: #42a7d8;
 }
 
 a.view-inspector .icon {
@@ -104,7 +1257,7 @@ a.download-salesforce .icon {
     -webkit-mask-size: 1rem;
     -webkit-mask-image: url(../images/down.svg);
     -webkit-mask-position: center;
-    background-color: #61fab8;
+    background-color: var(--sfir-accent-mint);
 }
 
 a.copy-id,
@@ -131,14 +1284,16 @@ a.download-salesforce {
   z-index: 9001; /* Above backdrop */
 }
 
-/* Backdrop for modals */
+/* Backdrop for modals — deeper, with a subtle blur */
 .slds-backdrop {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  background-color: rgba(0, 0, 0, 0.5);
+  background-color: rgba(6, 19, 25, 0.62);
+  backdrop-filter: blur(3px) saturate(120%);
+  -webkit-backdrop-filter: blur(3px) saturate(120%);
   z-index: 9000;
 }
 
@@ -153,7 +1308,7 @@ a.download-salesforce {
   min-height: 60vh;
   font-size: 0.875rem;
   line-height: 1.7;
-  font-family: monospace;
+  border-radius: var(--sfir-r-md);
 }
 
 .sfir-agentforce-instructions-container {
@@ -164,7 +1319,7 @@ a.download-salesforce {
 .sfir-agentforce-instructions-content {
   white-space: pre-wrap;
   line-height: 1.7;
-  color: #3e3e3c;
+  color: var(--sfir-text);
   padding: 0.75rem;
   font-size: 0.875rem;
 }
@@ -183,12 +1338,12 @@ a.download-salesforce {
   line-height: 1.8;
   max-height: 60vh;
   overflow-y: auto;
-  background-color: #fafaf9;
-  border: 1px solid #e5e5e5;
-  border-radius: 0.25rem;
+  background-color: var(--sfir-surface-sunk);
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-md);
   padding: 1.25rem;
   font-size: 0.9375rem;
-  color: #181818;
+  color: var(--sfir-text);
 }
 
 /* Generate Platform Event payload textarea */
@@ -198,7 +1353,6 @@ a.download-salesforce {
 }
 
 .sfir-generate-event-payload {
-  font-family: monospace;
   font-size: 0.875rem;
 }
 

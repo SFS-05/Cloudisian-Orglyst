@@ -1,14 +1,14 @@
 :root {
   color-scheme: light;
-  --fi-navy: #032d60;
-  --fi-blue: #0176d3;
-  --fi-blue-dark: #014486;
-  --fi-border: #c9c9c9;
-  --fi-border-light: #e5e5e5;
-  --fi-text: #181818;
-  --fi-muted: #5c5c5c;
+  --fi-navy: #11455f;
+  --fi-blue: #1f7ca8;
+  --fi-blue-dark: #11455f;
+  --fi-border: #c2d4e0;
+  --fi-border-light: #dce8f0;
+  --fi-text: #1f2d36;
+  --fi-muted: #4a5b6a;
   --fi-surface: #fff;
-  --fi-canvas: #f3f3f3;
+  --fi-canvas: #eaf2f7;
 }
 
 html,
@@ -89,7 +89,7 @@ body {
 .flow-intelligence__eyebrow {
   display: block;
   margin-bottom: .3rem;
-  color: #444;
+  color: #35434f;
   font-size: .75rem;
   font-weight: 700;
   letter-spacing: .025em;
@@ -104,7 +104,7 @@ body {
 .flow-intelligence__search {
   height: 2.5rem;
   padding-right: 2.25rem;
-  border-color: #939393;
+  border-color: #93a8b8;
   background: #fff;
   font-size: .9rem;
 }
@@ -125,7 +125,7 @@ body {
   z-index: 20;
   max-height: 22rem;
   overflow-y: auto;
-  border: 1px solid #939393;
+  border: 1px solid #93a8b8;
   border-radius: .25rem;
   background: #fff;
   box-shadow: 0 .35rem .8rem rgba(0, 0, 0, .18);
@@ -153,11 +153,11 @@ body {
 .flow-intelligence__option:hover,
 .flow-intelligence__option.is-highlighted,
 .flow-intelligence__option[aria-selected="true"] {
-  background: #eef4ff;
+  background: #e9f5fb;
 }
 
 .flow-intelligence__option:disabled {
-  color: #747474;
+  color: #647889;
   background: #f7f7f7;
   cursor: not-allowed;
 }
@@ -212,8 +212,8 @@ body {
 
 .flow-intelligence__badge {
   padding: .25rem .45rem;
-  color: #014486;
-  background: #eaf5fe;
+  color: #11455f;
+  background: #e9f5fb;
 }
 
 .flow-intelligence__no-options,
@@ -236,13 +236,13 @@ body {
   gap: .15rem;
   border: 1px dashed var(--fi-border);
   color: var(--fi-muted);
-  background: #fafaf9;
+  background: #f4f9fc;
 }
 
 .flow-intelligence__notice {
-  border-left: 3px solid #0176d3;
-  color: #444;
-  background: #eef4ff;
+  border-left: 3px solid #1f7ca8;
+  color: #35434f;
+  background: #e9f5fb;
   font-size: .8rem;
 }
 
@@ -251,7 +251,7 @@ body {
   align-items: center;
   gap: .6rem;
   color: var(--fi-muted);
-  background: #fafaf9;
+  background: #f4f9fc;
 }
 
 .flow-intelligence__freshness {
@@ -275,7 +275,7 @@ body {
   border: 1px solid var(--fi-border-light);
   border-radius: .25rem;
   color: var(--fi-muted);
-  background: #fafaf9;
+  background: #f4f9fc;
   font-size: .75rem;
 }
 
@@ -294,17 +294,17 @@ body {
   padding: .55rem .65rem;
   border-left: 3px solid var(--fi-blue);
   color: var(--fi-text);
-  background: #eef4ff;
+  background: #e9f5fb;
 }
 
 .flow-intelligence__diagnostic-state--empty {
-  border-left-color: #8c4b02;
-  background: #fff7e6;
+  border-left-color: #92400e;
+  background: #fffbeb;
 }
 
 .flow-intelligence__diagnostic-state--error {
-  border-left-color: #ba0517;
-  background: #fef1ee;
+  border-left-color: #e11d48;
+  background: #fff1f3;
 }
 
 .flow-intelligence__diagnostics h3 {
@@ -377,7 +377,7 @@ body {
   width: 1.25rem;
   height: 1.25rem;
   flex: 0 0 auto;
-  border: 2px solid #c9c9c9;
+  border: 2px solid #c2d4e0;
   border-top-color: var(--fi-blue);
   border-radius: 50%;
   animation: flow-intelligence-spin .8s linear infinite;
@@ -388,7 +388,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flow-intelligence__spinner { animation: none; border-top-color: #c9c9c9; }
+  .flow-intelligence__spinner { animation: none; border-top-color: #c2d4e0; }
 }
 
 .flow-intelligence__selected {
@@ -403,7 +403,7 @@ body {
 .flow-intelligence__selected code {
   display: inline-block;
   margin-top: .15rem;
-  color: #444;
+  color: #35434f;
   background: transparent;
 }
 
@@ -425,7 +425,7 @@ body {
   padding: .5rem .65rem;
   border: 1px solid var(--fi-border-light);
   border-radius: .2rem;
-  background: #fafaf9;
+  background: #f4f9fc;
 }
 
 .flow-intelligence__versions span {
@@ -460,7 +460,7 @@ body {
   min-height: auto;
   margin: 1rem 0 0;
   justify-content: flex-start;
-  border-color: #ba0517;
+  border-color: #e11d48;
   box-shadow: none;
 }
 
@@ -478,7 +478,7 @@ body {
 }
 
 .flow-intelligence__state--error .flow-intelligence__state-icon {
-  background: #ba0517;
+  background: #e11d48;
 }
 
 .flow-intelligence__state-body {
@@ -505,8 +505,8 @@ body {
   padding: .65rem;
   overflow: auto;
   border: 1px solid var(--fi-border-light);
-  color: #181818;
-  background: #fafaf9;
+  color: #1f2d36;
+  background: #f4f9fc;
   font: .75rem/1.45 Consolas, Monaco, monospace;
   white-space: pre-wrap;
   word-break: break-word;
@@ -521,7 +521,7 @@ body {
   padding: 0 1rem;
   overflow-x: auto;
   border-bottom: 1px solid var(--fi-border);
-  background: #fafaf9;
+  background: #f4f9fc;
 }
 
 .flow-intelligence__tabs button {
@@ -529,7 +529,7 @@ body {
   padding: 0 1rem;
   border: 0;
   border-bottom: 3px solid transparent;
-  color: #444;
+  color: #35434f;
   background: transparent;
   font-weight: 600;
   cursor: pointer;
@@ -538,7 +538,7 @@ body {
 
 .flow-intelligence__tabs button:hover {
   color: var(--fi-blue-dark);
-  background: #eef4ff;
+  background: #e9f5fb;
 }
 
 .flow-intelligence__tabs button.is-active {
@@ -562,7 +562,7 @@ body {
   padding: .75rem;
   border: 1px solid var(--fi-border-light);
   border-radius: .2rem;
-  background: #fafaf9;
+  background: #f4f9fc;
 }
 
 .flow-intelligence__fact span,
@@ -589,7 +589,7 @@ body {
   padding: .6rem .75rem;
   border-left: 3px solid var(--fi-blue);
   color: var(--fi-muted);
-  background: #eef4ff;
+  background: #e9f5fb;
   font-size: .8rem;
 }
 
@@ -606,7 +606,7 @@ body {
   bottom: .8rem;
   left: .55rem;
   width: 2px;
-  background: #b0c4df;
+  background: #aad7ee;
   content: "";
 }
 
@@ -628,13 +628,13 @@ body {
   border: 2px solid #fff;
   border-radius: 50%;
   background: var(--fi-blue);
-  box-shadow: 0 0 0 1px #b0c4df;
+  box-shadow: 0 0 0 1px #aad7ee;
   content: "";
 }
 
 .flow-intelligence__node--start {
-  border-color: #9ac3e8;
-  background: #eef4ff;
+  border-color: #aad7ee;
+  background: #e9f5fb;
 }
 
 .flow-intelligence__node summary {
@@ -655,7 +655,7 @@ body {
 .flow-intelligence__connectors {
   margin: .65rem 0 0 5.6rem;
   padding-left: 1rem;
-  color: #444;
+  color: #35434f;
 }
 
 .flow-intelligence__connectors li {
@@ -666,7 +666,7 @@ body {
   margin-right: .4rem;
   padding: .2rem .4rem;
   color: #5c3b00;
-  background: #f9e3b6;
+  background: #fef3c7;
 }
 
 .flow-intelligence__groups {
@@ -679,7 +679,7 @@ body {
   padding: .8rem;
   border: 1px solid var(--fi-border-light);
   border-radius: .2rem;
-  background: #fafaf9;
+  background: #f4f9fc;
 }
 
 .flow-intelligence__dependency-group h3 {
@@ -696,7 +696,7 @@ body {
   justify-content: center;
   padding: .2rem;
   color: #fff;
-  background: #5c5c5c;
+  background: #4a5b6a;
 }
 
 .flow-intelligence__dependency-group ul {
@@ -756,14 +756,14 @@ body {
 .flow-intelligence__finding {
   padding: .8rem 1rem;
   border: 1px solid var(--fi-border-light);
-  border-left: 4px solid #706e6b;
+  border-left: 4px solid #647889;
   border-radius: .2rem;
   background: #fff;
 }
 
-.flow-intelligence__finding--medium { border-left-color: #fe9339; }
-.flow-intelligence__finding--low { border-left-color: #2e844a; }
-.flow-intelligence__finding--unknown { border-left-color: #706e6b; }
+.flow-intelligence__finding--medium { border-left-color: #f59e0b; }
+.flow-intelligence__finding--low { border-left-color: #10b981; }
+.flow-intelligence__finding--unknown { border-left-color: #647889; }
 
 .flow-intelligence__finding-heading {
   justify-content: flex-start;
@@ -783,12 +783,12 @@ body {
   min-width: 4.5rem;
   justify-content: center;
   padding: .3rem .45rem;
-  color: #181818;
-  background: #ecebea;
+  color: #1f2d36;
+  background: #eaf2f7;
 }
 
-.flow-intelligence__finding--medium .flow-intelligence__severity { background: #f9e3b6; }
-.flow-intelligence__finding--low .flow-intelligence__severity { background: #cdefc4; }
+.flow-intelligence__finding--medium .flow-intelligence__severity { background: #fef3c7; }
+.flow-intelligence__finding--low .flow-intelligence__severity { background: #d1fae5; }
 
 .flow-intelligence__source-heading {
   align-items: center;
@@ -804,10 +804,10 @@ body {
   margin: 0;
   padding: 1rem;
   overflow: auto;
-  border: 1px solid #747474;
+  border: 1px solid #647889;
   border-radius: .2rem;
-  color: #f3f3f3;
-  background: #181818;
+  color: #eaf2f7;
+  background: #1f2d36;
   font: .78rem/1.55 Consolas, Monaco, monospace;
   tab-size: 2;
   white-space: pre;
@@ -865,7 +865,7 @@ body {
   padding: .55rem;
   border: 1px solid var(--fi-border-light);
   border-radius: .2rem;
-  background: #fafaf9;
+  background: #f4f9fc;
 }
 
 .flow-intelligence__metric-grid span,
@@ -902,8 +902,8 @@ body {
   overflow: auto;
   border: 1px solid var(--fi-border);
   border-radius: .25rem;
-  background-color: #fafaf9;
-  background-image: radial-gradient(#d8dde6 1px, transparent 1px);
+  background-color: #f4f9fc;
+  background-image: radial-gradient(#dce8f0 1px, transparent 1px);
   background-size: 16px 16px;
 }
 
@@ -914,12 +914,12 @@ body {
 
 .flow-intelligence__diagram-edge {
   fill: none;
-  stroke: #5c7da5;
+  stroke: #4a5b6a;
   stroke-width: 2;
 }
 
 .flow-intelligence__diagram-arrow {
-  fill: #5c7da5;
+  fill: #4a5b6a;
 }
 
 .flow-intelligence__diagram-label {
@@ -934,14 +934,14 @@ body {
 
 .flow-intelligence__diagram-node rect {
   fill: #fff;
-  stroke: #5c7da5;
+  stroke: #4a5b6a;
   stroke-width: 2;
 }
 
 .flow-intelligence__diagram-node:hover rect,
 .flow-intelligence__diagram-node:focus rect,
 .flow-intelligence__diagram-node.is-selected rect {
-  fill: #eef4ff;
+  fill: #e9f5fb;
   stroke: var(--fi-blue);
   stroke-width: 3;
 }
@@ -987,7 +987,7 @@ body {
   max-height: 18rem;
   overflow: auto;
   padding: .65rem;
-  background: #fafaf9;
+  background: #f4f9fc;
   white-space: pre-wrap;
 }
 
@@ -1049,7 +1049,7 @@ body {
   overflow: auto;
   border: 1px solid var(--fi-border);
   border-radius: .2rem;
-  background: #fafaf9;
+  background: #f4f9fc;
   font: .78rem/1.55 Consolas, Monaco, monospace;
   white-space: pre-wrap;
 }
@@ -1086,4 +1086,100 @@ body {
   .flow-intelligence__evidence dl {
     grid-template-columns: 1fr;
   }
+}
+
+/* ===== STATUS FILTER =====
+   Sits under the Flows/Templates tabs. FlowDefinitionView returns active and
+   inactive definitions alike; this makes the inactive ones reachable without
+   scrolling the whole catalogue. */
+.flow-intelligence__status-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin: 0 0 .85rem;
+}
+
+.flow-intelligence__status-filter-label {
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--fi-muted, #647889);
+  margin-right: .3rem;
+}
+
+.flow-intelligence__status-filter button {
+  padding: .26rem .7rem;
+  border: 1px solid var(--fi-border);
+  border-radius: 999px;
+  font-size: .76rem;
+  font-weight: 600;
+  color: var(--fi-blue-dark);
+  background: #fff;
+  cursor: pointer;
+  transition: background .18s cubic-bezier(.4, 0, .2, 1),
+              border-color .18s cubic-bezier(.4, 0, .2, 1),
+              color .18s cubic-bezier(.4, 0, .2, 1),
+              box-shadow .18s cubic-bezier(.4, 0, .2, 1);
+}
+
+.flow-intelligence__status-filter button:hover {
+  border-color: #42a7d8;
+  background: #e9f5fb;
+}
+
+.flow-intelligence__status-filter button.is-active {
+  color: #fff;
+  background: linear-gradient(135deg, #176389 0%, #1f7ca8 100%);
+  border-color: transparent;
+  box-shadow: 0 1px 3px rgba(31, 124, 168, .28);
+}
+
+.flow-intelligence__status-filter button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(66, 167, 216, .32);
+}
+
+/* Process-type filter. Options are built from the org's own records, because
+   which internal types appear depends on the installed packages. */
+.flow-intelligence__process-type {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  margin-left: .55rem;
+}
+
+.flow-intelligence__process-type select {
+  min-width: 13rem;
+  max-width: 20rem;
+  height: 1.85rem;
+  padding: 0 1.6rem 0 .55rem;
+  font-size: .76rem;
+  font-weight: 600;
+  color: var(--fi-blue-dark);
+  border: 1px solid var(--fi-border);
+  border-radius: 999px;
+  background-color: #fff;
+  cursor: pointer;
+  transition: border-color .18s cubic-bezier(.4, 0, .2, 1),
+              box-shadow .18s cubic-bezier(.4, 0, .2, 1);
+}
+
+.flow-intelligence__process-type select:hover {
+  border-color: #42a7d8;
+}
+
+.flow-intelligence__process-type select:focus-visible {
+  outline: none;
+  border-color: #42a7d8;
+  box-shadow: 0 0 0 3px rgba(66, 167, 216, .32);
+}
+
+.flow-intelligence__inventory-note {
+  margin: 0 0 .85rem;
+  max-width: 78ch;
+  font-size: .76rem;
+  line-height: 1.55;
+  color: var(--fi-muted, #647889);
 }

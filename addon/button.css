@@ -1,17 +1,37 @@
+/* =============================================================================
+   SFIR Injected Button — Cloudisian tab
+   -----------------------------------------------------------------------------
+   This stylesheet is injected into every Salesforce page by the content script,
+   so every rule stays scoped to #insext (or to the few pre-existing global
+   class names) and must never restyle the host page.
+
+   All geometry is intentionally unchanged: button.js computes positions from
+   these exact values (280px popup, right:255px when active, bottom:416px for
+   the horizontal variant). Only the visual treatment is new.
+   ========================================================================== */
+
 :root {
   /* Button-specific variables */
   --sfir-btn-white: #ffffff;
-  --sfir-btn-border: #c9c9c9;
-  --sfir-btn-border-active: #0176d3;
-  --sfir-btn-shadow: rgba(0, 0, 0, 0.15);
-  --sfir-btn-shadow-inset: rgba(255, 255, 255, 0.1);
-  --sfir-btn-shadow-light: rgba(0, 0, 0, 0.16);
+  --sfir-btn-border: #c2d4e0;
+  --sfir-btn-border-active: #42a7d8;
+  --sfir-btn-shadow: rgba(11, 44, 61, 0.18);
+  --sfir-btn-shadow-inset: rgba(255, 255, 255, 0.5);
+  --sfir-btn-shadow-light: rgba(11, 44, 61, 0.16);
   --sfir-btn-radius: 25px;
   --sfir-btn-radius-sm: 4px;
   --sfir-btn-z-base: 1000;
   --sfir-btn-z-high: 9999;
   --sfir-btn-z-fixed: 10000;
-  --sfir-btn-success: #28a745;
+  --sfir-btn-success: #10b981;
+
+  /* Theme accents used by the tab */
+  --sfir-btn-brand: #1f7ca8;
+  --sfir-btn-brand-lite: #5eb4de;
+  --sfir-btn-cyan: #5ad1e8;
+  --sfir-btn-deep: #176389;
+  --sfir-btn-glow: rgba(66, 167, 216, 0.45);
+  --sfir-btn-ease: cubic-bezier(.16, 1, .3, 1);
 }
 
 #insext {
@@ -28,14 +48,16 @@
     background-color: var(--sfir-btn-white);
     border-radius: var(--sfir-btn-radius-sm);
     z-index: 1;
-    border: 1px solid #d8dde6;
+    border: 1px solid #d7e6ef;
     display: none;
+    overflow: hidden;
   }
 
   #insext .insext-popup-vertical {
     right: 0%;
     border-top-right-radius: 0;
-    box-shadow: 0 -2px 2px 0 var(--sfir-btn-shadow-light);
+    box-shadow: -6px 0 18px var(--sfir-btn-shadow-light),
+                0 -2px 2px 0 rgba(11, 44, 61, .10);
     position: absolute;
     top: 0;
     border-top-left-radius: var(--sfir-btn-radius);
@@ -49,7 +71,8 @@
 
   #insext .insext-popup-horizontal {
     bottom: 0;
-    box-shadow: 2px 0 2px 0 var(--sfir-btn-shadow-light);
+    box-shadow: 0 -6px 18px var(--sfir-btn-shadow-light),
+                2px 0 2px 0 rgba(11, 44, 61, .10);
     border-top-left-radius: var(--sfir-btn-radius);
     border-top-right-radius: var(--sfir-btn-radius);
   }
@@ -64,7 +87,14 @@
 
   #insext.insext-active .insext-popup {
     display: block;
+    animation: insext-panel-in 260ms var(--sfir-btn-ease);
   }
+
+  @keyframes insext-panel-in {
+    from { opacity: 0; transform: translateX(10px) scale(.99); }
+    to   { opacity: 1; transform: none; }
+  }
+
   #insext button.insext-btn {
     appearance: none;
     -webkit-appearance: none;
@@ -73,16 +103,30 @@
     font: inherit;
     color: inherit;
   }
+
+  /* The tab itself: frosted glass with a brand-tinted edge. */
   #insext .insext-btn {
     box-sizing: border-box;
-    background: rgba(255, 255, 255, 0.9);
+    background: linear-gradient(135deg,
+                rgba(255, 255, 255, .96) 0%,
+                rgba(233, 245, 251, .94) 100%);
+    backdrop-filter: blur(10px) saturate(160%);
+    -webkit-backdrop-filter: blur(10px) saturate(160%);
     border: 1px solid var(--sfir-btn-border);
     cursor: pointer;
-    opacity: 0.85;
+    opacity: 0.88;
     display: flex;
     align-items: center;
     justify-content: center;
+    transition: opacity 180ms var(--sfir-btn-ease),
+                background 220ms var(--sfir-btn-ease),
+                border-color 220ms var(--sfir-btn-ease),
+                box-shadow 260ms var(--sfir-btn-ease),
+                width 220ms var(--sfir-btn-ease),
+                height 220ms var(--sfir-btn-ease),
+                transform 220ms var(--sfir-btn-ease);
   }
+
   #insext .insext-btn-vertical {
     width: 24px;
     height: 38px;
@@ -90,11 +134,12 @@
     border-right: none;
     border-top-left-radius: var(--sfir-btn-radius);
     border-bottom-left-radius: var(--sfir-btn-radius);
-    box-shadow: -3px 0 8px var(--sfir-btn-shadow),
+    box-shadow: -3px 0 10px var(--sfir-btn-shadow),
       0 0 0 1px var(--sfir-btn-shadow-inset) inset;
     position: absolute;
     right: 0px;
   }
+
   #insext .insext-btn-horizontal {
       height: 24px;
       width: 38px;
@@ -102,7 +147,7 @@
       border-bottom: none;
       border-top-left-radius: var(--sfir-btn-radius);
       border-top-right-radius: var(--sfir-btn-radius);
-      box-shadow: 0 -3px 8px var(--sfir-btn-shadow),
+      box-shadow: 0 -3px 10px var(--sfir-btn-shadow),
       0 0 0 1px var(--sfir-btn-shadow-inset) inset;
       position: relative;
       z-index: var(--sfir-btn-z-high);
@@ -111,6 +156,8 @@
     #insext.insext-active .insext-btn {
       z-index: var(--sfir-btn-z-high);
       background: transparent !important;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       border: none;
       box-shadow: none;
     }
@@ -125,12 +172,15 @@
       bottom: calc(95vh);
     }
 
+  /* Hover / active: brand edge + soft outward glow. */
   #insext .insext-btn-vertical:hover,
   #insext.insext-active .insext-btn-vertical {
     opacity: 1;
     width: 22px;
-    background: rgba(255, 255, 255, 1);
+    background: linear-gradient(135deg, #ffffff 0%, #e9f5fb 100%);
     border-color: var(--sfir-btn-border-active);
+    box-shadow: -4px 0 14px var(--sfir-btn-glow),
+                0 0 0 1px rgba(255, 255, 255, .6) inset;
   }
 
   #insext.insext-active .insext-btn-vertical{
@@ -143,13 +193,17 @@
   #insext.insext-active .insext-btn-horizontal {
     opacity: 1;
     height: 22px;
-    background: rgba(255, 255, 255, 1);
+    background: linear-gradient(135deg, #ffffff 0%, #e9f5fb 100%);
     border-color: var(--sfir-btn-border-active);
     transform: translateY(-2px);
+    box-shadow: 0 -4px 14px var(--sfir-btn-glow),
+                0 0 0 1px rgba(255, 255, 255, .6) inset;
   }
 
   #insext .insext-btn img {
     box-sizing: border-box;
+    transition: transform 220ms var(--sfir-btn-ease),
+                filter 220ms var(--sfir-btn-ease);
   }
 
     #insext .insext-btn-vertical img {
@@ -169,7 +223,7 @@
   height: 24px;
   margin: 0;
   transform: rotateX(0.5turn);
-  transition: transform 0.2s ease-in-out;
+  transition: transform 0.22s var(--sfir-btn-ease);
   filter: brightness(1.1);
 }
 
@@ -178,19 +232,20 @@
 }
 
   #insext .insext-btn:hover img {
-    transform: scale(1.1);
+    transform: scale(1.14);
+    filter: drop-shadow(0 1px 3px var(--sfir-btn-glow));
   }
 
   #insext.insext-active .insext-btn-vertical:hover img {
-    transform: rotateY(0.5turn) scale(1.1);
+    transform: rotateY(0.5turn) scale(1.14);
   }
 
   #insext .insext-btn-horizontal:hover img {
-    transform: rotateX(0.5turn) scale(1.1);
+    transform: rotateX(0.5turn) scale(1.14);
   }
 
   #insext.insext-active .insext-btn-horizontal:hover img {
-    transform: rotateX(0turn) scale(1.1);
+    transform: rotateX(0turn) scale(1.14);
   }
 
   .checkboxScrollSandbox {
@@ -198,12 +253,14 @@
     top: 10px;
     right: 78px;
     z-index: var(--sfir-btn-z-fixed);
+    accent-color: var(--sfir-btn-brand);
   }
   .checkboxScrollProd {
     position: fixed;
     top: 21px;
     right: 78px;
     z-index: var(--sfir-btn-z-fixed);
+    accent-color: var(--sfir-btn-brand);
   }
   .labelCheckboxScrollSandbox {
     position: fixed;
@@ -223,7 +280,7 @@
     font-family: "Salesforce Sans", Arial, sans-serif;
     color: var(--sfir-btn-success);
     font-size: 0.875rem;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1;
     margin-left: 4px;
     padding: 0;
@@ -235,5 +292,14 @@
   @keyframes fadeOut {
     to {
       opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #insext .insext-btn,
+    #insext .insext-btn img,
+    #insext.insext-active .insext-popup {
+      transition-duration: .001ms !important;
+      animation-duration: .001ms !important;
     }
   }

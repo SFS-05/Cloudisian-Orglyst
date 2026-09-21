@@ -14,7 +14,7 @@
 }
 
 .sfir-options-tab-container {
-  background-color: #f7f9fb;
+  background-color: #fbfdfe;
   position: sticky;
   top: 0;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -22,10 +22,10 @@
 }
 
 .main-container {
-  background-color: #f8f8f8;
+  background-color: #fbfdfe;
   padding: 8px 12px;
   border-radius: 5px;
-  border: 1px solid #dddbda;
+  border: 1px solid #dce8f0;
   margin: 12px 12px 0 12px;
   flex-grow: 1;
   overflow: auto;
@@ -57,25 +57,25 @@
   margin-left: 12px;
   font-weight: bold;
   border-radius: 4px;
-  border: 1px solid #dddbda;
+  border: 1px solid #dce8f0;
   padding: 0 8px;
   height: 32px;
 }
 
 .severity-error {
-  color: #c23934;
+  color: #e11d48;
   background: #fdeaea;
-  border-color: #c23934;
+  border-color: #e11d48;
 }
 .severity-warning {
   color: #8a6d1b;
   background: #fff8e1;
-  border-color: #ffb75d;
+  border-color: #fbbf24;
 }
 .severity-info {
-  color: #0070d2;
-  background: #e3f2fd;
-  border-color: #0070d2;
+  color: #1f7ca8;
+  background: #e9f5fb;
+  border-color: #1f7ca8;
 }
 
 /* Enhanced Option Component Styles */
@@ -83,7 +83,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid #e5e5e5;
+  border-bottom: 1px solid #dce8f0;
   padding: 6px 12px;
   min-height: 40px;
   background: #fff;
@@ -112,7 +112,7 @@
 
 .enhanced-option-title-text {
   font-weight: 600;
-  color: #2c3e50;
+  color: #1f2d36;
   font-size: 0.875rem;
   margin: 0;
   white-space: nowrap;
@@ -128,7 +128,7 @@
 
 .enhanced-option-description {
   font-size: 0.83rem;
-  color: #6c757d;
+  color: #647889;
   margin: 0;
   flex: 1;
   min-width: 0;
@@ -166,7 +166,7 @@
 
 .expand-icon {
   transition: transform 0.2s ease;
-  fill: #6c757d;
+  fill: #647889;
 }
 
 .expand-icon.expanded {
@@ -195,7 +195,7 @@
 /* ColorPicker nubbin color override to match SLDS footer */
 .slds-popover.slds-popover_medium.slds-nubbin_bottom-left:before,
 .slds-popover.slds-popover_medium.slds-nubbin_bottom-left:after {
-  background: var(--slds-g-color-neutral-base-95, #f3f3f3);
+  background: var(--slds-g-color-neutral-base-95, #eaf2f7);
 }
 
 /* Color picker icon inside input */

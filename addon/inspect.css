@@ -16,16 +16,16 @@
 }
 
 .sfir-inspect-table-text.value-is-boolean-true {
-  color: #099;
+  color: #1f7ca8;
 }
 
 .sfir-inspect-table-text.value-is-blank {
-  color: #aaa;
+  color: #93a8b8;
   font-style: italic;
 }
 
 .sfir-inspect-table-text.value-is-unknown {
-  color: #aaa;
+  color: #93a8b8;
   font-style: italic;
 }
 
@@ -47,9 +47,9 @@ tr.fieldHidden a[href] {
   right: 0.75rem;
   position: absolute;
   top: 20%;
-  fill: #9faab5;
+  fill: #93a8b8;
   line-height: 1;
-  color: #54698d;
+  color: #647889;
 }
 
 .sfir-filter-clear-icon {

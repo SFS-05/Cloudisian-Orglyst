@@ -1,21 +1,84 @@
-/* Using SLDS fonts */
+/* =============================================================================
+   SFIR Popup — Cloudisian panel
+   -----------------------------------------------------------------------------
+   The 280px panel injected into every Salesforce page. This is the most-seen
+   surface in the extension, so it carries the full theme.
+
+   popup.html loads:  slds.css -> popup.css -> flags.css
+   It does NOT load styles/sfir.css, so the token + SLDS hook layer is repeated
+   here. Every original class name and behaviour is preserved.
+   ========================================================================== */
+
+/* =============================================================================
+   1. TOKENS
+   ========================================================================== */
 
 :root {
-  --sfir-blue-color: var(--slds-g-color-palette-electric-blue-50);
+  /* ---- Brand ramp -------------------------------------------------------- */
+  --sfir-brand-10:  #03131c;
+  --sfir-brand-15:  #06202f;
+  --sfir-brand-20:  #0b2c3d;
+  --sfir-brand-30:  #11455f;
+  --sfir-brand-40:  #176389;
+  --sfir-brand-50:  #1f7ca8;
+  --sfir-brand-60:  #42a7d8;
+  --sfir-brand-65:  #5eb4de;
+  --sfir-brand-70:  #80c3e5;
+  --sfir-brand-80:  #aad7ee;
+  --sfir-brand-90:  #d4ebf7;
+  --sfir-brand-95:  #e9f5fb;
 
-  /* Color palette */
+  --sfir-accent-cyan:   #5ad1e8;
+  --sfir-accent-deep: #176389;
+  --sfir-accent-mint:   #10b981;
+  --sfir-accent-amber:  #f59e0b;
+  --sfir-accent-rose:   #f43f5e;
+
+  --sfir-n-0:   #ffffff;
+  --sfir-n-25:  #fbfdfe;
+  --sfir-n-50:  #f4f9fc;
+  --sfir-n-100: #eaf2f7;
+  --sfir-n-200: #dce8f0;
+  --sfir-n-300: #c2d4e0;
+  --sfir-n-400: #93a8b8;
+  --sfir-n-500: #647889;
+  --sfir-n-600: #4a5b6a;
+  --sfir-n-700: #35434f;
+  --sfir-n-800: #1f2d36;
+  --sfir-n-900: #131d24;
+
+  --sfir-grad-brand:  linear-gradient(135deg, var(--sfir-brand-40) 0%, var(--sfir-brand-50) 100%);
+  --sfir-grad-accent: linear-gradient(90deg, var(--sfir-accent-cyan), var(--sfir-brand-60) 45%, var(--sfir-accent-deep));
+  --sfir-grad-sheen:  linear-gradient(115deg, rgba(90, 190, 230, .30) 0%, rgba(90, 209, 232, .13) 44%, rgba(255, 255, 255, 0) 74%);
+  --sfir-grad-cloud:  radial-gradient(360px 150px at 20% -55%, rgba(90, 209, 232, .34), transparent 70%);
+
+  --sfir-shadow-xs: 0 1px 2px rgba(11, 44, 61, .06);
+  --sfir-shadow-sm: 0 1px 2px rgba(11, 44, 61, .06), 0 2px 6px rgba(11, 44, 61, .05);
+  --sfir-shadow-md: 0 2px 4px rgba(11, 44, 61, .05), 0 6px 16px rgba(11, 44, 61, .08);
+  --sfir-shadow-lg: 0 4px 10px rgba(11, 44, 61, .07), 0 16px 36px rgba(11, 44, 61, .11);
+  --sfir-ring: 0 0 0 3px rgba(66, 167, 216, .30);
+
+  --sfir-ease: cubic-bezier(.4, 0, .2, 1);
+  --sfir-ease-out: cubic-bezier(.16, 1, .3, 1);
+  --sfir-t-fast: 120ms;
+  --sfir-t-base: 180ms;
+  --sfir-t-slow: 280ms;
+
+  /* ---- Original popup tokens (names preserved, values modernised) --------- */
+  --sfir-blue-color: var(--sfir-brand-50);
+
   --sfir-white: #ffffff;
-  --sfir-light-gray: #f3f3f3;
-  --sfir-dark-blue: var(--slds-g-color-surface-inverse-1);
-  --sfir-text-primary: #16325c;
-  --sfir-text-secondary: #54698d;
-  --sfir-border-color: #d8dde6;
-  --sfir-focus-color: #1589ee;
-  --sfir-focus-shadow: #0070d2;
-  --sfir-success-color: #28a745;
-  --sfir-error-color: red;
-  --sfir-inactive-color: #c0c0c0;
-  --sfir-icon-color: #706e6b;
+  --sfir-light-gray: var(--sfir-n-100);
+  --sfir-dark-blue: var(--sfir-brand-20);
+  --sfir-text-primary: var(--sfir-n-800);
+  --sfir-text-secondary: var(--sfir-n-500);
+  --sfir-border-color: var(--sfir-n-200);
+  --sfir-focus-color: var(--sfir-brand-60);
+  --sfir-focus-shadow: var(--sfir-brand-50);
+  --sfir-success-color: var(--sfir-accent-mint);
+  --sfir-error-color: var(--sfir-accent-rose);
+  --sfir-inactive-color: var(--sfir-n-400);
+  --sfir-icon-color: var(--sfir-n-500);
 
   /* Spacing */
   --sfir-spacing-xs: 0.25rem;
@@ -24,17 +87,17 @@
   --sfir-spacing-lg: 1.1rem;
 
   /* Border radius */
-  --sfir-radius-sm: 0.25rem;
-  --sfir-radius-md: 4px;
-  --sfir-radius-lg: 25px;
+  --sfir-radius-sm: 7px;
+  --sfir-radius-md: 8px;
+  --sfir-radius-lg: 22px;
 
   /* Font sizes */
-  --sfir-font-xs: 0.55rem;
+  --sfir-font-xs: 0.58rem;
   --sfir-font-sm: 0.75rem;
-  --sfir-font-md: 11.7px;
-  --sfir-font-lg: 12px;
-  --sfir-font-xl: 0.9rem;
-  --sfir-font-button: 13px;
+  --sfir-font-md: 11.9px;
+  --sfir-font-lg: 12.2px;
+  --sfir-font-xl: 0.92rem;
+  --sfir-font-button: 12.5px;
 
   /* Z-index scale */
   --sfir-z-dropdown: 1;
@@ -43,6 +106,66 @@
   --sfir-z-tabs: 999999;
 }
 
+
+/* =============================================================================
+   2. SLDS HOOK OVERRIDES  (popup does not load sfir.css)
+   ========================================================================== */
+
+:root {
+  --slds-g-color-brand-base-10: var(--sfir-brand-10);
+  --slds-g-color-brand-base-15: var(--sfir-brand-15);
+  --slds-g-color-brand-base-20: var(--sfir-brand-20);
+  --slds-g-color-brand-base-30: var(--sfir-brand-30);
+  --slds-g-color-brand-base-40: var(--sfir-brand-40);
+  --slds-g-color-brand-base-50: var(--sfir-brand-50);
+  --slds-g-color-brand-base-60: var(--sfir-brand-60);
+  --slds-g-color-brand-base-65: var(--sfir-brand-65);
+  --slds-g-color-brand-base-70: var(--sfir-brand-70);
+  --slds-g-color-brand-base-80: var(--sfir-brand-80);
+  --slds-g-color-brand-base-90: var(--sfir-brand-90);
+  --slds-g-color-brand-base-95: var(--sfir-brand-95);
+
+  --slds-g-color-palette-electric-blue-50: var(--sfir-brand-50);
+  --slds-g-color-palette-electric-blue-60: var(--sfir-brand-60);
+
+  --slds-g-color-surface-container-1: #ffffff;
+  --slds-g-color-surface-1: var(--sfir-n-50);
+  --slds-g-color-surface-2: var(--sfir-n-100);
+  --slds-g-color-surface-inverse-1: var(--sfir-brand-20);
+
+  --slds-g-color-on-surface-1: var(--sfir-n-800);
+  --slds-g-color-on-surface-2: var(--sfir-n-500);
+  --slds-g-color-on-surface-3: var(--sfir-n-400);
+
+  --slds-g-color-border-1:      var(--sfir-n-200);
+  --slds-g-color-border-2:      var(--sfir-n-300);
+  --slds-g-color-border-base-1: var(--sfir-n-200);
+
+  --slds-g-color-accent-1: var(--sfir-brand-50);
+  --slds-g-color-accent-2: var(--sfir-brand-60);
+  --slds-g-color-accent-container-1: var(--sfir-brand-95);
+  --slds-g-color-on-accent-1: #ffffff;
+
+  --slds-g-color-error-1:   var(--sfir-accent-rose);
+  --slds-g-color-success-1: var(--sfir-accent-mint);
+  --slds-g-color-warning-1: var(--sfir-accent-amber);
+
+  --slds-g-radius-border-1: 4px;
+  --slds-g-radius-border-2: 6px;
+  --slds-g-radius-border-3: 9px;
+  --slds-g-radius-border-4: 13px;
+
+  --slds-g-shadow-2: var(--sfir-shadow-sm);
+  --slds-g-shadow-3: var(--sfir-shadow-md);
+  --slds-g-shadow-4: var(--sfir-shadow-lg);
+  --slds-g-shadow-outline-focus-1: var(--sfir-ring);
+}
+
+
+/* =============================================================================
+   3. BASE
+   ========================================================================== */
+
 * {
   box-sizing: border-box;
 }
@@ -50,14 +173,19 @@
 html,
 body {
   white-space: normal;
-  font-family: "Salesforce Sans", Arial, Helvetica, sans-serif;
+  font-family: "Salesforce Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
+               Arial, Helvetica, sans-serif;
   background-color: var(--sfir-white);
   margin: 0;
   height: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-variant-numeric: tabular-nums;
 }
 
 body {
   font-size: var(--sfir-font-md);
+  color: var(--sfir-text-primary);
 }
 
 #root,
@@ -74,11 +202,21 @@ a > span {
   color: var(--sfir-blue-color);
 }
 
-.main {
-  flex: 1;
-  overflow-y: scroll;
+a {
+  text-underline-offset: 2px;
+  transition: color var(--sfir-t-fast) var(--sfir-ease);
 }
 
+a:hover { color: var(--sfir-brand-60); }
+
+.main {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, var(--sfir-n-25) 0%, var(--sfir-white) 140px);
+}
+
+/* Panel headers ---------------------------------------------------------- */
 .header-light {
   background: var(--sfir-light-gray);
   color: var(--sfir-dark-blue);
@@ -87,12 +225,24 @@ a > span {
   fill: var(--sfir-dark-blue);
 }
 
+/* The dark header gets the brand gradient + accent rail. */
 .header-dark {
   background: var(--sfir-dark-blue);
-  color: var(--sfir-light-gray);
+  background-image: var(--sfir-grad-cloud), var(--sfir-grad-sheen);
+  color: #fff;
+  position: relative;
 }
 .header-dark svg {
-  fill: var(--sfir-light-gray);
+  fill: #fff;
+}
+.header-dark::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--sfir-grad-accent);
+  pointer-events: none;
 }
 
 button,
@@ -101,15 +251,28 @@ input {
 }
 
 input.api-input {
-  width: 32px;
+  width: 34px;
   font-size: inherit;
   border: none;
   background: transparent;
+  border-radius: 4px;
+  transition: background var(--sfir-t-fast) var(--sfir-ease);
+}
+
+input.api-input:hover,
+input.api-input:focus {
+  background: rgba(255, 255, 255, .16);
+  outline: none;
 }
 
 .page-button {
   width: 100%;
 }
+
+
+/* =============================================================================
+   4. SEARCH INPUT
+   ========================================================================== */
 
 .all-data-input {
   font-size: var(--sfir-font-lg);
@@ -117,15 +280,25 @@ input.api-input {
   width: 100%;
   background-color: var(--sfir-white);
   color: var(--sfir-text-primary);
-  border: 1px solid var(--sfir-border-color);
-  border-radius: 0 var(--sfir-radius-sm) var(--sfir-radius-sm)
-    var(--sfir-radius-sm);
-  transition: border 0.1s linear, background-color 0.1s linear;
+  border: 1px solid var(--sfir-n-300);
+  border-radius: var(--sfir-radius-sm);
+  transition: border-color var(--sfir-t-base) var(--sfir-ease),
+              box-shadow var(--sfir-t-base) var(--sfir-ease),
+              background-color var(--sfir-t-base) var(--sfir-ease);
   display: inline-block;
   padding: 0 2rem 0 var(--sfir-spacing-xs);
-  line-height: 1.875rem;
+  line-height: 1.95rem;
   vertical-align: middle;
   flex-grow: 1;
+  box-shadow: var(--sfir-shadow-xs) inset;
+}
+
+.all-data-input::placeholder {
+  color: var(--sfir-n-400);
+}
+
+.all-data-input:hover {
+  border-color: var(--sfir-n-400);
 }
 
 .all-data-input:active,
@@ -133,7 +306,7 @@ input.api-input {
   outline: 0;
   border-color: var(--sfir-focus-color);
   background-color: var(--sfir-white);
-  box-shadow: 0 0 3px var(--sfir-focus-shadow);
+  box-shadow: var(--sfir-ring);
 }
 
 .all-data-box-inner {
@@ -253,10 +426,14 @@ input.api-input {
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: 4px;
+  transition: background var(--sfir-t-fast) var(--sfir-ease),
+              color var(--sfir-t-fast) var(--sfir-ease);
 }
 
 .sfir-input-filter-btn:hover {
   color: var(--sfir-focus-color);
+  background: var(--sfir-brand-95);
 }
 
 .sfir-input-filter-icon {
@@ -268,6 +445,10 @@ input.api-input {
 .sfir-user-filter-dropdown {
   min-width: 12rem;
   z-index: var(--sfir-z-button);
+  border-radius: var(--sfir-radius-md);
+  box-shadow: var(--sfir-shadow-lg);
+  border: 1px solid var(--sfir-border-color);
+  overflow: hidden;
 }
 
 .sfir-filter-checkbox-item {
@@ -276,17 +457,24 @@ input.api-input {
   gap: var(--sfir-spacing-sm);
   padding: var(--sfir-spacing-sm) var(--sfir-spacing-md);
   cursor: pointer;
+  transition: background var(--sfir-t-fast) var(--sfir-ease);
 }
 
 .sfir-filter-checkbox-item:hover {
-  background-color: var(--sfir-light-gray);
+  background-color: var(--sfir-brand-95);
 }
 
 .sfir-filter-checkbox-item input[type="checkbox"] {
   width: auto;
   flex-shrink: 0;
   margin: 0;
+  accent-color: var(--sfir-brand-50);
 }
+
+
+/* =============================================================================
+   5. AUTOCOMPLETE
+   ========================================================================== */
 
 .autocomplete-container {
   position: relative;
@@ -294,8 +482,8 @@ input.api-input {
 
 .autocomplete {
   border: 1px solid var(--sfir-border-color);
-  border-radius: var(--sfir-radius-sm);
-  padding: var(--sfir-spacing-xs) 0;
+  border-radius: var(--sfir-radius-md);
+  padding: var(--sfir-spacing-xs);
   background-color: var(--sfir-white);
   max-height: 260px;
   position: absolute;
@@ -303,14 +491,29 @@ input.api-input {
   overflow-y: auto;
   overflow-x: hidden;
   z-index: var(--sfir-z-dropdown);
+  box-shadow: var(--sfir-shadow-lg);
+  animation: sfir-drop-in var(--sfir-t-base) var(--sfir-ease-out);
+}
+
+@keyframes sfir-drop-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
 }
 
 .autocomplete-item {
   display: block;
-  padding: var(--sfir-spacing-xs) var(--sfir-spacing-sm);
+  padding: 0.3rem 0.5rem;
   color: var(--sfir-text-primary);
   line-height: var(--sfir-spacing-lg);
   cursor: pointer;
+  border-radius: 5px;
+  transition: background var(--sfir-t-fast) var(--sfir-ease),
+              color var(--sfir-t-fast) var(--sfir-ease);
+}
+
+.autocomplete-item:hover {
+  background-color: var(--sfir-n-100);
+  text-decoration: none;
 }
 
 .autocomplete-item-main,
@@ -330,16 +533,25 @@ input.api-input {
 .autocomplete-item mark {
   font-weight: 700;
   background-color: transparent;
+  color: var(--sfir-brand-50);
 }
 
+/* Selected row gets the brand wash + a leading accent bar. */
 .autocomplete-item.selected {
-  background-color: var(--sfir-light-gray);
+  background-color: var(--sfir-brand-95);
+  color: var(--sfir-brand-40);
+  box-shadow: inset 2px 0 0 var(--sfir-brand-60);
 }
 
+.autocomplete-item.selected .autocomplete-item-sub {
+  color: var(--sfir-brand-50);
+}
+
+/* Loading pulse — retuned to the brand hue. */
 @keyframes bg-load {
   50% {
-    background-color: #eef6f1;
-    color: #006b2d;
+    background-color: var(--sfir-brand-95);
+    color: var(--sfir-brand-50);
   }
 }
 
@@ -347,11 +559,18 @@ input.api-input {
 .users-box.loading,
 #showStdPageDetailsBtn.loading {
   animation: bg-load 1s cubic-bezier(0.5, 0.4, 0.5, 0.6) infinite;
+  border-radius: var(--sfir-radius-sm);
 }
 
 .footer-small-text {
   font-size: var(--sfir-font-xs);
+  color: var(--sfir-text-secondary);
 }
+
+
+/* =============================================================================
+   6. DATA TABLES
+   ========================================================================== */
 
 .all-data-box-data table {
   text-align: left;
@@ -369,6 +588,8 @@ input.api-input {
   padding: 0px;
   padding-right: 5px;
   width: 25%;
+  color: var(--sfir-text-secondary);
+  font-weight: 600;
 }
 
 .top-space {
@@ -420,6 +641,7 @@ input.api-input {
 .flag {
   vertical-align: middle;
   opacity: 70%;
+  border-radius: 2px;
 }
 
 .hide {
@@ -439,6 +661,11 @@ a.icon {
   background-color: var(--sfir-icon-color);
   width: 16px;
   height: 16px;
+  transition: background-color var(--sfir-t-fast) var(--sfir-ease);
+}
+
+a.icon:hover {
+  background-color: var(--sfir-brand-50);
 }
 
 a.icon-url {
@@ -453,6 +680,11 @@ a.icon-url {
   color: var(--sfir-error-color);
 }
 
+
+/* =============================================================================
+   7. POPUP HEADER
+   ========================================================================== */
+
 .popup-media__figure {
   padding-top: var(--sfir-spacing-xs);
   padding-left: 0.3rem;
@@ -463,13 +695,16 @@ a.icon-url {
   padding-top: 0.4rem;
 }
 .popup-header__title {
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.25;
   display: block;
+  letter-spacing: -.01em;
 }
 .popup-title {
   font-size: var(--sfir-font-xl) !important;
   padding-bottom: 0.6rem;
+  font-weight: 650;
+  letter-spacing: -.01em;
 }
 .popup-header {
   border: 0 !important;
@@ -503,11 +738,20 @@ a.icon-url {
   border-color: var(--sfir-error-color);
 }
 
-/* MAIN TABS*/
+
+/* =============================================================================
+   8. MAIN TABS
+   ========================================================================== */
+
 #mainTabs .slds-tabs_scoped__nav {
   position: fixed !important;
   z-index: var(--sfir-z-tabs) !important;
   width: 100%;
+  background: rgba(255, 255, 255, .88);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  border-bottom: 1px solid var(--sfir-border-color);
+  box-shadow: 0 1px 6px rgba(11, 44, 61, .05);
 }
 
 #mainTabs .slds-tabs_scoped__link {
@@ -518,15 +762,48 @@ a.icon-url {
   border-bottom: none !important;
   font-weight: 600;
   font-size: var(--sfir-font-lg);
+  color: var(--sfir-text-secondary);
+  position: relative;
+  border-radius: 6px 6px 0 0;
+  transition: color var(--sfir-t-base) var(--sfir-ease),
+              background var(--sfir-t-base) var(--sfir-ease);
+}
+
+#mainTabs .slds-tabs_scoped__link:hover {
+  color: var(--sfir-brand-50);
+  background: var(--sfir-n-100);
+  text-decoration: none;
 }
 
 #mainTabs .slds-tabs_scoped__item.slds-is-active .slds-tabs_scoped__link {
   color: var(--sfir-blue-color) !important;
   border-bottom: none !important;
+  font-weight: 680;
+}
+
+/* Animated active underline */
+#mainTabs .slds-tabs_scoped__item.slds-is-active .slds-tabs_scoped__link::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0.5rem;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 3px 3px 0 0;
+  background: var(--sfir-grad-accent);
+  animation: sfir-tab-in var(--sfir-t-slow) var(--sfir-ease-out);
+}
+
+@keyframes sfir-tab-in {
+  from { transform: scaleX(.3); opacity: 0; }
+  to   { transform: scaleX(1);  opacity: 1; }
 }
 /* end of MAIN TABS*/
 
-/* TAB CONTAINER */
+
+/* =============================================================================
+   9. TAB CONTAINER & DROPDOWNS
+   ========================================================================== */
+
 .tab-container {
   position: relative;
   padding-top: 40px;
@@ -534,17 +811,40 @@ a.icon-url {
 }
 /* end of TAB CONTAINER */
 
+.slds-dropdown {
+  border-radius: var(--sfir-radius-md);
+  border: 1px solid var(--sfir-border-color);
+  box-shadow: var(--sfir-shadow-lg);
+  padding-block: 0.25rem;
+}
+
 .slds-dropdown__item a,
 .slds-dropdown__item .dropdown-item {
   display: block !important;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  border-radius: 5px;
+  margin-inline: 0.25rem;
+  transition: background var(--sfir-t-fast) var(--sfir-ease),
+              color var(--sfir-t-fast) var(--sfir-ease);
 }
 
-/* OBJECTS INFO */
+.slds-dropdown__item a:hover,
+.slds-dropdown__item .dropdown-item:hover {
+  background: var(--sfir-brand-95);
+  color: var(--sfir-brand-40);
+  text-decoration: none;
+}
+
+
+/* =============================================================================
+   10. OBJECTS INFO
+   ========================================================================== */
+
 .sfir-background-grey {
   background-color: var(--sfir-light-gray);
+  border-radius: var(--sfir-radius-sm);
 }
 
 .all-data-box-inner .slds-card__body {
@@ -552,9 +852,22 @@ a.icon-url {
   padding: 0;
 }
 
+.all-data-box-inner .slds-card {
+  border-radius: var(--sfir-radius-md);
+  border: 1px solid var(--sfir-border-color);
+  box-shadow: var(--sfir-shadow-xs);
+}
+
 .sfir-id-badge {
-  padding: 0.1rem;
+  padding: 0.12rem 0.45rem;
   margin-right: var(--sfir-spacing-xs);
+  border-radius: 999px;
+  font-weight: 620;
+  font-size: var(--sfir-font-xs);
+  letter-spacing: .03em;
+  background: var(--sfir-brand-95);
+  color: var(--sfir-brand-40);
+  border: 1px solid var(--sfir-brand-90);
 }
 
 .sfir-button-new {
@@ -564,8 +877,52 @@ a.icon-url {
 .slds-button {
   line-height: 1.2rem;
   min-height: 30px;
-  font-weight: 500;
+  font-weight: 580;
   font-size: var(--sfir-font-button) !important;
+  border-radius: var(--sfir-radius-sm);
+  transition: background var(--sfir-t-base) var(--sfir-ease),
+              border-color var(--sfir-t-base) var(--sfir-ease),
+              box-shadow var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-fast) var(--sfir-ease-out),
+              color var(--sfir-t-base) var(--sfir-ease);
+}
+
+.slds-button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.slds-button_brand {
+  background: var(--sfir-grad-brand);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 2px 5px rgba(31, 124, 168, .24);
+}
+
+.slds-button_brand:hover,
+.slds-button_brand:focus {
+  background: linear-gradient(135deg, var(--sfir-brand-60) 0%, var(--sfir-brand-65) 55%, #6ec6ea 130%);
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(31, 124, 168, .28);
+}
+
+.slds-button_neutral {
+  background: #fff;
+  border: 1px solid var(--sfir-n-300);
+  color: var(--sfir-text-primary);
+}
+
+.slds-button_neutral:hover {
+  background: var(--sfir-n-50);
+  border-color: var(--sfir-brand-70);
+  color: var(--sfir-brand-50);
+  transform: translateY(-1px);
+}
+
+.slds-button_icon:hover {
+  background: var(--sfir-n-100);
+  color: var(--sfir-brand-50);
+  border-radius: 5px;
 }
 
 .sfir-button-fit-content {
@@ -574,6 +931,8 @@ a.icon-url {
 
 .sfir-hr-small-margin {
   margin: 0.4rem 0;
+  border: 0;
+  border-top: 1px solid var(--sfir-border-color);
 }
 
 .sfir-font-size_11px {
@@ -619,4 +978,55 @@ a.icon-url {
 /* Prevent link hover decoration when hovering copy icon */
 a:hover:has(.sfir-copy-userid-icon:hover) {
   text-decoration: none;
+}
+
+
+/* =============================================================================
+   11. SCROLLBARS, FOCUS & MOTION
+   ========================================================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sfir-n-300) transparent;
+}
+
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+::-webkit-scrollbar-thumb {
+  background: var(--sfir-n-300);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--sfir-n-400);
+  background-clip: content-box;
+}
+
+::selection {
+  background: var(--sfir-brand-80);
+  color: var(--sfir-brand-15);
+}
+
+:focus-visible {
+  outline: 2px solid var(--sfir-brand-60);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.slds-button:focus-visible {
+  outline: none;
+  box-shadow: var(--sfir-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
 }

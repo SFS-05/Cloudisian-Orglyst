@@ -1,5 +1,5 @@
 .salesforce-inspector-details.sticky {
-	background: linear-gradient(to right, #eee, #ddd);
+	background: linear-gradient(to right, #eaf2f7, #dce8f0);
 	border: solid 1px grey; 
 }
 .salesforce-inspector-details table {
@@ -13,9 +13,9 @@
 	font-size: 0.7em;
 }
 .salesforce-inspector-details {
-	color: #333333;
+	color: #1f2d36;
 	z-index:1; 
-	background: linear-gradient(to right, #ddd, #ccc); 
+	background: linear-gradient(to right, #dce8f0, #c2d4e0); 
 	position:absolute; 
 	border: solid 1px grey; 
 	width: 200px; 
