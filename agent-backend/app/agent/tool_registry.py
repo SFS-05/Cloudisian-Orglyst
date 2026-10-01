@@ -3,9 +3,12 @@
 Registration is where a tool's safety properties are checked once, so the
 executor does not have to re-derive them on every call:
 
-  - risk above ANALYSIS is refused outright, so a WRITE tool cannot be
-    registered at all under the current policy. The planner is never trusted to
-    avoid calling one — it is not there to call.
+  - risk above the registry's ceiling is refused outright. The default
+    ceiling is ANALYSIS, so a WRITE tool cannot be registered unless an
+    AgentPermissionPolicy raised the ceiling for this registry. The planner is
+    never trusted to avoid calling one — without that policy it is not there.
+  - a tool above ANALYSIS must require confirmation or be a WRITE the policy
+    allows without it; DESTRUCTIVE and ADMIN tools must always require it.
   - a tool with no declared permissions is refused, so "forgot to authorize"
     fails loudly at startup instead of silently allowing everything.
   - an input schema containing tenant, org, connection or a URL field is
@@ -25,7 +28,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from app.common.errors import ToolAuthorizationError, ToolValidationError
-from app.security.authorization import ToolRisk
+from app.security.authorization import READ_RISKS, ToolRisk
 from app.tools.base import (
     RESERVED_INPUT_FIELDS,
     Tool,
@@ -34,7 +37,7 @@ from app.tools.base import (
     ToolScope,
 )
 
-EXECUTABLE_RISKS = frozenset({ToolRisk.READ_ONLY, ToolRisk.ANALYSIS})
+EXECUTABLE_RISKS = READ_RISKS
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
@@ -55,14 +58,20 @@ class RegisteredTool:
 
 
 class ToolRegistry:
-    def __init__(self) -> None:
+    def __init__(self, allowed_risks: frozenset[ToolRisk] = EXECUTABLE_RISKS) -> None:
         self._tools: dict[str, RegisteredTool] = {}
+        self.allowed_risks = allowed_risks
 
     def register[InputT: BaseModel, OutputT: ToolOutput](self, tool: Tool[InputT, OutputT]) -> None:
         definition = tool.definition
-        if definition.risk not in EXECUTABLE_RISKS:
-            # Structural: a mutating tool cannot enter the registry, so no
-            # planner prompt is load-bearing for this.
+        if definition.risk not in self.allowed_risks:
+            # Structural: a tool above the policy ceiling cannot enter the
+            # registry, so no planner prompt is load-bearing for this.
+            raise ToolAuthorizationError()
+        if (
+            definition.risk in {ToolRisk.DESTRUCTIVE, ToolRisk.ADMIN}
+            and not definition.requires_confirmation
+        ):
             raise ToolAuthorizationError()
         if not definition.required_permissions:
             raise ValueError("Every tool must require explicit authorization")
@@ -81,7 +90,9 @@ class ToolRegistry:
 
         async def invoke(scope: ToolScope, arguments: dict[str, JsonValue]) -> ToolOutput:
             try:
-                parsed = tool.input_schema.model_validate(arguments, strict=True)
+                parsed = tool.input_schema.model_validate(
+                    arguments, strict=True, by_name=True, by_alias=True
+                )
             except ValidationError:
                 raise ToolValidationError() from None
             result = await tool.execute(scope, parsed)

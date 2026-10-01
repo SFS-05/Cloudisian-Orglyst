@@ -1,0 +1,12 @@
+# Never retrieved and never packaged.
+# Global OAuth settings hold the consumer secret; they stay in the Dev Hub and
+# Salesforce replicates them to every org that installs the package.
+**/extlClntAppGlobalOauthSets/**
+**/*.ecaGlblOauth-meta.xml
+# Policies belong to each org: its admin sets them after installing.
+**/extlClntAppOauthPolicies/**
+**/*.ecaOauthPlcy-meta.xml
+**/extlClntAppPolicies/**
+**/*.ecaPlcy-meta.xml
+
+**/.gitkeep

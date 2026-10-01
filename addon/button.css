@@ -5,9 +5,9 @@
    so every rule stays scoped to #insext (or to the few pre-existing global
    class names) and must never restyle the host page.
 
-   All geometry is intentionally unchanged: button.js computes positions from
-   these exact values (280px popup, right:255px when active, bottom:416px for
-   the horizontal variant). Only the visual treatment is new.
+   The panel width lives in one place, --sfir-popup-width on #insext: the open
+   tab (vertical) and the right-hand horizontal panel are positioned from it.
+   bottom:416px for the horizontal variant is unchanged.
    ========================================================================== */
 
 :root {
@@ -35,6 +35,8 @@
 }
 
 #insext {
+    /* 380px, narrowed to fit a small window so it never runs past the screen edge. */
+    --sfir-popup-width: min(380px, calc(100vw - 40px));
     z-index: var(--sfir-btn-z-base);
     display: block;
     position: fixed;
@@ -42,8 +44,11 @@
 
   #insext .insext-popup {
     box-sizing: border-box;
-    width: 280px;
+    width: var(--sfir-popup-width);
     min-height: 450px;
+    /* Taller when the window allows it: up to 660px, never past the bottom of the screen
+       (the panel opens 122px from the top by default). "Dynamic height" still overrides this. */
+    height: min(660px, calc(100vh - 140px));
     position: absolute;
     background-color: var(--sfir-btn-white);
     border-radius: var(--sfir-btn-radius-sm);
@@ -67,6 +72,8 @@
   #insext .insext-popup-vertical.insext-popup-vertical-up {
     /*bottom: 100%;*/
     top: calc(100% - 400px);
+    /* Opening upward from low on the screen: keep the original size so it stays on screen. */
+    height: 450px;
   }
 
   #insext .insext-popup-horizontal {
@@ -82,7 +89,8 @@
   }
 
   #insext .insext-popup-horizontal-right {
-    left: -160px;
+    /* Ends 120px right of the tab, as it always has. */
+    left: calc(120px - var(--sfir-popup-width));
   }
 
   #insext.insext-active .insext-popup {
@@ -184,7 +192,8 @@
   }
 
   #insext.insext-active .insext-btn-vertical{
-    right: 255px !important;
+    /* The open tab sits on the panel's top-left corner. */
+    right: calc(var(--sfir-popup-width) - 25px) !important;
     position: absolute;
     border-bottom-left-radius: 0px;
   }

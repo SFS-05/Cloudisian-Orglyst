@@ -1,0 +1,7 @@
+.sf/
+.sfdx/
+node_modules/
+# Defense in depth (see .forceignore): consumer secret and per-org policies.
+*.ecaGlblOauth-meta.xml
+*.ecaOauthPlcy-meta.xml
+*.ecaPlcy-meta.xml

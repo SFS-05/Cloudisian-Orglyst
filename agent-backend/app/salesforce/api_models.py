@@ -142,6 +142,29 @@ class SalesforceMetadataResult(StrictModel):
     retrieved_at: AwareDatetime
 
 
+class SalesforceFlowMetadataResult(StrictModel):
+    """A bounded projection of one Flow returned by Metadata readMetadata."""
+
+    full_name: str = Field(max_length=400)
+    label: str = Field(default="", max_length=255)
+    description: str = Field(default="", max_length=1500)
+    process_type: str = Field(default="", max_length=128)
+    status: str = Field(default="", max_length=64)
+    api_version_value: str = Field(default="", max_length=32)
+    run_in_mode: str = Field(default="", max_length=128)
+    start: SalesforceRecord = Field(default_factory=dict)
+    element_counts: dict[str, int] = Field(default_factory=dict)
+    elements: tuple[SalesforceRecord, ...] = Field(default=(), max_length=200)
+    references: tuple[str, ...] = Field(default=(), max_length=300)
+    coverage: Coverage = Coverage.COMPLETE
+    limitations: tuple[str, ...] = ()
+    api_version: str
+    org_id: OrgId
+    connection_id: UUID
+    tenant_id: UUID
+    retrieved_at: AwareDatetime
+
+
 class SalesforceApiError(StrictModel):
     """A Salesforce failure, reduced to machine-readable fields.
 

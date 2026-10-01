@@ -68,6 +68,8 @@ test.describe("Metadata 360", () => {
       if (url.includes("/query/")) {
         const query = new URL(url).searchParams.get("q") || "";
         queries.push(query);
+        // The org row every page reads on load comes from the shared mock.
+        if (/FROM Organization\b/i.test(query) && await routeMock(route, mockHost)) return;
         if (/FROM FlowDefinitionView\b/i.test(query)) {
           const records = /Missing Component/i.test(query) ? [] : [{...selected, Label: flowLabel}];
           await fulfillSuccess(route, {records, totalSize: records.length, done: true});
@@ -108,6 +110,23 @@ test.describe("Metadata 360", () => {
     await page.getByRole("tab", {name: "Dependencies"}).click();
     await page.getByRole("button", {name: "View component"}).click();
     await expect(page.getByRole("heading", {name: "AccountHelper", exact: true})).toBeVisible();
+  });
+
+  test("deep links from the popup open a component on a tab; a search term alone is only filled in", async ({page, extensionId}) => {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const base = `chrome-extension://${extensionId}/metadata-360.html?host=${mockHost}`;
+    await page.goto(`${base}&type=Flow&q=Account_Automation&tab=${encodeURIComponent("Used By")}`);
+    await expect(page.getByText("Selected component")).toBeVisible();
+    await expect(page.getByRole("tab", {name: "Used By"})).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("AccountFlowCaller", {exact: true})).toBeVisible();
+
+    queries = [];
+    await page.goto(`${base}&q=Acme`);
+    await expect(page.getByLabel("Name or Salesforce ID")).toHaveValue("Acme");
+    await expect(page.getByText("Selected component")).toHaveCount(0);
+    expect(queries.some(query => /Acme/.test(query)), "no search runs without a type").toBe(false);
+    expect(errors).toEqual([]);
   });
 
   test("unsupported access and supported usage are loaded only after tab selection", async ({page, extensionId}) => {

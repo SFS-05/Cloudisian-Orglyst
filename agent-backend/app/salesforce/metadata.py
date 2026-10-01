@@ -5,8 +5,9 @@ backend needs. Two operations are implemented:
 
   describeMetadata  -> which metadata types this org exposes
   listMetadata      -> which components exist for a type
+  readMetadata      -> a bounded projection of one selected Flow
 
-`retrieve` is deliberately **not** implemented. It is an asynchronous job that
+Archive-based `retrieve` is deliberately **not** implemented. It is an asynchronous job that
 returns a base64 zip, and doing it safely needs job polling, archive bounds and
 zip-bomb defence — a phase of its own rather than a footnote in this one. Deploy,
 create, update and delete are out of scope entirely: this client is read-only by
@@ -32,7 +33,9 @@ from app.salesforce.api_models import (
     Coverage,
     MetadataComponent,
     MetadataTypeInfo,
+    SalesforceFlowMetadataResult,
     SalesforceMetadataResult,
+    SalesforceRecord,
 )
 from app.salesforce.models import SalesforceConnection
 from app.salesforce.rest import validate_api_name
@@ -49,6 +52,57 @@ MAX_LIST_QUERIES = 3
 # limit so a hostile or huge org cannot exhaust memory.
 MAX_METADATA_BYTES = 8 * 1024 * 1024
 MAX_COMPONENTS = 10_000
+MAX_FLOW_ELEMENTS = 200
+MAX_FLOW_REFERENCES = 300
+MAX_FLOW_XML_NODES = 20_000
+
+FLOW_ELEMENT_TAGS = frozenset(
+    {
+        "actionCalls",
+        "apexPluginCalls",
+        "assignments",
+        "collectionProcessors",
+        "decisions",
+        "loops",
+        "recordCreates",
+        "recordDeletes",
+        "recordLookups",
+        "recordUpdates",
+        "screens",
+        "subflows",
+        "transforms",
+        "waits",
+        "variables",
+        "constants",
+        "formulas",
+        "choices",
+        "dynamicChoiceSets",
+        "textTemplates",
+        "stages",
+    }
+)
+FLOW_DETAIL_FIELDS = frozenset(
+    {
+        "name",
+        "label",
+        "description",
+        "object",
+        "field",
+        "actionName",
+        "actionType",
+        "flowName",
+        "inputReference",
+        "outputReference",
+        "dataType",
+        "isCollection",
+        "isInput",
+        "isOutput",
+        "expression",
+        "triggerType",
+        "recordTriggerType",
+        "targetReference",
+    }
+)
 
 
 class SalesforceMetadataClient(Protocol):
@@ -66,6 +120,13 @@ class SalesforceMetadataClient(Protocol):
         *,
         folder: str | None = ...,
     ) -> SalesforceMetadataResult: ...
+
+    async def read_flow(
+        self,
+        context: TenantContext,
+        connection: SalesforceConnection,
+        full_name: str,
+    ) -> SalesforceFlowMetadataResult: ...
 
 
 def _escape(value: str) -> str:
@@ -85,6 +146,26 @@ def _escape(value: str) -> str:
 
 def _text(node: Element | None) -> str:
     return (node.text or "").strip() if node is not None else ""
+
+
+def _local_name(node: Element) -> str:
+    return node.tag.rsplit("}", 1)[-1]
+
+
+def _child_text(node: Element, name: str, limit: int = 255) -> str:
+    child = node.find(f"{{{META_NS}}}{name}")
+    return _text(child)[:limit]
+
+
+def _flow_element(node: Element) -> SalesforceRecord:
+    """Project one Flow element without copying arbitrary nested Metadata XML."""
+    projected: SalesforceRecord = {"type": _local_name(node)}
+    for child in node.iter():
+        name = _local_name(child)
+        value = _text(child)
+        if name in FLOW_DETAIL_FIELDS and value and name not in projected:
+            projected[name] = value[:500]
+    return projected
 
 
 class ReadOnlyMetadataClient:
@@ -180,6 +261,74 @@ class ReadOnlyMetadataClient:
             components=tuple(components),
             coverage=coverage,
             limitations=tuple(limitations),
+        )
+
+    async def read_flow(
+        self,
+        context: TenantContext,
+        connection: SalesforceConnection,
+        full_name: str,
+    ) -> SalesforceFlowMetadataResult:
+        """Read one named Flow and reduce its body to safe, useful structure."""
+        require_permission(context, "salesforce:metadata:read")
+        name = full_name.strip()
+        if not name or name == "*" or len(name) > 400:
+            raise SalesforceError()
+        body = (
+            "<met:readMetadata><met:type>Flow</met:type>"
+            f"<met:fullNames>{_escape(name)}</met:fullNames></met:readMetadata>"
+        )
+        root = await self._call(context, connection, "readMetadata", body)
+        record = root.find(f".//{{{META_NS}}}records")
+        if record is None:
+            raise SalesforceError()
+
+        nodes = 0
+        elements: list[SalesforceRecord] = []
+        counts: dict[str, int] = {}
+        references: dict[str, None] = {}
+        limitations: list[str] = []
+        for node in record.iter():
+            nodes += 1
+            if nodes > MAX_FLOW_XML_NODES:
+                limitations.append(f"Flow parsing stopped after {MAX_FLOW_XML_NODES} XML nodes.")
+                break
+            tag = _local_name(node)
+            value = _text(node)
+            if tag in FLOW_ELEMENT_TAGS:
+                counts[tag] = counts.get(tag, 0) + 1
+                if len(elements) < MAX_FLOW_ELEMENTS:
+                    elements.append(_flow_element(node))
+            if (
+                value
+                and len(references) < MAX_FLOW_REFERENCES
+                and (tag.endswith("Reference") or tag in {"object", "field", "flowName"})
+            ):
+                references.setdefault(value[:500], None)
+        if sum(counts.values()) > len(elements):
+            limitations.append(f"Only the first {MAX_FLOW_ELEMENTS} Flow elements were projected.")
+        start_node = record.find(f"{{{META_NS}}}start")
+        start = _flow_element(start_node) if start_node is not None else {}
+        coverage = Coverage.PARTIAL if limitations else Coverage.COMPLETE
+        return SalesforceFlowMetadataResult(
+            full_name=_child_text(record, "fullName", 400) or name,
+            label=_child_text(record, "label"),
+            description=_child_text(record, "description", 1500),
+            process_type=_child_text(record, "processType", 128),
+            status=_child_text(record, "status", 64),
+            api_version_value=_child_text(record, "apiVersion", 32),
+            run_in_mode=_child_text(record, "runInMode", 128),
+            start=start,
+            element_counts=counts,
+            elements=tuple(elements),
+            references=tuple(references),
+            coverage=coverage,
+            limitations=tuple(limitations),
+            api_version=self._version,
+            org_id=connection.org_id,
+            connection_id=connection.connection_id,
+            tenant_id=connection.tenant_id,
+            retrieved_at=datetime.now(UTC),
         )
 
     # --- SOAP plumbing ------------------------------------------------------

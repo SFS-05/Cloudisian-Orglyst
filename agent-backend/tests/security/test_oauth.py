@@ -8,9 +8,11 @@ All Salesforce interaction is a local mock transport. Nothing here touches a
 real org — see the validation status in the Phase 2 report.
 """
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
@@ -35,6 +37,7 @@ from app.salesforce.connections import SalesforceConnectionService
 from app.salesforce.oauth import (
     OAuthExchangeError,
     OAuthRefreshError,
+    OAuthUnavailableError,
     SalesforceAuthService,
     code_challenge_of,
 )
@@ -221,6 +224,76 @@ def test_authorization_url_carries_s256_challenge_not_the_verifier(oauth_setting
     assert code_challenge_of(verifier) in url
     assert verifier not in url, "the verifier must never leave the server"
     assert "client_secret" not in url
+    # The user picks the account; an existing browser session is not reused silently.
+    assert "prompt=select_account" in url
+    assert "login_hint" not in url
+
+
+async def test_reconnecting_an_expired_login_asks_salesforce_for_that_account(
+    oauth_settings, context
+):
+    """Not whichever Salesforce session the browser holds (possibly another org's)."""
+    from app.api.routes.auth import reconnect_hint
+
+    _, record = await connect(oauth_settings, context, transport())
+    expired = record.model_copy(update={"status": ConnectionStatus.EXPIRED})
+    hint = reconnect_hint((expired,))
+    assert hint == record.username
+    url = SalesforceAuthService(transport(), oauth_settings).authorization_url(
+        state="abc",
+        code_verifier="v" * 64,
+        login_base_url="https://login.salesforce.com",
+        login_hint=hint,
+    )
+    query = parse_qs(urlsplit(url).query)
+    assert query["login_hint"] == [record.username]
+    assert query["prompt"] == ["login"]
+
+    # Connected (switching accounts), never connected, or disconnected on
+    # purpose: the account chooser, with nothing pre-filled.
+    assert reconnect_hint((record, expired)) is None
+    assert reconnect_hint(()) is None
+    disconnected = record.model_copy(update={"status": ConnectionStatus.DISCONNECTED})
+    assert reconnect_hint((disconnected,)) is None
+
+
+_INSTALLER = "https://login.salesforce.com/packaging/installPackage.apexp"
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "http://login.salesforce.com/packaging/installPackage.apexp?p0=04t000000000001",
+        "https://evil.example.com/packaging/installPackage.apexp?p0=04t000000000001",
+        "https://login.salesforce.com/secur/frontdoor.jsp?p0=04t000000000001",
+        f"{_INSTALLER}?p0=001000000000001",
+        f"{_INSTALLER}?p0=04t000000000001&retURL=x",
+    ],
+)
+def test_only_salesforces_package_installer_is_accepted(link):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, salesforce_package_install_url=link)
+
+
+def test_a_package_install_link_is_accepted():
+    link = f"{_INSTALLER}?p0=04t5g000000AbCdEFG"
+    accepted = Settings(_env_file=None, salesforce_package_install_url=link)
+    assert accepted.salesforce_package_install_url == link
+    blank = Settings(_env_file=None, salesforce_package_install_url="")
+    assert blank.salesforce_package_install_url is None
+
+
+@pytest.mark.parametrize("hint", ["not a username", "<b>@x.com", "a@b", ""])
+def test_a_malformed_login_hint_is_not_sent(oauth_settings, hint):
+    url = SalesforceAuthService(transport(), oauth_settings).authorization_url(
+        state="abc",
+        code_verifier="v" * 64,
+        login_base_url="https://login.salesforce.com",
+        login_hint=hint,
+    )
+    query = parse_qs(urlsplit(url).query)
+    assert "login_hint" not in query
+    assert query["prompt"] == ["select_account"]
 
 
 # ==========================================================================
@@ -267,6 +340,33 @@ async def test_identity_is_taken_from_salesforce_not_the_token_body(oauth_settin
     assert record.username == "admin@example.com"
 
 
+async def test_reauthorizing_same_salesforce_identity_is_idempotent(oauth_settings, context):
+    svc, first = await connect(oauth_settings, context, transport())
+    now = datetime.now(UTC)
+    second = await svc.establish(
+        context,
+        identity=SalesforceIdentity(
+            org_id=ORG_ID,
+            user_id=SF_USER,
+            username="admin@example.com",
+            display_name="Ada Admin",
+            instance_url=INSTANCE,
+        ),
+        credentials=StoredCredentials(
+            access_token=SecretStr("replacement-access-token"),
+            refresh_token=SecretStr("replacement-refresh-token"),
+            issued_at=now,
+            expires_at=now + timedelta(hours=1),
+        ),
+        scopes=("api", "refresh_token"),
+    )
+
+    assert second.connection_id == first.connection_id
+    assert len([record for record in await svc.list(context) if record.is_usable()]) == 1
+    token = await svc.authorized_token(context, second)
+    assert token.access_token.get_secret_value() == "replacement-access-token"
+
+
 async def test_malformed_identity_response_is_rejected(oauth_settings):
     auth = SalesforceAuthService(
         transport(identity_body={"organization_id": "not-an-org", "user_id": "nope"}),
@@ -296,6 +396,151 @@ async def test_expired_access_token_triggers_refresh(oauth_settings, context):
     after = sum(1 for r in seen if r.url.path.endswith("/token"))
     assert after == before + 1, "an expired token must be refreshed, not reused"
     assert token.expires_at > datetime.now(UTC)
+
+
+async def test_concurrent_refreshes_share_one_call_to_salesforce(oauth_settings, context):
+    """Several MCP sessions seeing one expired token must not race refreshes:
+    Salesforce rejects all but one, and that rejection used to expire the grant."""
+    calls: list[str] = []
+
+    async def slow_token_endpoint(request: httpx.Request) -> httpx.Response:
+        # A real token endpoint takes time, so the sessions' refreshes overlap.
+        if request.url.path.endswith("/services/oauth2/token"):
+            calls.append("token")
+            await asyncio.sleep(0.05)
+            return httpx.Response(200, json=token_response())
+        return httpx.Response(200, json=identity_response())
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(slow_token_endpoint))
+    svc, record = await connect(oauth_settings, context, client)
+    before = len(calls)
+    tokens = await asyncio.gather(*(svc.force_refresh(context, record) for _ in range(4)))
+    assert len(calls) == before + 1, "one refresh serves every waiting session"
+    assert len({token.access_token.get_secret_value() for token in tokens}) == 1
+    assert (await svc.get(context, record.connection_id)).status is ConnectionStatus.ACTIVE
+
+
+async def test_logging_in_with_another_account_replaces_the_previous_connection(
+    oauth_settings, context
+):
+    """One identity per user: two connections would make every question ambiguous."""
+    seen: list[httpx.Request] = []
+    svc, first = await connect(oauth_settings, context, transport(seen=seen))
+    other = SalesforceIdentity(
+        org_id="00D000000000002",
+        user_id="005000000000002",
+        username="other@example.com",
+        display_name="Other",
+        instance_url="https://other.my.salesforce.com",
+    )
+    now = datetime.now(UTC)
+    second = await svc.establish(
+        context,
+        identity=other,
+        credentials=StoredCredentials(
+            access_token=SecretStr("TEST ONLY other access"),
+            refresh_token=SecretStr("TEST ONLY other refresh"),
+            issued_at=now,
+            expires_at=now + timedelta(hours=1),
+        ),
+        scopes=("mcp_api", "refresh_token"),
+    )
+    replaced = await svc.get(context, first.connection_id)
+    assert replaced.status is ConnectionStatus.DISCONNECTED
+    assert replaced.last_error == "Replaced by a newer Salesforce login."
+    assert (await svc.get(context, second.connection_id)).status is ConnectionStatus.ACTIVE
+    assert any(r.url.path.endswith("/services/oauth2/revoke") for r in seen)
+    usable = [r for r in await svc.list(context) if r.is_usable()]
+    assert [r.connection_id for r in usable] == [second.connection_id]
+
+
+def test_salesforce_denials_become_specific_next_steps():
+    from app.salesforce.oauth import denied_message
+
+    assert "You chose Deny" in denied_message("access_denied", "end-user denied authorization")
+    assert "not available to the user you logged in with" in denied_message(
+        "OAUTH_EC_APP_NOT_FOUND", "External client app is not installed in this org"
+    )
+    assert "callback URL must be exactly https://x/cb" in denied_message(
+        "redirect_uri_mismatch", "redirect_uri must match configuration", "https://x/cb"
+    )
+    assert "did not allow this user" in denied_message(
+        "OAUTH_APPROVAL_ERROR_GENERIC", "An unexpected error has occured during authentication."
+    )
+    assert "(unknown_error)" in denied_message("bad code with spaces", None)
+
+
+def test_a_login_from_another_org_names_the_account_that_works():
+    from app.salesforce.oauth import denied_message
+
+    reason = "Cross-org OAuth flows are not supported for this external client app"
+    named = denied_message("OAUTH_AUTHORIZATION_BLOCKED", reason, None, "admin@example.com")
+    assert "different Salesforce org" in named
+    assert "log in as admin@example.com" in named
+    unnamed = denied_message("OAUTH_AUTHORIZATION_BLOCKED", reason)
+    assert "log in with a user of that org" in unnamed
+    hostile = denied_message("OAUTH_AUTHORIZATION_BLOCKED", reason, None, "<b>@x.com")
+    assert "<b>" not in hostile
+    # The same code for another reason is not called a cross-org login.
+    # Packaged app: the fix is an install in the user's own org.
+    link = "https://login.salesforce.com/packaging/installPackage.apexp?p0=04t000000000001"
+    packaged = denied_message(
+        "OAUTH_AUTHORIZATION_BLOCKED",
+        reason,
+        known_username="admin@example.com",
+        install_url=link,
+    )
+    assert "has not installed this app" in packaged
+    assert link in packaged
+    assert "Until then, log in as admin@example.com." in packaged
+    other = denied_message("OAUTH_AUTHORIZATION_BLOCKED", "Blocked by your administrator")
+    assert "different Salesforce org" not in other
+    assert "did not allow this user" in other
+
+
+async def test_a_network_failure_during_refresh_does_not_end_the_grant(oauth_settings, context):
+    """Nothing was refused, so the grant is intact: a later refresh may succeed."""
+    svc, record = await connect(oauth_settings, context, transport())
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("TEST ONLY network down", request=request)
+
+    offline = service(oauth_settings, httpx.AsyncClient(transport=httpx.MockTransport(unreachable)))
+    offline._store = svc._store
+    offline._vault = svc._vault
+    stale = record.model_copy(
+        update={"access_token_expires_at": datetime.now(UTC) - timedelta(minutes=5)}
+    )
+    await offline._store.put(context, stale)
+    with pytest.raises(OAuthUnavailableError):
+        await offline.authorized_token(context, stale)
+    assert (await offline.get(context, record.connection_id)).status is ConnectionStatus.ACTIVE
+
+
+async def test_a_refused_refresh_records_salesforces_reason(oauth_settings, context):
+    svc, record = await connect(oauth_settings, context, transport())
+    refusing = service(
+        oauth_settings,
+        transport(
+            token_status=400,
+            token_body={"error": "invalid_grant", "error_description": "TEST ONLY"},
+        ),
+    )
+    refusing._store = svc._store
+    refusing._vault = svc._vault
+    stale = record.model_copy(
+        update={"access_token_expires_at": datetime.now(UTC) - timedelta(minutes=5)}
+    )
+    await refusing._store.put(context, stale)
+    with pytest.raises(OAuthRefreshError):
+        await refusing.authorized_token(context, stale)
+    ended = await refusing.get(context, record.connection_id)
+    assert ended.status is ConnectionStatus.EXPIRED
+    assert ended.last_error == (
+        "Salesforce refused to renew this authorization (invalid_grant). Reconnect Salesforce."
+    )
+    assert ConnectionView.of(ended).last_error == ended.last_error
+    assert REFRESH not in json.dumps(ConnectionView.of(ended).model_dump(mode="json"))
 
 
 async def test_refresh_failure_marks_connection_expired(oauth_settings, context):

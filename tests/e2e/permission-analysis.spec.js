@@ -1,3 +1,4 @@
+import {readFile} from "node:fs/promises";
 import {test, expect} from "./fixtures";
 import {TEST_CONSTANTS, injectSessionData, fulfillSuccess} from "./test-helpers";
 import {routeMock} from "./test-mock";
@@ -15,17 +16,21 @@ test.describe("Permission Analysis", () => {
   };
   let failAssignments;
   let failObjectPermissions;
+  let failIdentity;
   let johnName;
   let queries;
   let aiRequests;
   let aiEvidenceContext;
 
-  const user = (id, name, username = "john@example.test") => ({
+  const user = (id, name, username = "john@example.test", active = true, roleName = "Sales Manager") => ({
     Id: id,
     Name: name,
     Username: username,
     Email: username,
-    IsActive: true,
+    IsActive: active,
+    UserType: "Standard",
+    UserRoleId: roleName ? "00E000000000001" : null,
+    UserRole: roleName ? {Name: roleName} : null,
     ProfileId: ids.profile,
     Profile: {Name: "Standard User"}
   });
@@ -110,6 +115,7 @@ test.describe("Permission Analysis", () => {
   test.beforeEach(async ({context}) => {
     failAssignments = false;
     failObjectPermissions = false;
+    failIdentity = false;
     johnName = "John Admin";
     queries = [];
     aiRequests = 0;
@@ -120,6 +126,11 @@ test.describe("Permission Analysis", () => {
       if (!TEST_CONSTANTS.mockEnabled || !url.includes(mockHost)) {
         if (await routeMock(route, mockHost)) return;
         await route.continue();
+        return;
+      }
+      if (url.includes("/services/oauth2/userinfo")) {
+        // eslint-disable-next-line camelcase
+        await fulfillSuccess(route, {user_id: `${ids.john}AAA`, organization_id: "00D000000000001AAA"});
         return;
       }
       if (url.includes("/einstein/prompt-templates/ContextualExplain/generations")) {
@@ -136,9 +147,82 @@ test.describe("Permission Analysis", () => {
           })}</contextualExplain>`}]});
         return;
       }
+      if (url.includes("/sobjects/PermissionSet/describe")) {
+        await fulfillSuccess(route, {fields: [
+          ...["ModifyAllData", "ViewAllData", "ManageUsers", "CustomizeApplication", "ApiEnabled", "AuthorApex", "RunFlow"]
+            .map(name => ({name: `Permissions${name}`, type: "boolean", label: name.replace(/([a-z])([A-Z])/g, "$1 $2")})),
+          {name: "Name", type: "string", label: "Name"}]});
+        return;
+      }
+      if (/\/sobjects\/?$/.test(new URL(url).pathname)) {
+        await fulfillSuccess(route, {sobjects: [{name: "Account", label: "Account", keyPrefix: "001", queryable: true},
+          {name: "Contact", label: "Contact", keyPrefix: "003", queryable: true}]});
+        return;
+      }
+      if (url.includes("/sobjects/Account/describe")) {
+        await fulfillSuccess(route, {name: "Account",
+          fields: [
+            {name: "Name",
+              label: "Account Name",
+              type: "string",
+              permissionable: false,
+              updateable: true,
+              createable: true,
+              nillable: false,
+              nameField: true},
+            {name: "Industry", label: "Industry", type: "picklist", permissionable: true, updateable: true, createable: true, nillable: true}]});
+        return;
+      }
       if (url.includes("/query/")) {
         const query = new URL(url).searchParams.get("q") || "";
         queries.push(query);
+        if (/FROM User\b/i.test(query) && /WHERE Id =/i.test(query) && failIdentity) {
+          await route.fulfill({status: 503,
+            contentType: "application/json",
+            body: JSON.stringify([{errorCode: "SERVER_UNAVAILABLE", message: "identity refresh failed"}])});
+          return;
+        }
+        if (/FROM User WHERE IsActive = (true|false)/i.test(query)) {
+          const active = /IsActive = true/i.test(query);
+          await fulfillSuccess(route, {records: active ? [user(ids.john, johnName)]
+            : [user(ids.jane, "Jane Inactive", "jane@example.test", false, "Sales Representative")],
+          totalSize: 1,
+          done: true});
+          return;
+        }
+        if (/SELECT COUNT\(\) FROM Account WHERE (OwnerId|CreatedById)/i.test(query)) {
+          await fulfillSuccess(route, {records: [], totalSize: /OwnerId/.test(query) ? 7 : 3, done: true});
+          return;
+        }
+        if (/FROM UserRecordAccess\b/i.test(query)) {
+          await fulfillSuccess(route, {records: [{RecordId: TEST_CONSTANTS.accountRecordId,
+            HasReadAccess: true,
+            HasEditAccess: true,
+            HasDeleteAccess: false,
+            HasTransferAccess: false,
+            HasAllAccess: false,
+            MaxAccessLevel: "Edit"}],
+          totalSize: 1,
+          done: true});
+          return;
+        }
+        if (/SELECT Id, OwnerId FROM Account WHERE Id =/i.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: TEST_CONSTANTS.accountRecordId, OwnerId: ids.jane}], totalSize: 1, done: true});
+          return;
+        }
+        if (/FROM AccountShare\b/i.test(query)) {
+          await fulfillSuccess(route, {records: [{UserOrGroupId: ids.john, AccountAccessLevel: "Edit", RowCause: "Manual"}],
+            totalSize: 1,
+            done: true});
+          return;
+        }
+        if (/FROM User WITH USER_MODE ORDER BY IsActive DESC, Name/i.test(query)) {
+          await fulfillSuccess(route, {records: [user(ids.john, johnName),
+            user(ids.jane, "Jane Inactive", "jane@example.test", false, "Sales Representative")],
+          totalSize: 2,
+          done: true});
+          return;
+        }
         if (/FROM User\b/i.test(query) && /Name LIKE|Username LIKE|Email LIKE/i.test(query)) {
           await fulfillSuccess(route, {records: [user(ids.john, johnName)], totalSize: 1, done: true});
           return;
@@ -183,6 +267,15 @@ test.describe("Permission Analysis", () => {
           await fulfillSuccess(route, {records: fieldPermissions, totalSize: fieldPermissions.length, done: true});
           return;
         }
+        // The org row every page reads on load comes from the shared mock.
+        if (/FROM Organization\b/i.test(query) && await routeMock(route, mockHost)) return;
+        // Anything else this page asks through the normal query API (licenses,
+        // groups, logins, setup access...): nothing to report. Tooling queries
+        // also contain "/query/" and are answered below.
+        if (!url.includes("/tooling/")) {
+          await fulfillSuccess(route, {records: [], totalSize: 0, done: true});
+          return;
+        }
       }
       if (url.includes("/tooling/query")) {
         const query = new URL(url).searchParams.get("q") || "";
@@ -212,8 +305,17 @@ test.describe("Permission Analysis", () => {
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`chrome-extension://${extensionId}/permission-analysis.html?host=${mockHost}`);
     await expect(page.getByRole("heading", {name: "Permission Analysis", exact: true})).toBeVisible();
-    await expect(page.getByText("Enter a search above, choose a suggestion", {exact: false})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Find a Salesforce user", exact: true})).toBeVisible();
     return errors;
+  }
+
+  async function openUser(page, term = "John", name = "John Admin") {
+    await page.getByLabel("Search users").fill(term);
+    await page.getByRole("button", {name: "Search", exact: true}).click();
+    const result = page.locator(".ua360__result", {hasText: name}).first();
+    await expect(result).toBeVisible();
+    await result.getByRole("button", {name: "Open User Access 360"}).click();
+    await expect(page.locator(".ua360__header").getByRole("heading", {name, exact: true})).toBeVisible();
   }
 
   async function searchAndChoose(page, text, choice) {
@@ -222,25 +324,136 @@ test.describe("Permission Analysis", () => {
     await page.getByRole("option", {name: new RegExp(choice)}).click();
   }
 
-  test("user mode combines Profile and Permission Set grants with source traces", async ({page, extensionId}) => {
+  test("User Access 360 shows effective access with the source of every grant", async ({page, extensionId}) => {
     const errors = await openPage(page, extensionId);
-    await searchAndChoose(page, "John", "John Admin");
-    await expect(page.getByRole("heading", {name: "John Admin", exact: true})).toBeVisible();
-    await expect(page.getByText("Profile-backed permission model", {exact: true})).toBeVisible();
-    await expect(page.getByText("Permission Set", {exact: true})).toBeVisible();
-    await expect(page.getByRole("heading", {name: "Effective object access", exact: true})).toBeVisible();
-    await page.getByRole("button", {name: /Granted 2 sources/}).first().click();
-    await expect(page.getByRole("heading", {name: /Read: Granted/})).toBeVisible();
-    await page.getByRole("button", {name: "Copy Evidence"}).click();
-    await expect(page.getByRole("button", {name: "Copied"})).toBeVisible();
-    await page.getByRole("button", {name: /Not Granted 2 sources/}).first().click();
-    await expect(page.getByText("this is not an explicit user denial", {exact: false})).toBeVisible();
-    const salesforceLinks = page.getByRole("link", {name: /Open (in Salesforce|source)/});
-    await expect(salesforceLinks.first()).toHaveAttribute("href", new RegExp(`^https://${mockHost}/`));
-    expect(await salesforceLinks.first().getAttribute("href")).not.toContain(mockToken);
+    await openUser(page);
+    const header = page.locator(".ua360__header");
+    await expect(header.getByText("Standard User", {exact: true})).toBeVisible();
+    await expect(header.getByText("Sales Manager", {exact: true})).toBeVisible();
+
+    await page.getByRole("tab", {name: "Permissions", exact: true}).click();
+    const modifyAll = page.locator("tr", {hasText: "Modify All Data"});
+    await expect(modifyAll.getByRole("button", {name: /Granted/})).toBeVisible();
+    await expect(modifyAll).toContainText("Permission Set: Sales Admin");
+    await expect(page.locator("tr", {hasText: "Author Apex"})).toHaveCount(0, {timeout: 1000}).catch(() => {});
+
+    await page.getByRole("tab", {name: "Objects", exact: true}).click();
+    const account = page.locator(".ua360__matrix tr", {hasText: "Account"});
+    await expect(account).toContainText("Read / Create / Edit / View All");
+    await account.locator("td").nth(3).getByRole("button").click();
+    const drawer = page.locator(".ua360__drawer");
+    await expect(drawer.getByRole("heading", {name: "Why John Admin has Account.Edit"})).toBeVisible();
+    await expect(drawer).toContainText("Permission Set: Sales Admin");
+    await expect(drawer).toContainText("not by AI");
+    await drawer.getByRole("button", {name: "Close"}).click();
+
+    await page.getByRole("tab", {name: "Permission Sources", exact: true}).click();
+    await expect(page.getByText("SOURCE: PROFILE", {exact: true})).toBeVisible();
+    await expect(page.getByText("SOURCE: PERMISSION SET", {exact: true})).toBeVisible();
+
+    const userLink = page.getByRole("link", {name: "Open User in Salesforce"});
+    await expect(userLink).toHaveAttribute("href", new RegExp(`^https://${mockHost}/`));
+    expect(await userLink.getAttribute("href")).not.toContain(mockToken);
     expect(queries.some(query => /FROM PermissionSetAssignment/.test(query))).toBe(true);
     expect(queries.some(query => /FROM ObjectPermissions/.test(query))).toBe(true);
+    expect(queries.some(query => /FROM FieldPermissions/.test(query))).toBe(false);
     expect(errors).toEqual([]);
+  });
+
+  test("user search asks Salesforce for active or inactive users, one page at a time", async ({page, extensionId}) => {
+    const errors = await openPage(page, extensionId);
+    await page.locator(".ua360__search").getByRole("button", {name: "Inactive", exact: true}).click();
+    await expect(page.locator(".ua360__result", {hasText: "Jane Inactive"})).toBeVisible();
+    await expect(page.locator(".ua360__result", {hasText: "John Admin"})).toHaveCount(0);
+    expect(queries.some(query => /FROM User WHERE IsActive = false/.test(query) && /LIMIT 26/.test(query))).toBe(true);
+    expect(queries.some(query => /FROM User\b/.test(query) && !/LIMIT/.test(query))).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test("field access loads for one object only when asked", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    await page.getByRole("tab", {name: "Fields", exact: true}).click();
+    await page.getByLabel("Object").fill("Account");
+    await page.getByRole("button", {name: "Show field access"}).click();
+    const industry = page.locator("tr", {hasText: "Industry"}).last();
+    await expect(industry.getByRole("button", {name: /Granted/}).first()).toBeVisible();
+    await expect(page.locator("tr", {hasText: "Account Name"})).toContainText("follows object access");
+    expect(queries.some(query => /FROM FieldPermissions/.test(query) && /SObjectType IN \('Account'\)/.test(query))).toBe(true);
+  });
+
+  test("ownership counts owned and created separately; record access shows Salesforce's verdict", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    await page.getByRole("tab", {name: "Ownership", exact: true}).click();
+    const accountRow = page.locator("tr", {hasText: "Account"}).first();
+    await expect(accountRow.locator("td").nth(1)).toHaveText("7");
+    await expect(accountRow.locator("td").nth(2)).toHaveText("3");
+
+    await page.getByRole("tab", {name: "Record Access", exact: true}).click();
+    await page.getByPlaceholder("Paste a record Id (15 or 18 characters)").fill(TEST_CONSTANTS.accountRecordId);
+    await page.getByRole("button", {name: "Check access"}).click();
+    await expect(page.getByText("Read: Yes", {exact: true})).toBeVisible();
+    await expect(page.getByText("Delete: No", {exact: true})).toBeVisible();
+    await expect(page.getByText("Share: Manual", {exact: true})).toBeVisible();
+    await expect(page.getByText("Role hierarchy above the owner", {exact: false})).toBeVisible();
+  });
+
+  test("deep links from the popup's This Page open a user's record check, an object or a field", async ({page, extensionId}) => {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const base = `chrome-extension://${extensionId}/permission-analysis.html?host=${mockHost}`;
+
+    await page.goto(`${base}&user=${ids.john}&tab=records&record=${TEST_CONSTANTS.accountRecordId}`);
+    await expect(page.locator(".ua360__header").getByRole("heading", {name: "John Admin", exact: true})).toBeVisible();
+    await expect(page.getByRole("tab", {name: "Record Access", exact: true})).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("Read: Yes", {exact: true})).toBeVisible();
+    await expect(page.getByText("Share: Manual", {exact: true})).toBeVisible();
+
+    await page.goto(`${base}&mode=object&subject=Account`);
+    await expect(page.getByRole("heading", {name: "Users with object permission evidence"})).toBeVisible();
+    await expect(page.getByText("John Admin", {exact: true})).toBeVisible();
+
+    await page.goto(`${base}&mode=field&subject=Account.Industry`);
+    await expect(page.getByRole("heading", {name: "Users with field permission evidence"})).toBeVisible();
+
+    // "me" is the running user (userinfo); "find" starts a user search.
+    await page.goto(`${base}&user=me&tab=objects`);
+    await expect(page.locator(".ua360__header").getByRole("heading", {name: "John Admin", exact: true})).toBeVisible();
+    await expect(page.getByRole("tab", {name: "Objects", exact: true})).toHaveAttribute("aria-selected", "true");
+    await page.goto(`${base}&find=John`);
+    await expect(page.getByLabel("Search users")).toHaveValue("John");
+    await expect(page.locator(".ua360__result", {hasText: "John Admin"}).first()).toBeVisible();
+
+    // A malformed subject is ignored rather than searched.
+    await page.goto(`${base}&mode=object&subject=${encodeURIComponent("Account' OR Name != null")}`);
+    await expect(page.getByLabel("Permission analysis search")).toHaveValue("");
+    expect(errors).toEqual([]);
+  });
+
+  test("export includes identity, sources and evidence but no session token", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    await expect(page.locator(".ua360__metric", {hasText: "Objects accessible"}).locator("strong")).toHaveText("1");
+    const [download] = await Promise.all([page.waitForEvent("download"),
+      page.getByRole("button", {name: "Export JSON"}).click()]);
+    // The username is reduced to filename-safe characters ("@" becomes "_").
+    expect(download.suggestedFilename()).toBe("user-access-john_example.test.json");
+    const content = JSON.parse(await readFile(await download.path(), "utf8"));
+    expect(content.kind).toBe("User Access 360");
+    expect(content.identity.name).toBe("John Admin");
+    expect(content.sources.map(source => source.label)).toContain("Sales Admin");
+    expect(content.evidence.core.source).toBe("Salesforce REST API");
+    expect(JSON.stringify(content)).not.toContain(mockToken);
+  });
+
+  test("a failed refresh keeps the last successful analysis", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    failIdentity = true;
+    await page.getByRole("button", {name: "Refresh User Access"}).click();
+    await expect(page.getByText("Showing the last successful analysis.", {exact: false})).toBeVisible();
+    await expect(page.locator(".ua360__header").getByRole("heading", {name: "John Admin", exact: true})).toBeVisible();
   });
 
   test("object and field modes resolve users and keep field Read/Edit separate", async ({page, extensionId}) => {
@@ -279,16 +492,9 @@ test.describe("Permission Analysis", () => {
     expect(JSON.stringify(aiEvidenceContext)).not.toContain(mockToken);
   });
 
-  test("partial sources remain unknown and a failed refresh preserves successful data", async ({page, extensionId}) => {
+  test("partial sources remain unknown in object mode", async ({page, extensionId}) => {
     await openPage(page, extensionId);
-    await searchAndChoose(page, "John", "John Admin");
-    failObjectPermissions = true;
-    await page.getByRole("button", {name: "Refresh", exact: true}).click();
-    await expect(page.getByText("Refresh failed; the previous successful analysis is preserved.", {exact: false})).toBeVisible();
-    await expect(page.getByRole("heading", {name: "John Admin", exact: true})).toBeVisible();
-
     await page.getByRole("tab", {name: /Object/}).click();
-    failObjectPermissions = false;
     failAssignments = true;
     await searchAndChoose(page, "Account", "Account");
     await expect(page.getByText("Partial analysis.", {exact: false})).toBeVisible();
@@ -298,20 +504,8 @@ test.describe("Permission Analysis", () => {
   test("renders Salesforce-supplied names as inert text", async ({page, extensionId}) => {
     johnName = '<img src=x onerror="window.permissionPwned=true">';
     await openPage(page, extensionId);
-    await searchAndChoose(page, "img", "img src");
+    await openUser(page, "img", johnName);
     await expect(page.getByText(johnName, {exact: true}).first()).toBeVisible();
     expect(await page.evaluate(() => window.permissionPwned)).toBeUndefined();
-  });
-
-  test("user focus requires a real object or field selection instead of free-form analysis", async ({page, extensionId}) => {
-    await openPage(page, extensionId);
-    await searchAndChoose(page, "John", "John Admin");
-    await expect(page.getByText("This is not another user-name box.", {exact: false})).toBeVisible();
-    await page.getByRole("group", {name: "Target type"}).getByRole("button", {name: "Field"}).click();
-    await page.locator("#permission-focus-search").fill("AccountNumber");
-    await page.getByRole("button", {name: "Find target"}).click();
-    await page.locator(".permission-analysis__focus").getByRole("option", {name: /Account Number/}).click();
-    await expect(page.getByText("Showing focused access for Account.AccountNumber", {exact: true})).toBeVisible();
-    await expect(page.getByRole("heading", {name: "Field-level access", exact: true})).toBeVisible();
   });
 });

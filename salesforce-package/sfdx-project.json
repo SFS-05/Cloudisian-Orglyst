@@ -1,0 +1,16 @@
+{
+  "packageDirectories": [
+    {
+      "path": "force-app",
+      "default": true,
+      "package": "Inspector AI Connect",
+      "versionName": "Inspector AI Connect",
+      "versionNumber": "1.0.0.NEXT",
+      "versionDescription": "Login app (External Client App) for Salesforce Inspector AI."
+    }
+  ],
+  "name": "inspector-ai-connect",
+  "namespace": "",
+  "sfdcLoginUrl": "https://login.salesforce.com",
+  "sourceApiVersion": "67.0"
+}

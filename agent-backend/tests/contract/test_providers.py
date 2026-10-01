@@ -40,7 +40,7 @@ async def test_provider_wire_contract(provider_type, path, payload):
         provider = provider_type(client, "http://localhost", "test-model", 1, 4096, 64)
         result = await provider.chat((ChatMessage(role="system", content="test policy"),))
         assert result.text == "unverified explanation" and result.verified is False
-        assert not provider.capabilities.tool_calling
+        assert provider.capabilities.tool_calling is (provider_type is OllamaProvider)
         assert not provider.capabilities.streaming
 
 
@@ -89,6 +89,10 @@ async def test_cancellation_propagates():
 )
 async def test_readiness_matches_explicit_model(kind, path, payload):
     def handle(request):
+        if kind == "ollama" and request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["tools"]})
+        if kind == "ollama" and request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": []})
         assert request.method == "GET" and request.url.path == path
         return httpx.Response(200, json=payload)
 
@@ -125,3 +129,40 @@ async def test_model_tool_calls_cannot_execute(provider_type, payload):
         provider = provider_type(client, "http://localhost", "test-model", 1, 4096, 64)
         with pytest.raises(LLMUnavailableError):
             await provider.chat((ChatMessage(role="user", content="q"),))
+
+
+async def test_ollama_warm_up_loads_the_model_with_keep_alive_and_never_raises():
+    import json as _json
+
+    import httpx as _httpx
+
+    from app.llm.ollama import OllamaProvider
+
+    seen: list[dict[str, object]] = []
+
+    def handle(request: _httpx.Request) -> _httpx.Response:
+        seen.append({"path": request.url.path, **_json.loads(request.content)})
+        return _httpx.Response(200, json={"model": "m", "done": True})
+
+    async with _httpx.AsyncClient(transport=_httpx.MockTransport(handle)) as client:
+        provider = OllamaProvider(client, "http://ollama.test", "m", 2, 65536, 64)
+        provider.keep_alive = "45m"
+        await provider.warm()
+    assert seen == [
+        {
+            "path": "/api/chat",
+            "model": "m",
+            "messages": [],
+            "stream": False,
+            "think": False,
+            "keep_alive": "45m",
+            # Same runner options as real requests, so the first question does not reload.
+            "options": {"num_ctx": provider.context_tokens, "temperature": 0},
+        }
+    ]
+
+    def down(request: _httpx.Request) -> _httpx.Response:
+        raise _httpx.ConnectError("offline", request=request)
+
+    async with _httpx.AsyncClient(transport=_httpx.MockTransport(down)) as client:
+        await OllamaProvider(client, "http://ollama.test", "m", 2, 65536, 64).warm()

@@ -640,6 +640,42 @@ async def test_list_metadata_lists_components(context, connection):
     assert result.components[0].manageable_state == "unmanaged"
 
 
+async def test_read_flow_projects_elements_and_references(context, connection):
+    def handle(request):
+        assert b"readMetadata" in request.content
+        assert b"<met:type>Flow</met:type>" in request.content
+        assert b"<met:fullNames>AddCaseComment</met:fullNames>" in request.content
+        return httpx.Response(
+            200,
+            text=soap(
+                "<readMetadataResponse><result><records>"
+                "<fullName>AddCaseComment</fullName><label>Add Case Comment</label>"
+                "<description>Adds a comment to a Case.</description>"
+                "<processType>AutoLaunchedFlow</processType><status>Active</status>"
+                "<apiVersion>66.0</apiVersion>"
+                "<start><object>Case</object><triggerType>RecordAfterSave</triggerType>"
+                "<connector><targetReference>Create_Comment</targetReference></connector></start>"
+                "<recordCreates><name>Create_Comment</name><label>Create comment</label>"
+                "<object>CaseComment</object></recordCreates>"
+                "<variables><name>recordId</name><dataType>String</dataType>"
+                "<isInput>true</isInput></variables>"
+                "</records></result></readMetadataResponse>"
+            ),
+        )
+
+    _, _, _, meta = build(handle, connection)
+    result = await meta.read_flow(context, connection, "AddCaseComment")
+
+    assert result.full_name == "AddCaseComment"
+    assert result.label == "Add Case Comment"
+    assert result.process_type == "AutoLaunchedFlow"
+    assert result.element_counts == {"recordCreates": 1, "variables": 1}
+    assert result.start["object"] == "Case"
+    assert "CaseComment" in result.references
+    assert result.elements[0]["name"] == "Create_Comment"
+    assert result.coverage is Coverage.COMPLETE
+
+
 async def test_metadata_soap_fault_is_generic(context, connection):
     def handle(request):
         return httpx.Response(

@@ -108,10 +108,32 @@ test.describe("Dependencies Explorer", () => {
     await expect(analyzeBtn).toBeEnabled();
   });
 
+  test("Explains both dependency directions after analysis", async ({page, extensionId}) => {
+    await initDependenciesExplorerPage(page, extensionId, "ApexClass");
+
+    await page.locator(".dep-dropdown-trigger").click();
+    await page.locator(".dep-dropdown-item:has-text('SalesforceInspectorTest')").click();
+    await page.getByRole("button", {name: "Analyze Dependencies"}).click();
+    await page.waitForSelector(".dep-loading", {state: "detached", timeout: 10000}).catch(() => {});
+
+    const directionTabs = page.getByRole("tablist", {name: "Dependency direction"});
+    await expect(directionTabs.getByRole("tab", {name: /Used By/})).toBeVisible();
+    await expect(directionTabs.getByRole("tab", {name: /Depends On/})).toBeVisible();
+    await expect(directionTabs).toContainText("What could be affected if this component changes");
+    await expect(directionTabs).toContainText("What this component needs in order to work");
+  });
+
   test("Welcome message when no analysis run", async ({page, extensionId}) => {
     await initDependenciesExplorerPage(page, extensionId, "ApexClass");
 
+    await expect(page.getByRole("heading", {name: "Dependencies Explorer", exact: true})).toBeVisible();
+    await expect(page.getByLabel("Metadata type")).toBeVisible();
+    await expect(page.getByRole("combobox", {name: "Salesforce component"})).toBeVisible();
+    await expect(page.locator(".dep-relationship-guide")).toContainText("Used By");
+    await expect(page.locator(".dep-relationship-guide")).toContainText("Depends On");
     await expect(page.locator("text=Welcome to the Dependencies Explorer!")).toBeVisible();
     await expect(page.locator("text=Select a metadata type and item to analyze")).toBeVisible();
+    await expect(page.locator(".dep-empty-steps")).toContainText("Choose");
+    await expect(page.locator(".dep-empty-steps")).toContainText("Understand");
   });
 });

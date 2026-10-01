@@ -504,9 +504,7 @@ test.describe("Flow Intelligence", () => {
     await expect(page.locator("#flow-panel-dependencies")).toContainText("did not expose its implementation metadata");
     await page.getByRole("tab", {name: "Risks"}).click();
     await expect(page.locator("#flow-panel-risks")).toContainText("Deterministic findings are unavailable.");
-    await page.getByRole("tab", {name: "Source"}).click();
-    await expect(page.locator("#flow-panel-source")).toContainText("Flow source metadata is unavailable.");
-    await expect(page.getByRole("button", {name: "Download"})).toHaveCount(0);
+    await expect(page.getByRole("tab", {name: "Source"})).toHaveCount(0);
     await expect(page.getByRole("button", {name: "Explain Flow"})).toBeDisabled();
 
     const openSetup = page.getByRole("link", {name: "Open Flows Setup"});
@@ -544,8 +542,13 @@ test.describe("Flow Intelligence", () => {
     await page.getByRole("tab", {name: "Tree"}).click();
     await expect(page.locator("#flow-panel-tree")).toContainText("Route Account");
     await page.getByRole("tab", {name: "Dependencies"}).click();
-    await expect(page.locator("#flow-panel-dependencies")).toContainText("Depends On · NATIVE");
-    await expect(page.locator("#flow-panel-dependencies")).toContainText("Account · NATIVE");
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("Selected Flow depends on");
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("Salesforce native");
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("Account");
+    await expect(page.locator("#flow-panel-dependencies")).toContainText("Custom Object");
+    await page.locator("#flow-panel-dependencies summary").filter({hasText: "Account"}).first().click();
+    await expect(page.locator("#flow-panel-dependencies")).toContainText(
+      "The selected Flow Test_Flow references Custom Object Account.");
     await page.getByRole("tab", {name: "Impact"}).click();
     await expect(page.locator("#flow-panel-impact")).toContainText("FlowCaller");
     await page.getByRole("tab", {name: "Risks"}).click();
@@ -553,8 +556,7 @@ test.describe("Flow Intelligence", () => {
     await page.getByRole("tab", {name: "Report"}).click();
     await expect(page.locator(".flow-intelligence__report-output")).toContainText("FLOW REPORT");
     await expect(page.locator(".flow-intelligence__report-output")).toContainText("FlowCaller");
-    await page.getByRole("tab", {name: "Source"}).click();
-    await expect(page.locator(".flow-intelligence__raw")).toContainText("Test_Flow");
+    await expect(page.getByRole("tab", {name: "Source"})).toHaveCount(0);
 
     expect(toolingQueries.some(query => /FROM FlowDefinition\b/.test(query) && /MasterLabel/.test(query))).toBe(true);
     expect(toolingQueries.some(query => /FROM Flow\b/.test(query) && !/\bMetadata\b/.test(query))).toBe(true);

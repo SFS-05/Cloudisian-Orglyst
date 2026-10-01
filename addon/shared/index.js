@@ -36,6 +36,24 @@ export * from "./unused-metadata-service.js";
 // Evidence-first Permission Analysis service
 export * from "./permission-analysis-service.js";
 
+// User Access Intelligence (User Access 360) on the same permission engine
+export * from "./user-access-service.js";
+
+// "This Page": intelligence about the Salesforce page that is open
+export * from "./page-context-service.js";
+
+// Popup navigation: Command (catalog + search) and Monitor
+export * from "./command-catalog.js";
+export * from "./command-search-service.js";
+export * from "./monitor-service.js";
+export * from "./change-tracking.js";
+export * from "./record-preview-service.js";
+export * from "./risk-overview-service.js";
+export * from "./agent-client.js";
+export * from "./utility-catalog.js";
+export * from "./org-explorer-service.js";
+export * from "./investigation-service.js";
+
 // Cross-feature component profile orchestration
 export * from "./metadata-360-service.js";
 

@@ -1,7 +1,7 @@
 /* global React ReactDOM initButton */
 import {sfConn, apiVersion} from "./inspector.js";
 import {
-  SalesforceCapabilityLayer, Metadata360Service, METADATA_360_TYPES, METADATA_360_TYPE_LABELS,
+  SalesforceCapabilityLayer, Metadata360Service, METADATA_360_TYPES, METADATA_360_TYPE_LABELS, findMetadata360Match,
   METADATA_360_UNSUPPORTED_TYPES, PermissionAnalysisService, UnusedMetadataService,
   CacheStore, MemoryStorage, buildMetadata360AIContext, buildAIRequestEnvelope, toDebugString
 } from "./shared/index.js";
@@ -16,6 +16,13 @@ const sfHost = params.get("host");
 const orgName = sfHost?.split(".")[0]?.toUpperCase() || "";
 const RECENT_KEY = `${sfHost || "unknown"}_metadata360Recent`;
 const TABS = ["Overview", "Dependencies", "Used By", "Impact", "Access", "Usage", "Evidence"];
+// Deep links (e.g. from the popup): ?type=<component type>&q=<API name or Id>&tab=<tab>.
+// With a type, the search runs and an exact match opens; a query alone is only filled in.
+const linked = {
+  type: METADATA_360_TYPES.includes(params.get("type")) ? params.get("type") : null,
+  query: (params.get("q") || "").trim().slice(0, 255),
+  tab: TABS.includes(params.get("tab")) ? params.get("tab") : null
+};
 
 function dateTime(value) { return value ? new Date(value).toLocaleString() : "Unavailable"; }
 function typeLabel(type) { return METADATA_360_TYPE_LABELS[type] || type || "Unknown"; }
@@ -141,10 +148,23 @@ class App extends React.Component {
         permissionService,
         unusedService,
         orgId: sfHost,
-        cacheStore})});
+        cacheStore})}, () => this.openLinked());
     } catch (profileError) {
       if (this.mounted) this.setState({profileError});
     }
+  }
+
+  /** Opens the deep-linked component when the search returns exactly it. */
+  openLinked() {
+    // A tab alone (e.g. "Impact Analysis") applies to the first component chosen.
+    this.pendingTab = linked.tab;
+    if (!linked.query) return;
+    this.setState({query: linked.query, type: linked.type || this.state.type}, async () => {
+      if (!linked.type) return;
+      await this.search(false);
+      const match = findMetadata360Match(this.state.results, linked.query);
+      if (match && this.mounted) this.choose(match, linked.tab);
+    });
   }
 
   search = async forceRefresh => {
@@ -183,7 +203,9 @@ class App extends React.Component {
       searchError: null});
   };
 
-  choose = item => {
+  choose = (item, linkedTab = null) => {
+    const tab = linkedTab || this.pendingTab || null;
+    this.pendingTab = null;
     const recent = [item, ...this.state.recent.filter(entry => entry.component.key !== item.component.key)].slice(0, 8);
     saveRecent(recent);
     this.setState({selected: item,
@@ -198,7 +220,10 @@ class App extends React.Component {
       refreshError: null,
       access: null,
       usage: null},
-    () => this.loadProfile(false));
+    async () => {
+      await this.loadProfile(false);
+      if (tab && tab !== "Overview" && this.mounted) this.setTab(tab);
+    });
   };
 
   selectRelated = component => this.choose(relatedItem(component));

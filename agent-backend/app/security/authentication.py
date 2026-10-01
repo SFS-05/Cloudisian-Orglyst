@@ -3,6 +3,7 @@ from typing import Protocol
 
 from app.common.errors import AuthenticationError
 from app.config.settings import Settings
+from app.security.sessions import SessionStore
 from app.security.tenant import TenantContext
 
 
@@ -13,6 +14,39 @@ class Authenticator(Protocol):
 class DenyAuthenticator:
     async def authenticate(self, authorization: str | None) -> TenantContext:
         raise AuthenticationError()
+
+
+def identity_permissions(settings: Settings, *, salesforce_read: bool) -> frozenset[str]:
+    """What an application identity may do; Salesforce still enforces its own permissions."""
+    read_permissions: frozenset[str] = (
+        frozenset(
+            {
+                "salesforce:metadata:read",
+                "salesforce:schema:read",
+                "salesforce:mcp:read",
+                "salesforce:data:read",
+                "salesforce:limits:read",
+            }
+        )
+        if salesforce_read
+        else frozenset()
+    )
+    # Write permissions follow the agent mode, so the identity cannot hold a
+    # capability the policy has not enabled (a second, independent gate).
+    if read_permissions and settings.agent_mode in {"safe_write", "full_agent"}:
+        read_permissions |= {"salesforce:mcp:write"}
+    if read_permissions and settings.agent_mode == "full_agent":
+        read_permissions |= {"salesforce:platform:admin"}
+    return read_permissions | frozenset(
+        {
+            "agent:chat",
+            "backend:status",
+            # Authorizing a Salesforce org is a user action, not a tool
+            # action, so it is granted to the identity rather than
+            # carried by ToolRisk.
+            "salesforce:connect",
+        }
+    )
 
 
 class DevelopmentAuthenticator:
@@ -27,15 +61,8 @@ class DevelopmentAuthenticator:
         self._context = TenantContext(
             tenant_id=settings.dev_tenant_id,
             user_id=settings.dev_user_id,
-            permissions=frozenset(
-                {
-                    "agent:chat",
-                    "backend:status",
-                    # Authorizing a Salesforce org is a user action, not a tool
-                    # action, so it is granted to the identity rather than
-                    # carried by ToolRisk.
-                    "salesforce:connect",
-                }
+            permissions=identity_permissions(
+                settings, salesforce_read=settings.dev_salesforce_read_enabled
             ),
         )
 
@@ -46,3 +73,26 @@ class DevelopmentAuthenticator:
         ):
             raise AuthenticationError()
         return self._context
+
+
+class SalesforceSessionAuthenticator:
+    """Sign in with Salesforce: each session is one Salesforce user in their own org."""
+
+    def __init__(self, settings: Settings, sessions: SessionStore) -> None:
+        if settings.auth_mode != "salesforce":
+            raise ValueError("Salesforce sign-in is not enabled")
+        self._sessions = sessions
+        # Data access is the person's own: Salesforce enforces their profile,
+        # permission sets, sharing and field-level security on every call.
+        self._permissions = identity_permissions(settings, salesforce_read=True)
+
+    async def authenticate(self, authorization: str | None) -> TenantContext:
+        scheme, _, token = (authorization or "").partition(" ")
+        session = self._sessions.resolve(token) if scheme.lower() == "bearer" else None
+        if session is None:
+            raise AuthenticationError()
+        return TenantContext(
+            tenant_id=session.tenant_id,
+            user_id=session.user_id,
+            permissions=self._permissions,
+        )

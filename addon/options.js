@@ -126,10 +126,10 @@ class OptionsTabSelector extends React.Component {
               key: "defaultPopupTab",
               unique: true,
               checkboxes: [
-                {label: "Object", name: "sobject", checked: true},
-                {label: "Users", name: "users"},
-                {label: "Shortcuts", name: "shortcuts"},
-                {label: "Org", name: "org"}
+                {label: "Command", name: "command", checked: true},
+                {label: "Intelligence", name: "intelligence"},
+                {label: "Monitor", name: "monitor"},
+                {label: "Agent", name: "agent"}
               ]}
           },
           {option: Option, props: {type: "toggle", title: "Enable Dynamic Popup Height", key: "popupHeighDynamictMode", default: false, tooltip: "When enabled, the popup height will be dynamically adjusted based on the content."}},
@@ -388,6 +388,28 @@ class OptionsTabSelector extends React.Component {
               key: this.sfHost + "_contextualAiPrompt",
               default: Constants.PromptTemplateContextualAI,
               tooltip: "Developer name of a published Flex Prompt Template with Instructions, EvidenceContext, and UserQuestion free-text inputs."}}
+        ]
+      },
+      {
+        id: "agent",
+        tabTitle: "Agent",
+        title: "Orglyst Agent",
+        description: "Where the popup's Agent section opens the Agent app. The Agent signs in to Salesforce itself; this browser's Salesforce session is never sent to it.",
+        content: [
+          {option: Option,
+            props: {type: "text",
+              title: "Agent app URL",
+              key: "agentAppUrl",
+              placeholder: "http://localhost:5173/",
+              inputSize: "6",
+              tooltip: "http or https only. Your question is passed in the URL fragment, which the browser never sends to a server."}},
+          {option: Option,
+            props: {type: "text",
+              title: "Agent backend URL",
+              key: "agentBackendUrl",
+              placeholder: "http://localhost:8000",
+              inputSize: "6",
+              tooltip: "Where the popup chats with the Agent. Allow this extension there with AGENT_EXTENSION_ORIGINS in agent-backend/.env."}}
         ]
       },
       {
@@ -1257,21 +1279,30 @@ class MultiCheckboxButtonGroup extends React.Component {
     // Load checkboxes from localStorage or default to props.checkboxes
     const storedCheckboxes = localStorage.getItem(this.key) ? JSON.parse(localStorage.getItem(this.key)) : [];
 
-    // Merge checkboxes only if the size is different
-    const mergedCheckboxes = storedCheckboxes.length === props.checkboxes.length
+    // Merge when the options changed: a different count, or the same count with different names
+    // (e.g. Default Popup Tab replacing Objects / Users / Shortcuts / Org with four sections).
+    const sameOptions = storedCheckboxes.length === props.checkboxes.length
+      && props.checkboxes.every((checkbox) => storedCheckboxes.some((item) => item.name === checkbox.name));
+    const mergedCheckboxes = sameOptions
       ? storedCheckboxes
       : this.mergeCheckboxes(storedCheckboxes, props.checkboxes);
 
     this.state = {checkboxes: mergedCheckboxes};
-    if (storedCheckboxes.length !== props.checkboxes.length) {
+    if (!sameOptions) {
       localStorage.setItem(this.key, JSON.stringify(mergedCheckboxes)); // Save the merged state to localStorage
     }
   }
 
-  mergeCheckboxes = (storedCheckboxes, propCheckboxes) => propCheckboxes.map((checkbox) => {
-    const storedCheckbox = storedCheckboxes.find((item) => item.name === checkbox.name);
-    return storedCheckbox || checkbox;
-  });
+  mergeCheckboxes = (storedCheckboxes, propCheckboxes) => {
+    // In a single-choice group, a stored choice wins over the default of a newly added option,
+    // as long as that choice still exists (an old choice that was removed falls back to the default).
+    const hasStoredChoice = this.unique && storedCheckboxes.some((item) => item.checked
+      && propCheckboxes.some((checkbox) => checkbox.name === item.name));
+    return propCheckboxes.map((checkbox) => {
+      const storedCheckbox = storedCheckboxes.find((item) => item.name === checkbox.name);
+      return storedCheckbox || (hasStoredChoice ? {...checkbox, checked: false} : checkbox);
+    });
+  };
 
   handleCheckboxChange = (event) => {
     const {name, checked} = event.target;

@@ -101,11 +101,14 @@ nav:
       - Donate: donate.md
       - Developer Notes: dev-notes.md
 
+  - AI Agent Demo: demo.md
+
   - Architecture:
       - Overview: architecture/index.md
       - Baseline: architecture/architecture-baseline.md
       - Phase 1 — Shared Foundation: architecture/phase1-foundation.md
       - Flow Intelligence: architecture/flow-intelligence.md
+      - Advanced Local Intelligence and AI Agent Roadmap: architecture/advanced-local-intelligence-roadmap.md
       - Feature Dependency Map: architecture/feature-dependency-map.md
       - Salesforce API Capability Map: architecture/salesforce-api-capability-map.md
       - Storage Map: architecture/storage-map.md

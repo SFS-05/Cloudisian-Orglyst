@@ -1,8 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
+from app.api.routes.auth import _browser_completion_page
 from app.api.schemas import ChatResponse, ErrorResponse
 from app.common import errors
+from app.config.settings import Settings
 from app.main import create_app
 
 
@@ -17,15 +20,26 @@ def test_openapi_version_and_strict_request(settings):
             "/ready",
             "/api/v1/health",
             "/api/v1/agent/chat",
+            "/api/v1/agent/status",
+            "/api/v1/agent/model-check",
+            "/api/v1/agent/capabilities",
+            "/api/v1/agent/actions/{action_id}/confirm",
+            "/api/v1/agent/actions/{action_id}/cancel",
+            "/api/v1/agent/platform/discover",
+            "/api/v1/agent/metadata/{object_name}",
             "/api/v1/auth/salesforce/start",
             "/api/v1/auth/salesforce/callback",
             "/api/v1/auth/salesforce/connections",
             "/api/v1/auth/salesforce/connections/{connection_id}",
             "/api/v1/auth/salesforce/disconnect/{connection_id}",
+            "/api/v1/auth/salesforce/mode",
+            "/api/v1/auth/salesforce/login",
+            "/api/v1/auth/salesforce/session",
+            "/api/v1/auth/salesforce/logout",
         }
         request = schema["components"]["schemas"]["ChatRequest"]
         assert request["additionalProperties"] is False
-        assert set(request["properties"]) == {"message"}
+        assert set(request["properties"]) == {"message", "conversation_id"}
         response = client.post(
             "/api/v1/agent/chat",
             json={"message": "q"},
@@ -80,3 +94,32 @@ def test_unexpected_error_sanitized(settings):
         assert response.status_code == 500
         assert "private-token" not in response.text
         ErrorResponse.model_validate(response.json())
+
+
+def test_standalone_demo_cors_is_exact_and_oauth_completion_has_fixed_target(settings):
+    with TestClient(create_app(settings)) as client:
+        allowed = client.options(
+            "/api/v1/agent/status",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization",
+            },
+        )
+        assert allowed.headers["access-control-allow-origin"] == "http://localhost:5173"
+        denied = client.options(
+            "/api/v1/agent/status",
+            headers={"Origin": "http://evil.test", "Access-Control-Request-Method": "GET"},
+        )
+        assert "access-control-allow-origin" not in denied.headers
+        page = _browser_completion_page(settings)
+        body = bytes(page.body).decode()
+        assert "postMessage" in body and '"http://localhost:5173"' in body
+        assert "salesforce-oauth-connected" in body
+        assert "callbackUrl" not in body and "*" not in body
+
+
+def test_demo_origin_rejects_wildcards_and_non_loopback():
+    for origin in ("*", "https://localhost:5173", "http://example.com:5173"):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, demo_origins=(origin,))

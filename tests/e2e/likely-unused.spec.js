@@ -11,6 +11,14 @@ test.describe("Likely Unused Metadata", () => {
   let aiEvidenceContext;
 
   const records = {
+    CustomObject: [{
+      Id: "01I000000000001",
+      DeveloperName: "Invoice__c",
+      MasterLabel: "Invoice",
+      NamespacePrefix: null,
+      DeploymentStatus: "Deployed",
+      ManageableState: "unmanaged"
+    }],
     CustomField: [{Id: "00N000000000001", DeveloperName: "Legacy__c", TableEnumOrId: "Account", NamespacePrefix: null}],
     Flow: [{DurableId: "300000000000001",
       ApiName: "Order_Flow",
@@ -87,7 +95,7 @@ test.describe("Likely Unused Metadata", () => {
       }
       if (url.includes("/tooling/query")) {
         const query = decodeURIComponent((url.split("q=")[1] || "").split("&")[0]);
-        const type = ["CustomField", "ApexClass", "ApexTrigger", "ValidationRule", "Layout"]
+        const type = ["CustomObject", "CustomField", "ApexClass", "ApexTrigger", "ValidationRule", "Layout"]
           .find(name => new RegExp(`FROM ${name}\\b`, "i").test(query));
         if (type) {
           inventoryRequests += 1;
@@ -108,26 +116,22 @@ test.describe("Likely Unused Metadata", () => {
           await fulfillSuccess(route, {records: dependencies, totalSize: dependencies.length, done: true});
           return;
         }
-        if (/FROM CustomObject\b/i.test(query)) {
-          await fulfillSuccess(route, {records: [], totalSize: 0, done: true});
-          return;
-        }
       }
       if (await routeMock(route, mockHost)) return;
       await route.continue();
     });
   });
 
-  async function openPage(page, extensionId) {
+  async function openPage(page, extensionId, expectedCount = 7) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`chrome-extension://${extensionId}/likely-unused.html?host=${mockHost}`);
     await expect(page.getByRole("heading", {name: "Likely Unused Metadata", exact: true})).toBeVisible();
-    await expect(page.getByText("6 matching components", {exact: false})).toBeVisible();
+    await expect(page.getByText(`${expectedCount} matching components`, {exact: false})).toBeVisible();
     return errors;
   }
 
-  test("loads six live metadata types and renders explainable classifications", async ({page, extensionId}) => {
+  test("loads seven live metadata types and renders explainable classifications", async ({page, extensionId}) => {
     const errors = await openPage(page, extensionId);
     await expect(page.getByText("Account.Legacy__c", {exact: true}).first()).toBeVisible();
     await page.getByText("Account.Legacy__c", {exact: true}).first().click();
@@ -149,13 +153,18 @@ test.describe("Likely Unused Metadata", () => {
     expect(aiRequests).toBe(1);
     expect(JSON.stringify(aiEvidenceContext)).not.toContain(mockToken);
     await expect(page.getByRole("button", {name: "Deep Analysis"})).toBeVisible();
-    expect(inventoryRequests).toBeGreaterThanOrEqual(6);
+    expect(inventoryRequests).toBeGreaterThanOrEqual(7);
     expect(errors).toEqual([]);
   });
 
   test("search and filters operate locally without new Salesforce requests", async ({page, extensionId}) => {
     await openPage(page, extensionId);
     const initialRequests = inventoryRequests;
+    const typeFilter = page.locator(".likely-unused__field").filter({hasText: "Type"}).locator("select");
+    await typeFilter.selectOption("CustomObject");
+    await expect(page.getByText("Invoice", {exact: true}).first()).toBeVisible();
+    await expect(page.getByText("1 matching components", {exact: false})).toBeVisible();
+    await typeFilter.selectOption("All");
     await page.getByPlaceholder("Search metadata...").fill("legacy check");
     await expect(page.getByText("1 matching components", {exact: false})).toBeVisible();
     await expect(page.getByText("Account.Legacy Check", {exact: true}).first()).toBeVisible();
@@ -179,7 +188,25 @@ test.describe("Likely Unused Metadata", () => {
     failRefresh = true;
     await page.getByRole("button", {name: "Refresh Analysis"}).click();
     await expect(page.getByText("Refresh failed; the previous successful analysis is preserved.", {exact: false})).toBeVisible();
-    await expect(page.getByText("6 matching components", {exact: false})).toBeVisible();
+    await expect(page.getByText("7 matching components", {exact: false})).toBeVisible();
+  });
+
+  test("a 627-component org finishes local persistence and displays the completed report", async ({page, extensionId}) => {
+    const originalClasses = records.ApexClass;
+    records.ApexClass = Array.from({length: 621}, (_, index) => ({
+      Id: `01p${String(index).padStart(12, "0")}`,
+      Name: `InventoryClass_${index}`,
+      NamespacePrefix: null,
+      Status: "Active"
+    }));
+    try {
+      const errors = await openPage(page, extensionId, 627);
+      await expect(page.getByText("627 matching components", {exact: false})).toBeVisible();
+      await expect(page.getByText("Saving the completed analysis locally...", {exact: true})).toBeHidden();
+      expect(errors).toEqual([]);
+    } finally {
+      records.ApexClass = originalClasses;
+    }
   });
 
   test("React renders malicious metadata labels as inert text", async ({page, extensionId}) => {

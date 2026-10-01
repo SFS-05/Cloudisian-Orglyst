@@ -15,7 +15,7 @@ def create_provider(settings: Settings, client: httpx.AsyncClient) -> LLMProvide
     origin = (
         settings.ollama_base_url if settings.llm_provider == "ollama" else settings.vllm_base_url
     )
-    return provider(
+    result = provider(
         client,
         origin,
         settings.llm_model,
@@ -24,3 +24,10 @@ def create_provider(settings: Settings, client: httpx.AsyncClient) -> LLMProvide
         settings.max_output_tokens,
         settings.llm_api_key,
     )
+
+    if isinstance(result, OllamaProvider):
+        result.fallback_model = settings.llm_fallback_model
+        result.context_tokens = settings.llm_context_tokens
+        result.think = settings.llm_think
+        result.keep_alive = settings.llm_keep_alive
+    return result

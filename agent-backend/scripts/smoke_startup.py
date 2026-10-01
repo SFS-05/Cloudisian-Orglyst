@@ -36,7 +36,7 @@ def main() -> None:
     import tempfile
 
     with (
-        tempfile.TemporaryDirectory() as working,
+        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as working,
         subprocess.Popen(
             command,
             cwd=working,

@@ -5,6 +5,8 @@ node_modules/
 temp/
 *.bak
 npm-debug.log
+agent-backend/backend.stdout.log
+agent-backend/backend.stderr.log
 target/
 .idea/
 yarn.lock
@@ -24,3 +26,20 @@ tests/coverage/
 
 # Local test constants (contains org credentials)
 tests/e2e/test-constants.local.js
+.pytest-all/
+.pytest-final/
+.pytest-tmp/
+
+# Local test output and caches
+agent-backend/.pytest-*/
+agent-backend/.pytest_cache/
+agent-backend/.tmp/
+
+# Local secrets and AI tool state
+.qwen/
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example

@@ -41,6 +41,59 @@ const SAFE_METADATA_RETRY_METHODS = new Set([
   "describeMetadata", "readMetadata", "listMetadata", "checkRetrieveStatus", "checkDeployStatus"
 ]);
 
+// Permissions* fields per PermissionSet query: keeps the GET URL well under
+// Salesforce's limit even with 200 Ids in the same statement.
+const SYSTEM_PERMISSION_FIELD_CHUNK = 80;
+
+const USER_SEARCH_FIELDS = Object.freeze([
+  "Name", "Username", "Email", "Alias", "FederationIdentifier", "Profile.Name", "UserRole.Name", "Profile.UserLicense.Name"
+]);
+const USER_LIST_FIELDS = "Id, Name, FirstName, LastName, Username, Email, Alias, FederationIdentifier, IsActive, UserType, "
+  + "ProfileId, Profile.Name, Profile.UserLicense.Name, UserRoleId, UserRole.Name, LastLoginDate";
+const USER_IDENTITY_FIELDS = `${USER_LIST_FIELDS}, CommunityNickname, ManagerId, Manager.Name, Department, Title, `
+  + "CompanyName, Division, LocaleSidKey, LanguageLocaleKey, TimeZoneSidKey, EmailEncodingKey, CreatedDate, "
+  + "CreatedBy.Name, LastModifiedDate, LastModifiedBy.Name";
+const USER_IDENTITY_OPTIONAL_FIELDS = "LastPasswordChangeDate, Profile.UserType, UserRole.DeveloperName";
+
+// Allowlisted name lookups for SetupEntityAccess targets. The Id list is
+// appended by the caller: every entry ends with the Id column name.
+const SETUP_ENTITY_QUERIES = Object.freeze({
+  ApexClass: Object.freeze([
+    "SELECT Id, Name, NamespacePrefix, Status FROM ApexClass WHERE Id",
+    "SELECT Id, Name, NamespacePrefix FROM ApexClass WHERE Id"
+  ]),
+  ApexPage: Object.freeze([
+    "SELECT Id, Name, MasterLabel, NamespacePrefix FROM ApexPage WHERE Id",
+    "SELECT Id, Name, NamespacePrefix FROM ApexPage WHERE Id"
+  ]),
+  FlowDefinition: Object.freeze([
+    "SELECT DurableId, ApiName, Label, ProcessType, TriggerType, IsActive, ActiveVersionId, LatestVersionId, "
+      + "NamespacePrefix, LastModifiedDate FROM FlowDefinitionView WHERE DurableId",
+    "SELECT DurableId, ApiName, Label, ProcessType, IsActive, ActiveVersionId, LatestVersionId FROM FlowDefinitionView WHERE DurableId"
+  ]),
+  TabSet: Object.freeze([
+    "SELECT DurableId, DeveloperName, Label, NamespacePrefix, UiType FROM AppDefinition WHERE DurableId",
+    "SELECT DurableId, DeveloperName, Label FROM AppDefinition WHERE DurableId"
+  ]),
+  CustomPermission: Object.freeze([
+    "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix FROM CustomPermission WHERE Id",
+    "SELECT Id, DeveloperName, MasterLabel FROM CustomPermission WHERE Id"
+  ]),
+  ConnectedApplication: Object.freeze([
+    "SELECT Id, Name FROM ConnectedApplication WHERE Id"
+  ])
+});
+
+// Standard objects with an observable share table: object -> share table,
+// parent field and access-level field. Custom objects use <Object>__Share.
+const STANDARD_SHARE_TABLES = Object.freeze({
+  Account: Object.freeze({object: "AccountShare", parentField: "AccountId", levelField: "AccountAccessLevel"}),
+  Opportunity: Object.freeze({object: "OpportunityShare", parentField: "OpportunityId", levelField: "OpportunityAccessLevel"}),
+  Case: Object.freeze({object: "CaseShare", parentField: "CaseId", levelField: "CaseAccessLevel"}),
+  Lead: Object.freeze({object: "LeadShare", parentField: "LeadId", levelField: "LeadAccessLevel"}),
+  Contact: Object.freeze({object: "ContactShare", parentField: "ContactId", levelField: "ContactAccessLevel"})
+});
+
 const SUPPORTED_SYSTEM_PERMISSION_FIELDS = new Set([
   "PermissionsModifyAllData",
   "PermissionsViewAllData",
@@ -79,7 +132,7 @@ const SFCONN_QUERY_OPTIONS = Object.freeze({
  *   calls pass `cacheKey` without their own `cacheStore`.
  */
 export class SalesforceCapabilityLayer {
-  constructor({sfConn = null, apiVersion = null, planner = null, cacheStore = null, diagnostic = null} = {}) {
+  constructor({sfConn = null, apiVersion = null, planner = null, cacheStore = null, diagnostic = null, sfConnDefaults = {}} = {}) {
     if (!sfConn) {
       throw new TypeError("SalesforceCapabilityLayer requires sfConn (the existing connector)");
     }
@@ -88,6 +141,8 @@ export class SalesforceCapabilityLayer {
     this.planner = planner || new RequestPlanner(DEFAULT_PLANNER_LIMITS);
     this.defaultCacheStore = cacheStore || null;
     this.diagnostic = typeof diagnostic === "function" ? diagnostic : null;
+    // Transport options every call carries unless it sets its own (e.g. {forbiddenBanner: false}).
+    this.sfConnDefaults = Object.freeze({...sfConnDefaults});
     // Remember the smallest successful optional-field profile for this org so
     // subsequent calls do not keep sending a query the org has already
     // rejected. Profiles never mask auth/permission failures.
@@ -829,13 +884,14 @@ export class SalesforceCapabilityLayer {
   }
 
   /** Get FieldPermissions only for explicitly supplied permission sets. */
-  getFieldPermissions(permissionSetIds, {fieldApiNames = null, ...options} = {}) {
+  getFieldPermissions(permissionSetIds, {fieldApiNames = null, objectApiNames = null, ...options} = {}) {
     const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
-    const fieldFilter = fieldApiNames == null ? "" : ` AND Field IN (${toSoqlStringList(fieldApiNames, "fieldApiNames")})`;
+    const fieldFilter = (fieldApiNames == null ? "" : ` AND Field IN (${toSoqlStringList(fieldApiNames, "fieldApiNames")})`)
+      + (objectApiNames == null ? "" : ` AND SObjectType IN (${toSoqlStringList(objectApiNames.map(name => requireApiName(name, "objectApiNames", false)), "objectApiNames")})`);
     return this.query(
       "SELECT Id, ParentId, SObjectType, Field, PermissionsRead, PermissionsEdit FROM FieldPermissions "
         + `WHERE ParentId IN (${toSoqlIdList(ids)})${fieldFilter}`,
-      {key: options.key || `field-permissions:${ids.join(",")}:${fieldApiNames ? fieldApiNames.join(",") : "all"}`,
+      {key: options.key || `field-permissions:${ids.join(",")}:${fieldApiNames ? fieldApiNames.join(",") : "all"}:${objectApiNames ? objectApiNames.join(",") : "all"}`,
         ...options}
     );
   }
@@ -911,6 +967,20 @@ export class SalesforceCapabilityLayer {
     const key = options.key || `permission-field-search:${term}:${limit}`;
     const searchFields = term.includes(".") ? ["DurableId", "Label"] : ["QualifiedApiName", "Label"];
     const responses = [];
+    // Object.Field: a custom field's DurableId holds its Id (Account.00N...), not its name, so search the object's fields by name.
+    const qualified = String(searchTerm).trim().match(/^([A-Za-z][A-Za-z0-9_]{0,79})\.([A-Za-z0-9_]{1,80})$/);
+    if (qualified) {
+      try {
+        responses.push(await this._queryToolingWithFieldFallback([
+          "SELECT DurableId, QualifiedApiName, Label, EntityDefinition.QualifiedApiName FROM FieldDefinition "
+            + `WHERE EntityDefinition.QualifiedApiName = '${qualified[1]}' AND QualifiedApiName LIKE '${escapeSoqlLike(qualified[2])}%' `
+            + `ORDER BY QualifiedApiName LIMIT ${limit}`
+        ], {key: `${key}:qualified`, ...options}, "permission-field-search-qualified", "permission-field-search-qualified"));
+      } catch (error) {
+        // The name searches below still run; a cancelled search stops here.
+        if (options.signal?.aborted) throw error;
+      }
+    }
     for (const searchField of searchFields) {
       responses.push(await this._queryToolingWithFieldFallback([
         "SELECT DurableId, QualifiedApiName, Label, EntityDefinition.QualifiedApiName FROM FieldDefinition "
@@ -924,31 +994,105 @@ export class SalesforceCapabilityLayer {
       || `${record.EntityDefinition?.QualifiedApiName || ""}.${record.QualifiedApiName || ""}`);
   }
 
-  getPermissionSetDetails(permissionSetIds, options = {}) {
-    const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
-    const fields = "Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name, "
-      + [...SUPPORTED_SYSTEM_PERMISSION_FIELDS].join(", ");
-    return this._queryNormalWithFieldFallback([
-      `SELECT ${fields}, Type, PermissionSetGroupId FROM PermissionSet WHERE Id IN (${toSoqlIdList(ids)})`,
-      `SELECT ${fields} FROM PermissionSet WHERE Id IN (${toSoqlIdList(ids)})`,
-      "SELECT Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name FROM PermissionSet "
-        + `WHERE Id IN (${toSoqlIdList(ids)})`,
-      `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId FROM PermissionSet WHERE Id IN (${toSoqlIdList(ids)})`
-    ], {key: options.key || `permission-set-details:${ids.join(",")}`, allPages: true, ...options},
-    "permission-set-details", "permission-set-details");
+  getPermissionSetDescribe(options = {}) {
+    return this.rest(`/services/data/v${this.apiVersion}/sobjects/PermissionSet/describe`, {
+      method: "GET",
+      key: options.key || "permission-set-describe",
+      cacheKey: options.cacheKey || "permission-set-describe",
+      maxAgeMs: options.maxAgeMs ?? 60 * 60_000,
+      retryable: true,
+      ...options
+    });
   }
 
-  getProfilePermissionSet(profileId, options = {}) {
+  async getPermissionSetDetails(permissionSetIds, {systemPermissionFields = null, ...options} = {}) {
+    const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
+    const permissionFields = requireSystemPermissionFields(systemPermissionFields);
+    const where = `Id IN (${toSoqlIdList(ids)})`;
+    const base = await this._queryNormalWithFieldFallback(
+      permissionSetIdentityQueries(where),
+      {key: options.key || `permission-set-details:${ids.join(",")}`, allPages: true, ...options},
+      "permission-set-details", "permission-set-details");
+    return this._withSystemPermissionFields(base, permissionFields, options, "permission-set-details");
+  }
+
+  async getProfilePermissionSet(profileId, {systemPermissionFields = null, ...options} = {}) {
     const id = requireSalesforceId(profileId, "profileId");
-    const fields = "Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name, "
-      + [...SUPPORTED_SYSTEM_PERMISSION_FIELDS].join(", ");
+    const permissionFields = requireSystemPermissionFields(systemPermissionFields);
+    const base = await this._queryNormalWithFieldFallback(
+      permissionSetIdentityQueries(`ProfileId = '${id}'`, " LIMIT 1"),
+      {key: options.key || `profile-permission-set:${id}`, ...options},
+      "profile-permission-set", "profile-permission-set");
+    return this._withSystemPermissionFields(base, permissionFields, options, "profile-permission-set");
+  }
+
+  /**
+   * Add PermissionSet system-permission fields to already-retrieved rows.
+   *
+   * The REST query resource is a GET: one query naming every Permissions*
+   * field (about 450 in current orgs) exceeds Salesforce's URL limit and fails
+   * as a whole. Fields are read in chunks by Id instead. A field this org does
+   * not support is isolated by halving its chunk and reported as unavailable;
+   * every other field still loads. Other failures are not masked.
+   */
+  async _withSystemPermissionFields(base, permissionFields, options, keyPrefix) {
+    const records = (base?.records || []).map(record => ({...record}));
+    const byId = new Map(records.filter(record => typeof record.Id === "string").map(record => [record.Id, record]));
+    const unavailable = [];
+    // The caller's request key names the identity query; chunk queries get their own.
+    const queryOptions = {...options};
+    delete queryOptions.key;
+    const ids = [...byId.keys()];
+    for (let offset = 0; offset < ids.length; offset += 200) {
+      const idBatch = ids.slice(offset, offset + 200);
+      for (let start = 0; start < permissionFields.length; start += SYSTEM_PERMISSION_FIELD_CHUNK) {
+        await this._readPermissionFieldChunk(idBatch, permissionFields.slice(start, start + SYSTEM_PERMISSION_FIELD_CHUNK),
+          queryOptions, keyPrefix, byId, unavailable);
+      }
+    }
+    return {...base, records, unavailablePermissionFields: [...new Set(unavailable)]};
+  }
+
+  async _readPermissionFieldChunk(ids, fields, options, keyPrefix, byId, unavailable) {
+    try {
+      const result = await this.query(
+        `SELECT Id, ${fields.join(", ")} FROM PermissionSet WHERE Id IN (${toSoqlIdList(ids)})`,
+        {...options, allPages: true, key: `${keyPrefix}:fields:${ids.join(",")}:${fields.join(",")}`});
+      for (const row of result.records || []) {
+        const target = byId.get(row.Id);
+        if (!target) continue;
+        for (const field of fields) if (Object.prototype.hasOwnProperty.call(row, field)) target[field] = row[field];
+      }
+    } catch (error) {
+      if (!isUnsupportedFieldError(error)) throw error;
+      if (fields.length === 1) {
+        unavailable.push(fields[0]);
+        return;
+      }
+      const middle = Math.ceil(fields.length / 2);
+      await this._readPermissionFieldChunk(ids, fields.slice(0, middle), options, keyPrefix, byId, unavailable);
+      await this._readPermissionFieldChunk(ids, fields.slice(middle), options, keyPrefix, byId, unavailable);
+    }
+  }
+
+  getSetupEntityAccess(permissionSetIds, options = {}) {
+    const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
     return this._queryNormalWithFieldFallback([
-      `SELECT ${fields} FROM PermissionSet WHERE ProfileId = '${id}' LIMIT 1`,
-      "SELECT Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name FROM PermissionSet "
-        + `WHERE ProfileId = '${id}' LIMIT 1`,
-      `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId FROM PermissionSet WHERE ProfileId = '${id}' LIMIT 1`
-    ], {key: options.key || `profile-permission-set:${id}`, ...options},
-    "profile-permission-set", "profile-permission-set");
+      "SELECT Id, ParentId, SetupEntityId, SetupEntityType, SetupEntity.Name FROM SetupEntityAccess "
+        + `WHERE ParentId IN (${toSoqlIdList(ids)})`,
+      "SELECT Id, ParentId, SetupEntityId, SetupEntityType FROM SetupEntityAccess "
+        + `WHERE ParentId IN (${toSoqlIdList(ids)})`
+    ], {key: options.key || `setup-entity-access:${ids.join(",")}`, allPages: true, ...options},
+    "setup-entity-access", "setup-entity-access");
+  }
+
+  getPermissionSetTabSettings(permissionSetIds, options = {}) {
+    const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
+    return this.query(
+      "SELECT Id, ParentId, Name, Visibility FROM PermissionSetTabSetting "
+        + `WHERE ParentId IN (${toSoqlIdList(ids)})`,
+      {key: options.key || `permission-set-tabs:${ids.join(",")}`, allPages: true, ...options}
+    );
   }
 
   getPermissionAssignmentsForSets(permissionSetIds, options = {}) {
@@ -997,7 +1141,9 @@ export class SalesforceCapabilityLayer {
   }
 
   getSystemPermissionSources(permissionField, options = {}) {
-    if (!SUPPORTED_SYSTEM_PERMISSION_FIELDS.has(permissionField)) {
+    // The field name is validated here by shape; the service checks it against
+    // the org's PermissionSet describe before asking.
+    if (typeof permissionField !== "string" || !/^Permissions[A-Za-z0-9_]{1,80}$/.test(permissionField)) {
       throw new TypeError("Unsupported system permission field");
     }
     return this._queryNormalWithFieldFallback([
@@ -1007,6 +1153,234 @@ export class SalesforceCapabilityLayer {
         + `WHERE ${permissionField} = true`
     ], {key: options.key || `system-permission-sources:${permissionField}`, allPages: true, ...options},
     "system-permission-sources", "system-permission-sources");
+  }
+
+  // --- User Access 360 -----------------------------------------------------
+  // Read-only, allowlisted query shapes. Every value placed in SOQL is an
+  // validated Salesforce ID, a validated API name, or an escaped LIKE term.
+
+  /**
+   * Bounded user search across name, username, email, alias, federation ID,
+   * profile, role and license. An empty term browses one page, never the org.
+   */
+  searchUsers(searchTerm = "", {limit = 25, offset = 0, status = "all", ...options} = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    if (!Number.isInteger(offset) || offset < 0 || offset > 2000) throw new TypeError("offset must be between 0 and 2000");
+    if (!["all", "active", "inactive"].includes(status)) throw new TypeError("status must be all, active or inactive");
+    const term = typeof searchTerm === "string" ? searchTerm.trim() : "";
+    if (term.length > 255) throw new TypeError("searchTerm must contain at most 255 characters");
+    const filters = [];
+    if (/^005[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/.test(term)) {
+      filters.push(`Id = '${term}'`);
+    } else if (term) {
+      const like = `'%${escapeSoqlLike(term)}%'`;
+      filters.push(`(${USER_SEARCH_FIELDS.map(field => `${field} LIKE ${like}`).join(" OR ")})`);
+    }
+    if (status !== "all") filters.push(`IsActive = ${status === "active"}`);
+    const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
+    const narrowWhere = term && !filters[0].startsWith("Id =")
+      ? ` WHERE (Name LIKE '%${escapeSoqlLike(term)}%' OR Username LIKE '%${escapeSoqlLike(term)}%')`
+        + (status !== "all" ? ` AND IsActive = ${status === "active"}` : "")
+      : where;
+    const tail = ` WITH USER_MODE ORDER BY IsActive DESC, Name LIMIT ${limit}${offset ? ` OFFSET ${offset}` : ""}`;
+    return this._queryNormalWithFieldFallback([
+      `SELECT ${USER_LIST_FIELDS} FROM User${where}${tail}`,
+      `SELECT Id, Name, Username, Email, Alias, IsActive, UserType, ProfileId, Profile.Name, UserRoleId, UserRole.Name, LastLoginDate FROM User${narrowWhere}${tail}`,
+      `SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name FROM User${narrowWhere}${tail}`
+    ], {key: options.key || `user-search:${term}:${status}:${limit}:${offset}`, ...options}, "user-search", "user-search");
+  }
+
+  /** Complete identity for one user; optional fields degrade one profile at a time. */
+  getUserIdentity(userId, options = {}) {
+    const id = requireSalesforceId(userId, "userId");
+    return this._queryNormalWithFieldFallback([
+      `SELECT ${USER_IDENTITY_FIELDS}, ${USER_IDENTITY_OPTIONAL_FIELDS} FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
+      `SELECT ${USER_IDENTITY_FIELDS} FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
+      `SELECT ${USER_LIST_FIELDS} FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`,
+      `SELECT Id, Name, Username, Email, IsActive, UserType, ProfileId, Profile.Name, UserRoleId, UserRole.Name FROM User WHERE Id = '${id}' WITH USER_MODE LIMIT 1`
+    ], {key: options.key || `user-identity:${id}`, ...options}, "user-identity", "user-identity");
+  }
+
+  /** Login state (frozen / locked). Requires user-management visibility. */
+  getUserLogin(userId, options = {}) {
+    const id = requireSalesforceId(userId, "userId");
+    return this.query(`SELECT Id, UserId, IsFrozen, IsPasswordLocked, LastModifiedDate FROM UserLogin WHERE UserId = '${id}' LIMIT 1`,
+      {key: options.key || `user-login:${id}`, ...options});
+  }
+
+  getPermissionSetGroups(groupIds, options = {}) {
+    const ids = requireSalesforceIds(groupIds, "groupIds");
+    return this._queryNormalWithFieldFallback([
+      `SELECT Id, DeveloperName, MasterLabel, Description, Status, NamespacePrefix FROM PermissionSetGroup WHERE Id IN (${toSoqlIdList(ids)})`,
+      `SELECT Id, DeveloperName, MasterLabel, Description FROM PermissionSetGroup WHERE Id IN (${toSoqlIdList(ids)})`
+    ], {key: options.key || `permission-set-groups:${ids.join(",")}`, allPages: true, ...options},
+    "permission-set-groups", "permission-set-groups");
+  }
+
+  getPermissionSetGroupComponents(groupIds, options = {}) {
+    const ids = requireSalesforceIds(groupIds, "groupIds");
+    return this._queryNormalWithFieldFallback([
+      "SELECT Id, PermissionSetGroupId, PermissionSetId, PermissionSet.Name, PermissionSet.Label, PermissionSet.Type "
+        + `FROM PermissionSetGroupComponent WHERE PermissionSetGroupId IN (${toSoqlIdList(ids)})`,
+      "SELECT Id, PermissionSetGroupId, PermissionSetId, PermissionSet.Name, PermissionSet.Label "
+        + `FROM PermissionSetGroupComponent WHERE PermissionSetGroupId IN (${toSoqlIdList(ids)})`,
+      `SELECT Id, PermissionSetGroupId, PermissionSetId FROM PermissionSetGroupComponent WHERE PermissionSetGroupId IN (${toSoqlIdList(ids)})`
+    ], {key: options.key || `permission-set-group-components:${ids.join(",")}`, allPages: true, ...options},
+    "permission-set-group-components", "permission-set-group-components");
+  }
+
+  getMutingPermissionSets(ids, options = {}) {
+    const values = requireSalesforceIds(ids, "mutingPermissionSetIds");
+    return this.query(`SELECT Id, DeveloperName, MasterLabel FROM MutingPermissionSet WHERE Id IN (${toSoqlIdList(values)})`,
+      {key: options.key || `muting-permission-sets:${values.join(",")}`, allPages: true, ...options});
+  }
+
+  getPermissionSetLicenseAssignments(userId, options = {}) {
+    const id = requireSalesforceId(userId, "userId");
+    return this._queryNormalWithFieldFallback([
+      "SELECT Id, PermissionSetLicenseId, PermissionSetLicense.MasterLabel, PermissionSetLicense.DeveloperName "
+        + `FROM PermissionSetLicenseAssign WHERE AssigneeId = '${id}'`,
+      `SELECT Id, PermissionSetLicenseId FROM PermissionSetLicenseAssign WHERE AssigneeId = '${id}'`
+    ], {key: options.key || `permission-set-licenses:${id}`, allPages: true, ...options},
+    "permission-set-licenses", "permission-set-licenses");
+  }
+
+  /** Direct public group and queue memberships (not role-derived groups). */
+  getUserGroupMemberships(userId, options = {}) {
+    const id = requireSalesforceId(userId, "userId");
+    return this._queryNormalWithFieldFallback([
+      `SELECT Id, GroupId, Group.Name, Group.DeveloperName, Group.Type FROM GroupMember WHERE UserOrGroupId = '${id}'`,
+      `SELECT Id, GroupId FROM GroupMember WHERE UserOrGroupId = '${id}'`
+    ], {key: options.key || `group-memberships:${id}`, allPages: true, ...options},
+    "group-memberships", "group-memberships");
+  }
+
+  /** Groups that stand for a role (Role / RoleAndSubordinates...) in sharing. */
+  getRoleGroups(roleId, options = {}) {
+    const id = requireSalesforceId(roleId, "roleId");
+    return this.query(`SELECT Id, Type, RelatedId FROM Group WHERE RelatedId = '${id}'`,
+      {key: options.key || `role-groups:${id}`, ...options});
+  }
+
+  /** Names for SetupEntityAccess targets, by entity type (allowlisted). */
+  getSetupEntityDetails(entityType, entityIds, options = {}) {
+    const ids = requireSalesforceIds(entityIds, "entityIds");
+    const shape = SETUP_ENTITY_QUERIES[entityType];
+    if (!shape) throw new TypeError(`Unsupported setup entity type: ${String(entityType)}`);
+    return this._queryNormalWithFieldFallback(shape.map(query => `${query} IN (${toSoqlIdList(ids)})`),
+      {key: options.key || `setup-entities:${entityType}:${ids.join(",")}`, allPages: true, tooling: false, ...options},
+      `setup-entities-${entityType}`, `setup-entities-${entityType}`);
+  }
+
+  /** Which permission sets / profiles grant access to one setup entity (e.g. a flow). */
+  getSetupEntityAccessForEntity(setupEntityId, options = {}) {
+    const id = requireSalesforceId(setupEntityId, "setupEntityId");
+    return this.query(`SELECT Id, ParentId, SetupEntityId, SetupEntityType FROM SetupEntityAccess WHERE SetupEntityId = '${id}'`,
+      {key: options.key || `setup-entity-access-for:${id}`, allPages: true, ...options});
+  }
+
+  /** Global describe (object names, labels, key prefixes); cached for an hour. */
+  describeGlobal(options = {}) {
+    return this.rest(`/services/data/v${this.apiVersion}/sobjects`, {
+      method: "GET",
+      key: options.key || "describe-global",
+      cacheKey: options.cacheKey || "describe-global",
+      maxAgeMs: options.maxAgeMs ?? 60 * 60_000,
+      retryable: true,
+      ...options
+    });
+  }
+
+  describeObject(objectApiName, options = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    return this.rest(`/services/data/v${this.apiVersion}/sobjects/${name}/describe`, {
+      method: "GET",
+      key: options.key || `describe:${name}`,
+      cacheKey: options.cacheKey || `describe:${name}`,
+      maxAgeMs: options.maxAgeMs ?? 60 * 60_000,
+      retryable: true,
+      ...options
+    });
+  }
+
+  /** COUNT() of records whose OwnerId or CreatedById is the user (running user's visibility). */
+  countUserRecords(objectApiName, relation, userId, options = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    const field = requireUserRelation(relation);
+    const id = requireSalesforceId(userId, "userId");
+    return this.query(`SELECT COUNT() FROM ${name} WHERE ${field} = '${id}'`,
+      {key: options.key || `user-record-count:${name}:${field}:${id}`, ...options});
+  }
+
+  listUserRecords(objectApiName, relation, userId, {nameField = null, limit = 25, offset = 0, ...options} = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    const field = requireUserRelation(relation);
+    const id = requireSalesforceId(userId, "userId");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new TypeError("limit must be between 1 and 200");
+    if (!Number.isInteger(offset) || offset < 0 || offset > 2000) throw new TypeError("offset must be between 0 and 2000");
+    const label = nameField && nameField !== "Id" ? `, ${requireApiName(nameField, "nameField", false)}` : "";
+    const tail = ` WHERE ${field} = '${id}' ORDER BY LastModifiedDate DESC LIMIT ${limit}${offset ? ` OFFSET ${offset}` : ""}`;
+    return this._queryNormalWithFieldFallback([
+      `SELECT Id${label}, OwnerId, CreatedById, CreatedDate, LastModifiedDate FROM ${name}${tail}`,
+      `SELECT Id${label}, CreatedDate, LastModifiedDate FROM ${name}${tail}`
+    ], {key: options.key || `user-records:${name}:${field}:${id}:${limit}:${offset}`, ...options},
+    `user-records-${name}`, `user-records-${name}`);
+  }
+
+  /** Salesforce's own verdict of what one user can do with specific records. */
+  getUserRecordAccess(userId, recordIds, options = {}) {
+    const id = requireSalesforceId(userId, "userId");
+    const ids = requireSalesforceIds(recordIds, "recordIds");
+    return this._queryNormalWithFieldFallback([
+      "SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess, MaxAccessLevel "
+        + `FROM UserRecordAccess WHERE UserId = '${id}' AND RecordId IN (${toSoqlIdList(ids)})`,
+      "SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, MaxAccessLevel "
+        + `FROM UserRecordAccess WHERE UserId = '${id}' AND RecordId IN (${toSoqlIdList(ids)})`
+    ], {key: options.key || `user-record-access:${id}:${ids.join(",")}`, ...options}, "user-record-access", "user-record-access");
+  }
+
+  getRecordOwner(objectApiName, recordId, options = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    const id = requireSalesforceId(recordId, "recordId");
+    return this.query(`SELECT Id, OwnerId FROM ${name} WHERE Id = '${id}' LIMIT 1`,
+      {key: options.key || `record-owner:${name}:${id}`, ...options});
+  }
+
+  /**
+   * Share rows for one record. Standard objects use their own share table and
+   * access-level field; custom objects use <Object>__Share. Objects without an
+   * observable share table are reported as unsupported by the caller.
+   */
+  getRecordShares(objectApiName, recordId, options = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    const id = requireSalesforceId(recordId, "recordId");
+    const table = shareTableFor(name);
+    if (!table) {
+      throw new SalesforceError(ERROR_CATEGORIES.UNSUPPORTED_CAPABILITY,
+        `Share rows for ${name} are not observable through a supported share table.`);
+    }
+    return this.query(`SELECT Id, UserOrGroupId, ${table.levelField}, RowCause FROM ${table.object} WHERE ${table.parentField} = '${id}'`,
+      {key: options.key || `record-shares:${name}:${id}`, allPages: true, ...options});
+  }
+
+  getLoginHistory(userId, {limit = 20, ...options} = {}) {
+    const id = requireSalesforceId(userId, "userId");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    return this._queryNormalWithFieldFallback([
+      "SELECT Id, LoginTime, LoginType, Status, Application, Browser, Platform, SourceIp, LoginUrl "
+        + `FROM LoginHistory WHERE UserId = '${id}' ORDER BY LoginTime DESC LIMIT ${limit}`,
+      `SELECT Id, LoginTime, LoginType, Status, Application FROM LoginHistory WHERE UserId = '${id}' ORDER BY LoginTime DESC LIMIT ${limit}`
+    ], {key: options.key || `login-history:${id}:${limit}`, ...options}, "login-history", "login-history");
+  }
+
+  /** Fields of one object as FieldDefinition (label, type) for field-level views. */
+  getObjectFieldDefinitions(objectApiName, options = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    return this._queryToolingWithFieldFallback([
+      "SELECT QualifiedApiName, Label, DataType, IsNillable, IsCalculated, IsCompound "
+        + `FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '${name}' ORDER BY QualifiedApiName`,
+      `SELECT QualifiedApiName, Label, DataType FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '${name}' ORDER BY QualifiedApiName`
+    ], {key: options.key || `field-definitions:${name}`, allPages: true, ...options}, "field-definitions", "field-definitions");
   }
 
   /**
@@ -1164,7 +1538,7 @@ export class SalesforceCapabilityLayer {
   /** Single low-level execution path used by every REST-derived capability. */
   async _executeRest(url, options) {
     try {
-      return await this.sfConn.rest(url, options);
+      return await this.sfConn.rest(url, {...this.sfConnDefaults, ...options});
     } catch (error) {
       throw normalizeRestError(error, {url, method: options.method || "GET"});
     }
@@ -1174,7 +1548,7 @@ export class SalesforceCapabilityLayer {
   async _executeRestWithMeta(url, options) {
     const responseMeta = {};
     try {
-      const data = await this.sfConn.rest(url, {...options, responseMeta});
+      const data = await this.sfConn.rest(url, {...this.sfConnDefaults, ...options, responseMeta});
       return {data, meta: responseMeta};
     } catch (error) {
       const normalized = normalizeRestError(error, {url, method: options.method || "GET"});
@@ -1439,11 +1813,48 @@ function buildFlowDefinitionSummaries(definitions, versions, limit, context = {}
   };
 }
 
+/** Identity query profiles for PermissionSet rows (system fields are added in chunks). */
+function permissionSetIdentityQueries(where, tail = "") {
+  return [
+    "SELECT Id, Name, Label, Description, NamespacePrefix, IsOwnedByProfile, ProfileId, Profile.Name, "
+      + `LicenseId, License.Name, HasActivationRequired, Type, PermissionSetGroupId FROM PermissionSet WHERE ${where}${tail}`,
+    "SELECT Id, Name, Label, Description, NamespacePrefix, IsOwnedByProfile, ProfileId, Profile.Name, "
+      + `LicenseId, License.Name, HasActivationRequired FROM PermissionSet WHERE ${where}${tail}`,
+    "SELECT Id, Name, Label, Description, NamespacePrefix, IsOwnedByProfile, ProfileId, Profile.Name "
+      + `FROM PermissionSet WHERE ${where}${tail}`,
+    `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId, Profile.Name FROM PermissionSet WHERE ${where}${tail}`,
+    `SELECT Id, Name, Label, IsOwnedByProfile, ProfileId FROM PermissionSet WHERE ${where}${tail}`
+  ];
+}
+
+function requireUserRelation(relation) {
+  if (relation === "owned") return "OwnerId";
+  if (relation === "created") return "CreatedById";
+  throw new TypeError("relation must be owned or created");
+}
+
+export function shareTableFor(objectApiName) {
+  if (STANDARD_SHARE_TABLES[objectApiName]) return STANDARD_SHARE_TABLES[objectApiName];
+  if (/^[A-Za-z][A-Za-z0-9_]*__c$/.test(objectApiName)) {
+    return {object: objectApiName.replace(/__c$/, "__Share"), parentField: "ParentId", levelField: "AccessLevel"};
+  }
+  return null;
+}
+
 function requireSalesforceIds(values, name) {
   if (!Array.isArray(values) || values.length === 0 || values.length > 200) {
     throw new TypeError(`${name} must contain between 1 and 200 Salesforce IDs`);
   }
   return values.map(value => requireSalesforceId(value, name));
+}
+
+function requireSystemPermissionFields(values) {
+  const fields = values == null ? [...SUPPORTED_SYSTEM_PERMISSION_FIELDS] : values;
+  if (!Array.isArray(fields) || fields.length === 0 || fields.length > 500
+    || fields.some(field => typeof field !== "string" || !/^Permissions[A-Za-z0-9_]+$/.test(field))) {
+    throw new TypeError("systemPermissionFields must contain between 1 and 500 PermissionSet Permissions* fields");
+  }
+  return [...new Set(fields)];
 }
 
 function toSoqlIdList(ids) {

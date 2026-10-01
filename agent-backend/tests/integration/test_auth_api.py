@@ -6,6 +6,7 @@ replayed callbacks, and responses that must never carry token material.
 """
 
 import secrets
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -15,7 +16,9 @@ from pydantic import SecretStr
 
 from app.config.settings import Settings
 from app.main import create_app
+from app.salesforce.connection_models import ConnectionStatus
 from app.security.crypto import generate_key
+from app.security.tenant import TenantContext
 
 ORG_ID = "00D000000000001"
 SF_USER = "005000000000001"
@@ -177,6 +180,131 @@ def test_full_authorization_returns_a_connection_without_tokens(client):
     assert connection["org_id"] == ORG_ID
     assert connection["status"] == "active"
     assert "secret_reference" not in connection
+
+
+def test_browser_redirect_completes_connection_without_popup_code_relay(client):
+    state = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()["state"]
+    response = client.get(
+        "/api/v1/auth/salesforce/complete",
+        params={"state": state, "code": "valid-code"},
+    )
+    assert response.status_code == 200
+    assert "Salesforce connected" in response.text
+    assert "salesforce-oauth-connected" in response.text
+    assert "valid-code" not in response.text
+    for secret in (ACCESS, REFRESH, "client-secret-never-expose"):
+        assert secret not in response.text
+
+    listed = client.get("/api/v1/auth/salesforce/connections", headers=auth_header())
+    assert listed.status_code == 200
+    assert len(listed.json()["connections"]) == 1
+    assert listed.json()["connections"][0]["org_id"] == ORG_ID
+
+    replay = client.get(
+        "/api/v1/auth/salesforce/complete",
+        params={"state": state, "code": "valid-code"},
+    )
+    assert replay.status_code == 400
+    assert "salesforce-oauth-failed" in replay.text
+
+
+def test_a_refused_login_says_why_and_what_to_do(client):
+    """Salesforce's own redirect when the user presses Deny: the reason is kept."""
+    state = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()["state"]
+    response = client.get(
+        "/api/v1/auth/salesforce/complete",
+        params={
+            "state": state,
+            "error": "access_denied",
+            "error_description": "end-user denied authorization",
+        },
+    )
+    assert response.status_code == 400
+    assert "Salesforce login did not complete" in response.text
+    assert "You chose Deny" in response.text
+    assert "salesforce-oauth-failed" in response.text
+    assert "style-src 'nonce-" in response.headers["content-security-policy"]
+    listed = client.get("/api/v1/auth/salesforce/connections", headers=auth_header()).json()
+    assert listed["connections"] == []
+
+
+def login(client) -> None:
+    state = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()["state"]
+    completed = client.get(
+        "/api/v1/auth/salesforce/complete", params={"state": state, "code": "valid-code"}
+    )
+    assert completed.status_code == 200
+
+
+def test_a_login_from_another_org_names_the_account_that_works(client):
+    """Salesforce blocks users of other orgs; the working connection is untouched."""
+    login(client)
+    state = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()["state"]
+    response = client.get(
+        "/api/v1/auth/salesforce/complete",
+        params={
+            "state": state,
+            "error": "OAUTH_AUTHORIZATION_BLOCKED",
+            "error_description": (
+                "Cross-org OAuth flows are not supported for this external client app"
+            ),
+        },
+    )
+    assert response.status_code == 400
+    assert "different Salesforce org" in response.text
+    assert "log in as admin@example.com" in response.text
+    listed = client.get("/api/v1/auth/salesforce/connections", headers=auth_header()).json()
+    assert [c["status"] for c in listed["connections"]] == ["active"]
+
+
+def test_reconnect_after_expiry_asks_salesforce_for_the_same_account(client, settings):
+    login(client)
+    started = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()
+    assert "login_hint" not in parse_qs(urlsplit(started["authorization_url"]).query)
+
+    owner = TenantContext(
+        tenant_id=settings.dev_tenant_id,
+        user_id=settings.dev_user_id,
+        permissions=frozenset({"salesforce:connect"}),
+    )
+    connections = client.app.state.salesforce_connections
+    (record,) = client.portal.call(connections.list, owner)
+    expired = record.model_copy(update={"status": ConnectionStatus.EXPIRED})
+    client.portal.call(connections._store.put, owner, expired)
+
+    started = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()
+    query = parse_qs(urlsplit(started["authorization_url"]).query)
+    assert query["login_hint"] == ["admin@example.com"]
+    assert query["prompt"] == ["login"]
+
+
+def test_markup_in_salesforces_reason_is_not_rendered(client):
+    state = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()["state"]
+    response = client.get(
+        "/api/v1/auth/salesforce/complete",
+        params={
+            "state": state,
+            "error": "OAUTH_APPROVAL_ERROR_GENERIC",
+            "error_description": "<script>alert(1)</script> not approved",
+        },
+    )
+    assert response.status_code == 400
+    assert "<script>alert" not in response.text
+    assert "did not allow this user to use the app" in response.text
+
+
+def test_repeated_browser_authorization_keeps_one_active_connection(client):
+    for _ in range(2):
+        state = client.get("/api/v1/auth/salesforce/start", headers=auth_header()).json()["state"]
+        completed = client.get(
+            "/api/v1/auth/salesforce/complete",
+            params={"state": state, "code": "valid-code"},
+        )
+        assert completed.status_code == 200
+
+    listed = client.get("/api/v1/auth/salesforce/connections", headers=auth_header()).json()
+    active = [item for item in listed["connections"] if item["status"] == "active"]
+    assert len(active) == 1
 
 
 def test_callback_without_a_code_is_rejected(client):

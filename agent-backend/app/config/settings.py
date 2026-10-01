@@ -1,10 +1,12 @@
+import re
 from base64 import urlsafe_b64decode
 from binascii import Error as BinasciiError
+from pathlib import Path
 from typing import Literal, Self
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -29,6 +31,54 @@ def _is_salesforce_login_host(host: str) -> bool:
     } or host.endswith((".my.salesforce.com", ".my.salesforce.mil"))
 
 
+def _login_origin(value: str) -> str:
+    """An official Salesforce login or My Domain HTTPS origin, normalized."""
+    url = urlsplit(value)
+    host = url.hostname or ""
+    if (
+        url.scheme != "https"
+        or url.username
+        or url.password
+        or url.query
+        or url.fragment
+        or url.path not in {"", "/"}
+        or url.port not in {None, 443}
+        or not _is_salesforce_login_host(host)
+    ):
+        raise ValueError("Use an official Salesforce login or My Domain HTTPS origin")
+    return value.rstrip("/")
+
+
+DEFAULT_APP = "default"
+
+
+class SalesforceOrgApp(BaseModel):
+    """One External Client App: its org's users log in through it.
+
+    A local External Client App accepts only users of the org it was
+    created in, so each further org brings its own app. The client secret
+    stays on the server like the default app's.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    key: str = Field(pattern=r"^[a-z][a-z0-9-]{1,31}$")
+    label: str = Field(min_length=1, max_length=60)
+    client_id: str = Field(min_length=1, max_length=256)
+    client_secret: SecretStr
+    login_base_url: str = "https://login.salesforce.com"
+
+    @field_validator("login_base_url")
+    @classmethod
+    def validate_login(cls, value: str) -> str:
+        return _login_origin(value)
+
+
+# Hosted MCP servers that may be added by name. Discovery only: a tool from
+# any of them executes only after a local capability review.
+ADDITIONAL_MCP_SERVERS = ("metadata-experts", "salesforce-api-context")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="AGENT_",
@@ -40,11 +90,14 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["development", "test", "production"] = "development"
-    auth_mode: Literal["disabled", "development"] = "disabled"
+    # "salesforce": each person signs in with their own Salesforce account and
+    # works in their own org (app/security/sessions.py).
+    auth_mode: Literal["disabled", "development", "salesforce"] = "disabled"
+    session_ttl_seconds: int = Field(default=28_800, ge=300, le=604_800)
     dev_bearer_token: SecretStr | None = None
     dev_tenant_id: UUID | None = None
     dev_user_id: UUID | None = None
-    request_timeout_seconds: float = Field(default=30, gt=0, le=120)
+    request_timeout_seconds: float = Field(default=30, gt=0, le=300)
     salesforce_timeout_seconds: float = Field(default=10, gt=0, le=60)
     llm_timeout_seconds: float = Field(default=20, gt=0, le=120)
     max_agent_iterations: int = Field(default=3, ge=1, le=20)
@@ -72,8 +125,55 @@ class Settings(BaseSettings):
     llm_model: str | None = Field(default=None, min_length=1, max_length=200)
     ollama_base_url: str = "http://localhost:11434"
     vllm_base_url: str = "http://localhost:8001"
+    llm_fallback_model: str | None = Field(default=None, min_length=1, max_length=200)
+    llm_context_tokens: int = Field(default=4096, ge=1024, le=8192)
+    llm_think: bool = False
+    llm_keep_alive: str = Field(default="30m", pattern=r"^(?:-1|0|\d{1,4}[smh])$")
+    agent_timeout_seconds: float = Field(default=100, gt=0, le=300)
+    # Separate budgets so one step cannot consume the whole request. A summary
+    # that misses its budget falls back to the verified deterministic answer.
+    llm_summary_timeout_seconds: float = Field(default=30, gt=0, le=120)
+    llm_summary_max_tokens: int = Field(default=48, ge=16, le=1024)
+    # Record lists, counts and plain searches are already complete verified
+    # sentences; a model rephrasing costs ~10-20 s on CPU. Opt in here.
+    llm_summarize_record_lists: bool = False
+    # General answers are brief by design: output tokens dominate CPU latency.
+    llm_general_max_tokens: int = Field(default=80, ge=32, le=2048)
+    llm_classify_timeout_seconds: float = Field(default=12, gt=0, le=60)
+    max_concurrent_llm_requests: int = Field(default=1, ge=1, le=2)
+    dev_salesforce_read_enabled: bool = False
+    # --- Agent actions --------------------------------------------------------
+    # read_only: no mutations. safe_write: create/update/delete records (deletes
+    # always confirmed). full_agent: also platform/Setup actions, but only the
+    # headless-360 operations listed in agent_platform_operations ("*" = any
+    # discovered), always confirmed. Salesforce permissions still apply.
+    agent_mode: Literal["read_only", "safe_write", "full_agent"] = "read_only"
+    agent_confirm_writes: bool = True
+    agent_platform_operations: tuple[str, ...] = ()
+    # Pending confirmations expire; a stale preview must be re-requested.
+    agent_confirmation_ttl_seconds: int = Field(default=600, ge=30, le=3600)
+    extension_origins: tuple[str, ...] = ()
+    demo_origins: tuple[str, ...] = ("http://localhost:5173",)
+    salesforce_provider: Literal["mcp", "native"] = "mcp"
+    mcp_server_url: str = "https://api.salesforce.com/platform/mcp/v1/platform/sobject-all"
+    mcp_headless_url: str | None = None
+    # Further Salesforce Hosted MCP servers, by reviewed name (same environment
+    # as the primary). Their tools are discovered and listed; each one stays
+    # blocked until it has a locally reviewed capability entry.
+    mcp_additional_servers: tuple[str, ...] = ()
+    mcp_timeout_seconds: float = Field(default=20, gt=0, le=55)
+    mcp_connect_timeout_seconds: float = Field(default=5, gt=0, le=20)
+    # Discovered tools are cached per MCP session. Every call is still checked
+    # against the cache; this bounds how long before the cache is re-listed.
+    mcp_discovery_ttl_seconds: float = Field(default=300, ge=0, le=3600)
+    # A full object describe from Hosted MCP is ~200 KB for Account (picklists
+    # included); bounded separately from other upstream responses.
+    mcp_max_response_bytes: int = Field(default=1_048_576, ge=65_536, le=4_194_304)
     llm_api_key: SecretStr | None = None
     database_url: SecretStr | None = None
+    # Development-only durable connection store (sealed ciphertext + metadata).
+    # Unset keeps authorizations in memory, so a restart drops them.
+    connection_store_path: Path | None = None
 
     # --- Salesforce OAuth (Phase 2) ---------------------------------------
     # Client credentials belong to the server alone. They are never sent to the
@@ -82,28 +182,147 @@ class Settings(BaseSettings):
     salesforce_client_secret: SecretStr | None = None
     salesforce_redirect_uri: str | None = Field(default=None, min_length=1, max_length=512)
     salesforce_login_base_url: str = "https://login.salesforce.com"
-    salesforce_scopes: str = "api refresh_token"
+    salesforce_scopes: str = "api mcp_api refresh_token"
+    # Name of this backend's own login app (the settings above) where people
+    # choose their org.
+    salesforce_app_label: str = Field(default="Default org", min_length=1, max_length=60)
+    # Further orgs, each with its own External Client App (JSON list; see
+    # .env.example). Users choose their org before logging in.
+    salesforce_org_apps: tuple[SalesforceOrgApp, ...] = Field(default=(), max_length=50)
+    # Install link of the packaged External Client App (salesforce-package/).
+    # Users of an org that has not installed it are shown this link.
+    salesforce_package_install_url: str | None = Field(default=None, max_length=256)
     oauth_state_ttl_seconds: int = Field(default=600, ge=60, le=1800)
     # 32 bytes, base64url-encoded: the data-encryption key for the token vault.
     token_encryption_key: SecretStr | None = None
 
+    @field_validator("mcp_server_url", "mcp_headless_url")
+    @classmethod
+    def validate_mcp_endpoint(cls, value: str | None, info: object) -> str | None:
+        if value is None:
+            return None
+        allowed = {
+            "https://api.salesforce.com/platform/mcp/v1/" + env + "platform/" + name
+            for env in ("", "sandbox/")
+            for name in ("sobject-reads", "sobject-all", "headless-360")
+        }
+        if value not in allowed:
+            raise ValueError(
+                "Only approved Salesforce Hosted MCP endpoints are allowed; "
+                "the local tool policy enforces read-only access"
+            )
+        return value
+
+    @field_validator("mcp_additional_servers")
+    @classmethod
+    def validate_additional_servers(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        unknown = [value for value in values if value not in ADDITIONAL_MCP_SERVERS]
+        if unknown or len(set(values)) != len(values):
+            raise ValueError(
+                "Additional MCP servers must be distinct names from: "
+                + ", ".join(ADDITIONAL_MCP_SERVERS)
+            )
+        return values
+
+    @property
+    def salesforce_apps(self) -> tuple[SalesforceOrgApp, ...]:
+        """This backend's own login app first, then one per further org."""
+        own: tuple[SalesforceOrgApp, ...] = ()
+        if self.salesforce_client_id and self.salesforce_client_secret:
+            own = (
+                SalesforceOrgApp(
+                    key=DEFAULT_APP,
+                    label=self.salesforce_app_label,
+                    client_id=self.salesforce_client_id,
+                    client_secret=self.salesforce_client_secret,
+                    login_base_url=self.salesforce_login_base_url,
+                ),
+            )
+        return own + self.salesforce_org_apps
+
+    def salesforce_app(self, key: str) -> SalesforceOrgApp | None:
+        return next((app for app in self.salesforce_apps if app.key == key), None)
+
+    @property
+    def mcp_additional_urls(self) -> tuple[tuple[str, str], ...]:
+        base = self.mcp_server_url.rsplit("/", 1)[0]
+        return tuple((name, f"{base}/{name}") for name in self.mcp_additional_servers)
+
+    @property
+    def mcp_endpoint_urls(self) -> frozenset[str]:
+        """Every MCP URL this backend may connect to; nothing else is reachable."""
+        urls = {self.mcp_server_url, *(url for _, url in self.mcp_additional_urls)}
+        if self.mcp_headless_url:
+            urls.add(self.mcp_headless_url)
+        return frozenset(urls)
+
+    @field_validator("extension_origins")
+    @classmethod
+    def validate_extension_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        import re
+
+        if any(not re.fullmatch(r"chrome-extension://[a-p]{32}", value) for value in values):
+            raise ValueError("Use explicit Chrome extension origins, without wildcards")
+        return values
+
+    @field_validator("demo_origins")
+    @classmethod
+    def validate_demo_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        for value in values:
+            url = urlsplit(value)
+            if (
+                url.scheme != "http"
+                or url.hostname not in {"localhost", "127.0.0.1"}
+                or url.username
+                or url.password
+                or url.query
+                or url.fragment
+                or url.path not in {"", "/"}
+                or url.port is None
+            ):
+                raise ValueError("Demo origins must be explicit loopback HTTP origins with ports")
+        return tuple(value.rstrip("/") for value in values)
+
     @field_validator("salesforce_login_base_url")
     @classmethod
     def validate_login_host(cls, value: str) -> str:
-        url = urlsplit(value)
-        host = url.hostname or ""
+        return _login_origin(value)
+
+    @field_validator("salesforce_org_apps")
+    @classmethod
+    def validate_org_apps(cls, apps: tuple[SalesforceOrgApp, ...]) -> tuple[SalesforceOrgApp, ...]:
+        keys = [app.key for app in apps]
+        if DEFAULT_APP in keys:
+            raise ValueError(f'"{DEFAULT_APP}" names this backend\'s own login app')
+        if len(set(keys)) != len(keys):
+            raise ValueError("Each org app needs its own key")
+        return apps
+
+    @field_validator("salesforce_package_install_url")
+    @classmethod
+    def validate_install_url(cls, value: str | None) -> str | None:
+        """Only Salesforce's own package installer, for one package version."""
+        if value is None or not value.strip():
+            return None
+        url = urlsplit(value.strip())
+        query = parse_qs(url.query)
         if (
             url.scheme != "https"
+            or url.hostname not in {"login.salesforce.com", "test.salesforce.com"}
+            or url.port not in {None, 443}
             or url.username
             or url.password
-            or url.query
             or url.fragment
-            or url.path not in {"", "/"}
-            or url.port not in {None, 443}
-            or not _is_salesforce_login_host(host)
+            or url.path != "/packaging/installPackage.apexp"
+            or set(query) != {"p0"}
+            or len(query["p0"]) != 1
+            or not re.fullmatch(r"04t[A-Za-z0-9]{12}([A-Za-z0-9]{3})?", query["p0"][0])
         ):
-            raise ValueError("Use an official Salesforce login or My Domain HTTPS origin")
-        return value.rstrip("/")
+            raise ValueError(
+                "Use the package install link Salesforce prints: "
+                "https://login.salesforce.com/packaging/installPackage.apexp?p0=04t..."
+            )
+        return value.strip()
 
     @field_validator("salesforce_redirect_uri")
     @classmethod
@@ -168,6 +387,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_configuration(self) -> Self:
+        if not self.mcp_server_url.endswith(("/sobject-reads", "/sobject-all")):
+            raise ValueError("The primary MCP endpoint must be SObject Reads or SObject All")
+        if self.mcp_headless_url and not self.mcp_headless_url.endswith("/headless-360"):
+            raise ValueError("The optional MCP endpoint must be Headless 360")
+        if self.mcp_headless_url:
+            primary_sandbox = "/sandbox/" in self.mcp_server_url
+            headless_sandbox = "/sandbox/" in self.mcp_headless_url
+            if primary_sandbox != headless_sandbox:
+                raise ValueError("MCP endpoints must use the same Salesforce environment")
+            if float(self.salesforce_api_version) < 67:
+                raise ValueError("Headless 360 requires Salesforce API v67.0 or later")
         if self.auth_mode == "development":
             if self.environment == "production":
                 raise ValueError("Development authentication is forbidden in production")
@@ -177,8 +407,23 @@ class Settings(BaseSettings):
                 )
             if self.dev_tenant_id is None or self.dev_user_id is None:
                 raise ValueError("Development authentication requires server-configured identity")
+        if self.auth_mode == "salesforce":
+            if not (
+                self.salesforce_client_id
+                and self.salesforce_client_secret
+                and self.salesforce_redirect_uri
+                and self.token_encryption_key
+            ):
+                raise ValueError(
+                    "Salesforce sign-in needs the External Client App credentials, the "
+                    "redirect URI and a token encryption key"
+                )
+            if not self.demo_origins:
+                raise ValueError("Salesforce sign-in returns to the first AGENT_DEMO_ORIGINS entry")
         if self.llm_provider != "disabled" and not self.llm_model:
             raise ValueError("Select an explicit model when enabling an LLM provider")
+        if self.environment == "production" and self.connection_store_path is not None:
+            raise ValueError("The file connection store is for local development only")
         if self.environment == "production" and self.database_url:
             if not self.database_url.get_secret_value().startswith("postgresql+asyncpg://"):
                 raise ValueError("Production persistence requires PostgreSQL")

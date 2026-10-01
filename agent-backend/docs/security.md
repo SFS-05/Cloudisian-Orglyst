@@ -1,6 +1,6 @@
 # Security boundaries
 
-Trust order is **SYSTEM POLICY → SECURITY POLICY → AGENT POLICY → USER REQUEST →
+Trust order is **SYSTEM POLICY â†’ SECURITY POLICY â†’ AGENT POLICY â†’ USER REQUEST â†’
 SALESFORCE DATA**. Retrieved metadata, Apex comments, Flow labels, field values and
 model output are untrusted. A citation alone never proves a model claim.
 
@@ -116,7 +116,7 @@ Backend           --authorizes---->   Salesforce   (which org may they use?)
 
 Every `/api/v1/auth/salesforce/*` route resolves the application identity first
 via `tenant_context`, and only then resolves which connection that identity may
-use. Holding a valid OAuth `state` proves nothing about who the caller is —
+use. Holding a valid OAuth `state` proves nothing about who the caller is â€”
 `test_a_valid_oauth_state_is_not_application_authentication` asserts a callback
 with a genuine state but no bearer token is rejected 401.
 
@@ -127,7 +127,7 @@ Salesforce domain. It is not a credential this backend may hold, and it is never
 sent, accepted, or stored.
 
 `app/api/dependencies.py` rejects `x-salesforce-session` and `x-tenant-id`
-outright with 403 — a client cannot assert its own tenancy, and a forwarded
+outright with 403 â€” a client cannot assert its own tenancy, and a forwarded
 session is refused rather than ignored. A `sid` cookie on a request does not
 authenticate anything.
 
@@ -151,7 +151,7 @@ redirects a caller it has not verified.
 
 ### State
 
-Server-side, not a signed cookie, because single-use has to be *enforced* — a
+Server-side, not a signed cookie, because single-use has to be *enforced* â€” a
 signed token stays valid until expiry, and replay-once is the property that
 matters. State is 32 random bytes, TTL-bounded (default 600s), bound to the
 issuing tenant *and* user, and removed before validation so a replay finds
@@ -169,7 +169,7 @@ asserts the verifier never appears in it.
 ### Identity
 
 Org id, Salesforce user id and username come from the identity endpoint using
-the freshly issued access token — never from anything the client sent. The `id`
+the freshly issued access token â€” never from anything the client sent. The `id`
 URL in the token response is validated to be a Salesforce host first, so a
 spoofed `id` cannot cause the access token to be sent to an attacker.
 
@@ -205,10 +205,10 @@ former would confirm the id exists.
 
 ## Connection lifecycle
 
-`PENDING · ACTIVE · EXPIRED · REVOKED · ERROR · DISCONNECTED`
+`PENDING Â· ACTIVE Â· EXPIRED Â· REVOKED Â· ERROR Â· DISCONNECTED`
 
 Explicit states; `NULL` never stands in for one. `REVOKED` and `DISCONNECTED`
-are terminal — re-authorization creates a new record rather than resurrecting
+are terminal â€” re-authorization creates a new record rather than resurrecting
 one the user or an admin deliberately ended. A terminal record must carry
 `revoked_at`, enforced by a model validator.
 
@@ -231,7 +231,7 @@ one the user or an admin deliberately ended. A terminal record must carry
 
 1. **`InMemoryConnectionStore` and `InMemoryStateStore` are process-local.** A
    restart drops every authorization, and a multi-instance deployment would not
-   share state — breaking single-use across the fleet. A database-backed store
+   share state â€” breaking single-use across the fleet. A database-backed store
    is required before multi-instance deployment.
 2. **One data-encryption key for all tenants.** `SecretCipher` is deliberately
    narrow so a KMS supplying per-tenant data keys can replace it without
@@ -260,7 +260,7 @@ applied once rather than in three places where one would be forgotten.
 ## The clients are capabilities, not a proxy
 
 There is no `get(url)`, no `request(method, url, body)` and no generic fetch on
-any client — a test asserts none exists. A caller supplies a path; the origin
+any client â€” a test asserts none exists. A caller supplies a path; the origin
 comes from the verified connection. An agent tool cannot be argued into
 becoming an HTTP proxy because the method it would need is not there.
 
@@ -268,9 +268,9 @@ becoming an HTTP proxy because the method it would need is not there.
 
 | Layer | Rejects |
 |---|---|
-| Origin | non-HTTPS, credentials, non-443 port, any host outside `*.my.salesforce.com`/`.mil` — re-checked at call time even for objects that bypassed the model |
+| Origin | non-HTTPS, credentials, non-443 port, any host outside `*.my.salesforce.com`/`.mil` â€” re-checked at call time even for objects that bypassed the model |
 | Path | unrooted, `//`, `..`, `\`, `@`, control characters, any scheme or authority |
-| Query locator | a `nextRecordsUrl` outside this API version's path — Salesforce-supplied means untrusted |
+| Query locator | a `nextRecordsUrl` outside this API version's path â€” Salesforce-supplied means untrusted |
 | Redirects | never followed; a 302 could carry the bearer off-origin |
 
 ## Untrusted responses
@@ -278,7 +278,7 @@ becoming an HTTP proxy because the method it would need is not there.
 Salesforce content is data. Nothing returned is executed, interpolated into a
 command, or read as an instruction. Metadata labels and descriptions are
 attacker-influenced in any org accepting user-created metadata, so SOAP XML is
-parsed with `defusedxml` — the stdlib parser is documented as unsafe against
+parsed with `defusedxml` â€” the stdlib parser is documented as unsafe against
 maliciously constructed data.
 
 Responses are size-bounded while streaming (`ResourceLimitError` before
@@ -287,7 +287,7 @@ buffering completes), so a huge or hostile response cannot exhaust memory.
 ## Secrets
 
 The bearer is built inside `transport.request` and is never logged, returned or
-attached to an error. `ApiCallOutcome` carries identifiers and categories only —
+attached to an error. `ApiCallOutcome` carries identifiers and categories only â€”
 no URL query string, headers, body, or SOQL, since a query can carry filter
 values. Salesforce's own error message is captured for operator diagnosis and
 never surfaced: it echoes submitted SOQL and object names.
@@ -317,5 +317,7 @@ are never cached.
 7. **No per-tenant API budget accounting.** `read_limits` exposes the org's
    remaining calls, but nothing yet stops one tenant's agent run from consuming
    the org's daily quota.
-8. **Metadata `retrieve` is not implemented**, so metadata *bodies* (Flow XML,
-   Apex source) are not yet reachable — only inventory.
+8. **Archive-based Metadata `retrieve` is not implemented**. A selected Flow can be
+   read through the synchronous, read-only `readMetadata` operation and is projected
+   into bounded element/reference summaries; arbitrary metadata archives and
+   Apex source are not yet reachable.

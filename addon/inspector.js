@@ -117,7 +117,7 @@ export let sfConn = {
     return tokenData.access_token;
   },
 
-  async rest(url, {logErrors = true, method = "GET", api = "normal", body = undefined, bodyType = "json", responseType = "json", headers = {}, progressHandler = null, useCache = true, responseMeta = null} = {}, rawResponse) {
+  async rest(url, {logErrors = true, method = "GET", api = "normal", body = undefined, bodyType = "json", responseType = "json", headers = {}, progressHandler = null, useCache = true, responseMeta = null, forbiddenBanner = true} = {}, rawResponse) {
     if (!this.instanceHostname) {
       throw new Error("Instance Hostname not found");
     }
@@ -231,8 +231,11 @@ export let sfConn = {
     } else if (xhr.status == 403) {
       let error = xhr.response.length > 0 ? xhr.response[0].message : "Error";
       errorMessage = `403 Forbidden: ${error}`;
-      sessionError = {text: error, type: "error", icon: "error"};
-      showToastBanner();
+      // A caller that reports a forbidden source in place (forbiddenBanner: false) keeps the page usable.
+      if (forbiddenBanner) {
+        sessionError = {text: error, type: "error", icon: "error"};
+        showToastBanner();
+      }
       apiStatistics.trackApiCall("rest", url, method, duration, true, errorMessage);
       let err = new Error();
       err.name = "Forbidden";

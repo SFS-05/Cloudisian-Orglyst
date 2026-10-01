@@ -1,13 +1,13 @@
 {
-  "name": "Salesforce Inspector Reloaded",
-  "description": "Productivity tools for Salesforce administrators and developers to inspect data and metadata directly from the Salesforce UI.",
+  "name": "Orglyst",
+  "description": "Orglyst by Cloudisian: instant Salesforce intelligence. Inspect data, metadata, access and changes right from the Salesforce UI.",
   "version": "2.1.0",
   "version_name": "2.1",
   "icons": {
     "128": "icon128.png"
   },
   "action": {
-    "default_title": "Open popup"
+    "default_title": "Open Orglyst"
   },
   "minimum_chrome_version": "88",
   "permissions": [

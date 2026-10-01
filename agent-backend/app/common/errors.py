@@ -1,7 +1,34 @@
+from enum import StrEnum
+
+
+class FailureKind(StrEnum):
+    """Why a step failed, so callers stop collapsing everything into one message."""
+
+    AUTH_FAILURE = "AUTH_FAILURE"
+    MCP_TRANSPORT_FAILURE = "MCP_TRANSPORT_FAILURE"
+    MCP_TIMEOUT = "MCP_TIMEOUT"
+    MCP_INITIALIZATION_FAILURE = "MCP_INITIALIZATION_FAILURE"
+    TOOL_NOT_FOUND = "TOOL_NOT_FOUND"
+    TOOL_FAILURE = "TOOL_FAILURE"
+    SALESFORCE_QUERY_FAILURE = "SALESFORCE_QUERY_FAILURE"
+    MODEL_TIMEOUT = "MODEL_TIMEOUT"
+    MODEL_FAILURE = "MODEL_FAILURE"
+    # Action-oriented outcomes.
+    AUTHORIZATION_ERROR = "AUTHORIZATION_ERROR"
+    SCHEMA_ERROR = "SCHEMA_ERROR"
+    VALIDATION_ERROR = "VALIDATION_ERROR"
+    RECORD_NOT_FOUND = "RECORD_NOT_FOUND"
+    AMBIGUOUS_TARGET = "AMBIGUOUS_TARGET"
+    CONFIRMATION_REQUIRED = "CONFIRMATION_REQUIRED"
+    PLATFORM_ACTION_UNAVAILABLE = "PLATFORM_ACTION_UNAVAILABLE"
+    VERIFICATION_FAILED = "VERIFICATION_FAILED"
+
+
 class ApplicationError(Exception):
     status_code = 500
     code = "internal_error"
     public_message = "An internal error occurred."
+    failure: FailureKind | None = None
 
 
 class AuthenticationError(ApplicationError):
@@ -24,6 +51,7 @@ class SalesforceError(ApplicationError):
     status_code = 502
     code = "salesforce_error"
     public_message = "Salesforce could not complete this read operation."
+    failure = FailureKind.TOOL_FAILURE
 
 
 class SalesforceRateLimitError(SalesforceError):
@@ -36,6 +64,7 @@ class SalesforceTimeoutError(SalesforceError):
     status_code = 504
     code = "salesforce_timeout"
     public_message = "Salesforce did not respond in time."
+    failure = FailureKind.MCP_TIMEOUT
 
 
 class ToolValidationError(ApplicationError):
@@ -46,18 +75,27 @@ class ToolValidationError(ApplicationError):
 
 class ToolAuthorizationError(AuthorizationError):
     code = "tool_forbidden"
+    failure = FailureKind.AUTHORIZATION_ERROR
+
+
+class ConfirmationRequiredError(ToolAuthorizationError):
+    code = "confirmation_required"
+    failure = FailureKind.CONFIRMATION_REQUIRED
+    public_message = "This action changes Salesforce and needs your confirmation first."
 
 
 class LLMUnavailableError(ApplicationError):
     status_code = 503
     code = "llm_unavailable"
     public_message = "The configured language model is unavailable."
+    failure = FailureKind.MODEL_FAILURE
 
 
 class LLMTimeoutError(LLMUnavailableError):
     status_code = 504
     code = "llm_timeout"
     public_message = "The language model did not respond in time."
+    failure = FailureKind.MODEL_TIMEOUT
 
 
 class ContextLimitError(ApplicationError):

@@ -344,7 +344,19 @@ test.describe("Popup", () => {
     });
   });
 
-  async function initPopupPage(page, extensionId) {
+  const TOOL_TITLES = {o: "Record tools", u: "User tools", s: "Shortcuts", r: "Org details"};
+
+  /** Opens one of the original Objects / Users / Shortcuts / Org boxes, as a user does now: O / U / S / R. */
+  async function openTool(page, key) {
+    const popup = page.frameLocator(".insext-popup");
+    await popup.locator("body").evaluate(() => document.activeElement?.blur());
+    await popup.locator("body").press(key);
+    await expect(popup.locator(".sfi-tool-view__title")).toHaveText(TOOL_TITLES[key]);
+  }
+
+  // These tests cover the original boxes (now tools views without a tab row); they start on
+  // Record tools like the old Objects tab. The navigation itself is covered by navigation.spec.js.
+  async function initPopupPage(page, extensionId, tool = "o") {
     await page.goto(`chrome-extension://${extensionId}/test-popup.html?host=${mockHost}`);
 
     //click on the button to open the popup
@@ -357,6 +369,7 @@ test.describe("Popup", () => {
     } else {
       throw new Error("Frame not found");
     }
+    if (tool) await openTool(page, tool);
   }
 
   async function waitForObjectsTabToLoad(page) {
@@ -395,7 +408,8 @@ test.describe("Popup", () => {
 
       // Flow Intelligence is a global tool: it must not depend on selecting a
       // Flow record in the Objects tab before the user can reach it.
-      await expect(page.frameLocator(".insext-popup").getByText("Intelligence", {exact: true})).toBeVisible();
+      // (The section heading in the tools list, not the Intelligence navigation tab.)
+      await expect(page.frameLocator(".insext-popup").locator("strong").getByText("Intelligence", {exact: true})).toBeVisible();
       await expect(page.frameLocator(".insext-popup").locator("a:has-text('Flow Intelligence')")).toBeVisible();
 
       // Verify Platform Tools section
@@ -617,16 +631,28 @@ test.describe("Popup", () => {
     });
   });
 
+  test.describe("Shortcut keys from Command", () => {
+    test("A opens Objects and runs Show all data once the record is selected", async ({page, extensionId}) => {
+      await initPopupPage(page, extensionId, null);
+      const popup = page.frameLocator(".insext-popup");
+      await expect(popup.getByRole("tab", {name: "Command", exact: true})).toHaveAttribute("aria-selected", "true");
+      // What button.js sends when the popup opens on an Account record page.
+      await page.evaluate(locationHref => document.querySelector(".insext-popup").contentWindow
+        .postMessage({insextUpdateRecordId: true, locationHref, isFieldsPresent: false}, "*"),
+      `https://mock-host.lightning.force.com/lightning/r/Account/${TEST_CONSTANTS.accountRecordId}/view`);
+
+      await popup.locator("body").press("a");
+      await page.waitForURL(url => url.pathname.endsWith("/inspect.html")
+        && url.searchParams.get("recordId") === TEST_CONSTANTS.accountRecordId, {timeout: 10000});
+    });
+  });
+
   test.describe("Users Tab", () => {
     test("Switch to Users Tab", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
 
-      // Click Users tab
-      const usersTab = page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Users')");
-      await usersTab.click();
-
-      // Verify Users tab is active
-      await expect(usersTab).toHaveClass(/slds-is-active/);
+      // Open User tools (the original Users box)
+      await openTool(page, "u");
 
       // Verify user search input appears
       await expect(page.frameLocator(".insext-popup").locator("input[placeholder*='Name, username']")).toBeVisible({timeout: 1000});
@@ -636,7 +662,7 @@ test.describe("Popup", () => {
       await initPopupPage(page, extensionId);
 
       // Click Users tab
-      await page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Users')").click();
+      await openTool(page, "u");
 
       // Wait for user search input
       await page.frameLocator(".insext-popup").locator("input[placeholder*='Name, username']").waitFor({timeout: 1000});
@@ -656,7 +682,7 @@ test.describe("Popup", () => {
       await initPopupPage(page, extensionId);
 
       // Click Users tab
-      await page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Users')").click();
+      await openTool(page, "u");
 
       // Wait for user search input
       await page.frameLocator(".insext-popup").locator("input[placeholder*='Name, username']").waitFor({timeout: 1000});
@@ -685,7 +711,7 @@ test.describe("Popup", () => {
       await initPopupPage(page, extensionId);
 
       // Click Users tab
-      await page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Users')").click();
+      await openTool(page, "u");
 
       // Wait for user search input
       await page.frameLocator(".insext-popup").locator("input[placeholder*='Name, username']").waitFor({timeout: 1000});
@@ -709,7 +735,7 @@ test.describe("Popup", () => {
       await initPopupPage(page, extensionId);
 
       // Click Users tab
-      await page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Users')").click();
+      await openTool(page, "u");
 
       // Wait for user search input
       await page.frameLocator(".insext-popup").locator("input[placeholder*='Name, username']").waitFor({timeout: 1000});
@@ -738,7 +764,7 @@ test.describe("Popup", () => {
     const ALL_METADATA_REFERENCE_IDS = ["flowsSelect", "profilesSelect", "permissionSetsSelect", "classesSelect"];
 
     async function openShortcutsTab(page) {
-      await page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Shortcuts')").click();
+      await openTool(page, "s");
       await page.frameLocator(".insext-popup").locator(shortcutInputSelector).waitFor({timeout: 1000});
       return page.frameLocator(".insext-popup").locator(shortcutInputSelector);
     }
@@ -771,12 +797,8 @@ test.describe("Popup", () => {
     test("Switch to Shortcuts Tab", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
 
-      // Click Shortcuts tab
-      const shortcutsTab = page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Shortcuts')");
-      await shortcutsTab.click();
-
-      // Verify Shortcuts tab is active
-      await expect(shortcutsTab).toHaveClass(/slds-is-active/);
+      // Open Shortcuts (the original Shortcuts box)
+      await openTool(page, "s");
 
       // Verify shortcut search input appears
       await expect(page.frameLocator(".insext-popup").locator(shortcutInputSelector)).toBeVisible({timeout: 1000});
@@ -900,12 +922,8 @@ test.describe("Popup", () => {
     test("Switch to Org Tab", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
 
-      // Click Org tab
-      const orgTab = page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Org')");
-      await orgTab.click();
-
-      // Verify Org tab is active
-      await expect(orgTab).toHaveClass(/slds-is-active/);
+      // Open Org details (the original Org box)
+      await openTool(page, "r");
 
       // Verify org info table appears
       await expect(page.frameLocator(".insext-popup").locator("text=Org Id")).toBeVisible({timeout: 1000});
@@ -914,8 +932,8 @@ test.describe("Popup", () => {
     test("Delete Apex Logs Button", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
 
-      // Click Org tab
-      await page.frameLocator(".insext-popup").locator(".slds-tabs_scoped__item:has-text('Org')").click();
+      // Open Org details
+      await openTool(page, "r");
 
       // Wait for org info to load
       await page.waitForTimeout(2000);

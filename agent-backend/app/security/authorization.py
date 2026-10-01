@@ -9,6 +9,12 @@ class ToolRisk(StrEnum):
     ANALYSIS = "ANALYSIS"
     MUTATING = "MUTATING"
     DESTRUCTIVE = "DESTRUCTIVE"
+    # Metadata, users, permissions, Apex, Setup: platform administration.
+    ADMIN = "ADMIN"
+
+
+# The default ceiling. Anything above it needs an explicit AgentPermissionPolicy.
+READ_RISKS = frozenset({ToolRisk.READ_ONLY, ToolRisk.ANALYSIS})
 
 
 def require_permission(context: TenantContext, permission: str) -> None:
@@ -16,8 +22,11 @@ def require_permission(context: TenantContext, permission: str) -> None:
         raise AuthorizationError()
 
 
-def authorize_tool(context: TenantContext, required: frozenset[str], risk: ToolRisk) -> None:
-    if risk not in {ToolRisk.READ_ONLY, ToolRisk.ANALYSIS} or not required.issubset(
-        context.permissions
-    ):
+def authorize_tool(
+    context: TenantContext,
+    required: frozenset[str],
+    risk: ToolRisk,
+    allowed: frozenset[ToolRisk] = READ_RISKS,
+) -> None:
+    if risk not in allowed or not required.issubset(context.permissions):
         raise ToolAuthorizationError()

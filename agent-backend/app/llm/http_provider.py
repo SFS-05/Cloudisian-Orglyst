@@ -7,7 +7,7 @@ from pydantic import JsonValue, SecretStr, ValidationError
 
 from app.common.errors import LLMTimeoutError, LLMUnavailableError, ResourceLimitError
 from app.common.http import bounded_json
-from app.llm.models import ChatMessage, LLMCapabilities, LLMResponse
+from app.llm.models import ChatMessage, LLMCapabilities, LLMResponse, ModelStatus, ToolSpec
 
 
 class HTTPProvider(ABC):
@@ -34,10 +34,25 @@ class HTTPProvider(ABC):
     def capabilities(self) -> LLMCapabilities: ...
 
     @abstractmethod
-    async def chat(self, messages: tuple[ChatMessage, ...]) -> LLMResponse: ...
+    async def chat(
+        self, messages: tuple[ChatMessage, ...], *, max_tokens: int | None = None
+    ) -> LLMResponse: ...
 
     @abstractmethod
     async def ready(self) -> bool: ...
+
+    async def diagnostics(self) -> ModelStatus:
+        return ModelStatus()
+
+    async def agent_chat(
+        self,
+        messages: tuple[ChatMessage, ...],
+        tools: tuple[ToolSpec, ...],
+        model: str,
+        *,
+        final: bool = False,
+    ) -> LLMResponse:
+        raise LLMUnavailableError()
 
     async def _request(
         self,

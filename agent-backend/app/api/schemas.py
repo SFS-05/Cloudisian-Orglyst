@@ -26,6 +26,7 @@ class ReadyResponse(StrictModel):
 
 class ChatRequest(StrictModel):
     message: str = Field(min_length=1, max_length=8000)
+    conversation_id: UUID | None = None
 
 
 class ChatResponse(StrictModel):
@@ -52,6 +53,50 @@ class ErrorResponse(StrictModel):
 # --- Salesforce authorization -------------------------------------------
 # None of these carry token material. ConnectionView is built field by field
 # from the stored record, so a field added to the record later cannot leak.
+
+
+class OrgChoice(StrictModel):
+    key: str
+    label: str
+
+
+class AuthModeResponse(StrictModel):
+    auth_mode: Literal["disabled", "development", "salesforce"]
+    # The orgs people can sign in to (names only), when there are several.
+    orgs: tuple[OrgChoice, ...] = ()
+
+
+class SignInRequest(StrictModel):
+    org: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{1,31}$")
+
+
+class SignInStartResponse(StrictModel):
+    authorization_url: str
+    state: str
+    # Held only by the page that started the sign-in; see security/sessions.py.
+    login_nonce: str
+    expires_at: AwareDatetime
+
+
+_OPAQUE = r"^[A-Za-z0-9_-]+$"
+
+
+class SessionRequest(StrictModel):
+    state: str = Field(min_length=20, max_length=256, pattern=_OPAQUE)
+    login_nonce: str = Field(min_length=20, max_length=128, pattern=_OPAQUE)
+
+
+class SessionResponse(StrictModel):
+    # "pending": the person has not finished logging in at Salesforce yet.
+    status: Literal["pending", "signed_in"]
+    # A backend session credential, not a Salesforce token.
+    session_token: str | None = None
+    expires_at: AwareDatetime | None = None
+    username: str | None = None
+
+
+class SignOutResponse(StrictModel):
+    disconnected: int
 
 
 class SalesforceStartResponse(StrictModel):

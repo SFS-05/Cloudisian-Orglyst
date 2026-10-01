@@ -150,8 +150,15 @@ function normalizeInventoryRecord(type, record, orgId, retrievedAt) {
   });
 }
 
+/** Salesforce Ids match on their 15-character form (Tooling may return either length). */
+function sameId(left, right) {
+  if (left === right) return true;
+  const id = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
+  return id.test(left) && id.test(right) && left.slice(0, 15) === right.slice(0, 15);
+}
+
 function dependencyMatches(component, id, type, name) {
-  if (component.id && id && component.id === id) return true;
+  if (component.id && id && sameId(String(component.id), String(id))) return true;
   if (type && normalizeName(type) !== normalizeName(component.type)) return false;
   const candidateNames = new Set([
     normalizeName(component.apiName), normalizeName(component.qualifiedName),

@@ -29,8 +29,7 @@ const TABS = [
   ["dependencies", "Dependencies"],
   ["impact", "Impact"],
   ["risks", "Risks"],
-  ["report", "Report"],
-  ["source", "Source"]
+  ["report", "Report"]
 ];
 const REFERENCE_GROUPS = [
   ["objects", "Objects"],
@@ -308,7 +307,6 @@ class App extends React.Component {
       discoveryStartedAt: Date.now(),
       discoveryCompletedAt: null,
       discoveryDurationMs: null,
-      copyState: "",
       reportCopyState: "",
       catalogueMode: "flows",
       statusFilter: "all",
@@ -337,8 +335,6 @@ class App extends React.Component {
     this.handleSearch = this.handleSearch.bind(this);
     this.handlePickerKeyDown = this.handlePickerKeyDown.bind(this);
     this.selectTab = this.selectTab.bind(this);
-    this.copySource = this.copySource.bind(this);
-    this.downloadSource = this.downloadSource.bind(this);
     this.copyReport = this.copyReport.bind(this);
     this.downloadReport = this.downloadReport.bind(this);
     this.trackUserInfo = this.trackUserInfo.bind(this);
@@ -686,31 +682,6 @@ class App extends React.Component {
     if (event.key === "Home") next = 0;
     if (event.key === "End") next = TABS.length - 1;
     this.setState({tab: TABS[next][0]}, () => document.getElementById(`flow-tab-${TABS[next][0]}`)?.focus());
-  }
-
-  copySource() {
-    if (!this.state.result) return;
-    copyToClipboard(safeJson(this.state.result.model.rawMetadata));
-    if (this.copyTimer) clearTimeout(this.copyTimer);
-    this.setState({copyState: "Copied"});
-    this.copyTimer = setTimeout(() => {
-      if (this.mounted) this.setState({copyState: ""});
-    }, 1800);
-  }
-
-  downloadSource() {
-    const {result} = this.state;
-    if (!result) return;
-    const apiName = display(result.model.identity.apiName, "flow").replace(/[^a-zA-Z0-9_-]/g, "_");
-    const version = display(result.model.identity.version, "unknown").replace(/[^a-zA-Z0-9_-]/g, "_");
-    const url = URL.createObjectURL(new Blob([safeJson(result.model.rawMetadata)], {type: "application/json"}));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${apiName}-v${version}-metadata.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   reportText() {
@@ -1328,12 +1299,24 @@ class App extends React.Component {
   renderDependencies(result) {
     const nativeDependsOn = result.nativeDependencies?.dependsOn || [];
     const usedBy = result.nativeDependencies?.usedBy || [];
-    const nativeSection = (title, items, error) => h("section", {className: "flow-intelligence__dependency-group"},
-      h("h3", null, title, h("span", {className: "flow-intelligence__count"}, items.length)),
-      items.length ? h("ul", null, items.map(item => h("li", {key: item.relationship.id},
-        h("details", null,
-          h("summary", null, `${item.component.apiName} · NATIVE`),
-          this.renderEvidence(item.evidence, item.evidence.id))))
+    const nativeSection = (title, sourceLabel, items, error) => h("section", {className: "flow-intelligence__dependency-group"},
+      h("h3", null,
+        h("span", null, title, h("span", {className: "flow-intelligence__source-badge"}, sourceLabel)),
+        h("span", {className: "flow-intelligence__count"}, items.length)),
+      items.length ? h("ul", null, items.map(item => h("li", {
+        key: item.relationship.id,
+        className: "flow-intelligence__dependency-item"
+      },
+      h("details", null,
+        h("summary", {className: "flow-intelligence__dependency-summary"},
+          h("span", {className: "flow-intelligence__dependency-name"},
+            item.component.qualifiedName || item.component.apiName),
+          h("span", {className: "flow-intelligence__dependency-type"},
+            readableApiValue(item.component.type))),
+        h("p", {className: "flow-intelligence__dependency-direction"}, item.description),
+        item.component.namespace ? h("p", {className: "flow-intelligence__dependency-namespace"},
+          `Namespace: ${item.component.namespace}`) : null,
+        this.renderEvidence(item.evidence, item.evidence.id))))
       ) : h("p", {className: "flow-intelligence__muted"}, error
         ? `Salesforce native dependency evidence is unavailable: ${error}`
         : "Salesforce returned no native dependency records; this does not prove that no dependency exists."));
@@ -1343,19 +1326,30 @@ class App extends React.Component {
         evidence: evidenceForReference(result, group, apiName)
       })).filter(item => item.evidence);
       return h("section", {key: group, className: "flow-intelligence__dependency-group"},
-        h("h3", null, `${label} · PARSED/STATIC`, h("span", {className: "flow-intelligence__count"}, verified.length)),
+        h("h3", null,
+          h("span", null, `${label} referenced in Flow metadata`,
+            h("span", {className: "flow-intelligence__source-badge"}, "Parsed metadata")),
+          h("span", {className: "flow-intelligence__count"}, verified.length)),
         verified.length ? h("ul", null, verified.map(item => h("li", {key: item.apiName},
           h("details", null,
-            h("summary", null, item.apiName),
+            h("summary", {className: "flow-intelligence__dependency-summary"},
+              h("span", {className: "flow-intelligence__dependency-name"}, item.apiName),
+              h("span", {className: "flow-intelligence__dependency-type"}, label.slice(0, -1) || label)),
             this.renderEvidence(item.evidence, `${group}:${item.apiName}`)
           )
         ))) : h("p", {className: "flow-intelligence__muted"}, "No verified parsed references.")
       );
     });
     return h("div", null,
+      h("div", {className: "flow-intelligence__logic-note"},
+        h("strong", null, "How to read dependencies: "),
+        "Depends On lists components referenced by the selected Flow. Used By lists components that reference the selected Flow. ",
+        "Salesforce native means Salesforce reported the relationship through MetadataComponentDependency; parsed metadata means it was found in the retrieved Flow definition."),
       h("div", {className: "flow-intelligence__groups"},
-        nativeSection("Depends On · NATIVE", nativeDependsOn, result.nativeDependencies?.errors?.dependsOn),
-        nativeSection("Used By / Referenced By · NATIVE", usedBy, result.nativeDependencies?.errors?.usedBy)),
+        nativeSection("Selected Flow depends on", "Salesforce native", nativeDependsOn,
+          result.nativeDependencies?.errors?.dependsOn),
+        nativeSection("Components that use this Flow", "Salesforce native", usedBy,
+          result.nativeDependencies?.errors?.usedBy)),
       result.inventoryOnly ? h("div", {className: "flow-intelligence__notice"}, result.limitation) : null,
       parsedGroups ? h("div", {className: "flow-intelligence__groups flow-intelligence__groups--spaced"}, parsedGroups) : null
     );
@@ -1432,25 +1426,6 @@ class App extends React.Component {
     );
   }
 
-  renderSource(result) {
-    if (result.inventoryOnly) {
-      return h("div", {className: "flow-intelligence__inline-empty"},
-        h("strong", null, "Flow source metadata is unavailable."),
-        h("span", null, result.limitation));
-    }
-    return h("div", {className: "flow-intelligence__source"},
-      h("div", {className: "flow-intelligence__source-heading"},
-        h("div", null, h("h2", null, "Salesforce Flow metadata"),
-          h("p", null, "Raw metadata for the selected Flow version.")),
-        h("div", {className: "flow-intelligence__source-actions"},
-          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copySource}, this.state.copyState || "Copy"),
-          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.downloadSource}, "Download")
-        )
-      ),
-      h("pre", {className: "flow-intelligence__raw"}, safeJson(result.model.rawMetadata))
-    );
-  }
-
   renderResult() {
     const {result, tab} = this.state;
     if (!result) return null;
@@ -1462,7 +1437,6 @@ class App extends React.Component {
     if (tab === "impact") content = this.renderImpact(result);
     if (tab === "risks") content = this.renderRisks(result);
     if (tab === "report") content = this.renderReport(result);
-    if (tab === "source") content = this.renderSource(result);
     return h("section", {className: "flow-intelligence__card flow-intelligence__workspace"},
       result.inventoryOnly ? h("div", {className: "flow-intelligence__notice", role: "status"},
         h("strong", null, "Inventory-only Flow information. "), result.limitation) : null,
@@ -1491,7 +1465,7 @@ class App extends React.Component {
         h("div", {className: "flow-intelligence__state-icon", "aria-hidden": "true"}, "ƒ"),
         h("div", {className: "flow-intelligence__state-body"},
           h("h2", null, "No Flow selected"),
-          h("p", null, "Search for a Flow above to inspect its logic, dependencies, deterministic risks, and source metadata.")
+          h("p", null, "Search for a Flow above to inspect its logic, dependencies, deterministic risks, and reports.")
         )
       );
     }

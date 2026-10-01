@@ -9,6 +9,10 @@ planned **Developer Intelligence Workbench** features:
 4. **Contextual AI Explain**
 5. **Metadata 360** (component-centered orchestration across the workbench)
 
+The opt-in AI Agent demo uses a separate FastAPI backend and Salesforce Hosted MCP.
+The browser-only rule below describes the existing Inspector Intelligence features,
+not the AI Agent. See [the demo architecture](../architecture.md).
+
 ## Non-negotiable architecture
 
 - **Client-side only.** No backend server, no remote database, no server-side LLM proxy.
@@ -42,6 +46,7 @@ USER/UI
 | [Risk & constraint register](risk-constraint-register.md) | Constraints, risks and mitigations for the workbench |
 | [Contextual AI Explain](../contextual-ai.md) | Salesforce-native provider setup, evidence contract, security controls, UI entry points, and failure behavior |
 | [Metadata 360](../metadata-360.md) | Component search, cross-feature orchestration, evidence semantics, supported scope, performance bounds, and verification |
+| [Advanced Local Intelligence and AI Agent Roadmap](advanced-local-intelligence-roadmap.md) | Production roadmap for the local metadata graph, change simulation, governance tools, and a later optional backend agent |
 
 ## Phase plan (gate-driven)
 

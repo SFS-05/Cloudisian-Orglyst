@@ -112,6 +112,17 @@ class ToolDefinition:
     # ask it for something it will never be able to prove.
     limitations: tuple[str, ...] = ()
 
+    source: str = "native"
+    mcp_server: str | None = None
+    mcp_tool_name: str | None = None
+    read_only: bool = True
+    destructive: bool = False
+    # The executor refuses to run this tool without a confirmation that names
+    # this exact tool and these exact arguments.
+    requires_confirmation: bool = False
+    input_json_schema: dict[str, JsonValue] | None = None
+    annotations: dict[str, JsonValue] = field(default_factory=dict)
+
     @property
     def qualified_name(self) -> str:
         return f"{self.name}.v{self.version}"
@@ -149,6 +160,8 @@ class ToolExecutionMetadata(StrictModel):
     connection_id: UUID | None = None
     duration_ms: float = Field(ge=0)
     error_category: str | None = Field(default=None, max_length=64)
+    # FailureKind value; a stable classification the UI and logs can act on.
+    failure: str | None = Field(default=None, max_length=64)
     occurred_at: datetime
 
 

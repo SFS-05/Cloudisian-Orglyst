@@ -44,6 +44,7 @@ class EvidenceSystem(StrEnum):
     line here instead of a change rippling through every annotation.
     """
 
+    SALESFORCE_MCP = "salesforce_mcp"
     SALESFORCE_REST = "salesforce_rest"
     SALESFORCE_TOOLING = "salesforce_tooling"
     SALESFORCE_METADATA = "salesforce_metadata"

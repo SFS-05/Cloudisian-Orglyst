@@ -9,9 +9,14 @@ A not-found record and a wrong-tenant record raise the same error, so the API
 cannot be used to probe which connection ids exist.
 """
 
+import asyncio
+import json
+import os
+from base64 import b64decode, b64encode
+from pathlib import Path
 from uuid import UUID
 
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from app.common.errors import ApplicationError
 from app.salesforce.connection_models import ConnectionRecord
@@ -76,6 +81,73 @@ class InMemoryConnectionStore:
 
     async def delete_secret(self, reference: UUID) -> None:
         self._secrets.pop(reference, None)
+
+
+class FileConnectionStore(InMemoryConnectionStore):
+    """Development-only durable store so a backend restart keeps authorizations.
+
+    Only non-secret connection metadata and vault ciphertext are written. The
+    ciphertext is AES-256-GCM sealed with tenant, connection and reference as
+    associated data, and the key lives in the environment, never in this file.
+    Production uses the database-backed store instead; settings forbid this
+    store there.
+    """
+
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self._path = path
+        self._lock = asyncio.Lock()
+        self._load()
+
+    def _load(self) -> None:
+        if not self._path.exists():
+            return
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+            records = [ConnectionRecord.model_validate(item) for item in data.get("records", [])]
+            secrets = {
+                UUID(key): b64decode(value, validate=True)
+                for key, value in data.get("secrets", {}).items()
+            }
+        except (OSError, ValueError, TypeError, AttributeError, ValidationError):
+            # A corrupt file must not crash startup or be half-trusted.
+            # Starting empty means the user reconnects; nothing is fabricated.
+            return
+        self._records = {record.connection_id: record for record in records}
+        self._secrets = secrets
+
+    async def _save(self) -> None:
+        payload = json.dumps(
+            {
+                "records": [record.model_dump(mode="json") for record in self._records.values()],
+                "secrets": {
+                    str(key): b64encode(value).decode("ascii")
+                    for key, value in self._secrets.items()
+                },
+            },
+            separators=(",", ":"),
+        )
+        async with self._lock:
+            await asyncio.to_thread(self._write, payload)
+
+    def _write(self, payload: str) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._path.with_suffix(self._path.suffix + ".tmp")
+        temporary.write_text(payload, encoding="utf-8")
+        # Atomic on the same volume: a crash leaves the old file or the new one.
+        os.replace(temporary, self._path)
+
+    async def put(self, context: TenantContext, record: ConnectionRecord) -> None:
+        await super().put(context, record)
+        await self._save()
+
+    async def put_secret(self, reference: UUID, ciphertext: bytes) -> None:
+        await super().put_secret(reference, ciphertext)
+        await self._save()
+
+    async def delete_secret(self, reference: UUID) -> None:
+        await super().delete_secret(reference)
+        await self._save()
 
 
 class EncryptedSecretVault:

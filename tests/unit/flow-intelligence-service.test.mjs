@@ -198,7 +198,14 @@ describe("Flow Intelligence service", () => {
       [flowVersion.Id, "usedBy"], [definition.DurableId, "usedBy"]
     ]);
     assert.equal(result.nativeDependencies.dependsOn[0].component.apiName, "Account");
+    assert.equal(result.nativeDependencies.dependsOn[0].component.type, "CustomObject");
+    assert.match(result.nativeDependencies.dependsOn[0].description,
+      /selected Flow Order_Automation references Custom Object Account/);
+    assert.equal(result.nativeDependencies.dependsOn[0].evidence.payload.relatedComponent.apiName,
+      "Account");
     assert.equal(result.nativeDependencies.usedBy[0].component.apiName, "FlowCaller");
+    assert.match(result.nativeDependencies.usedBy[0].description,
+      /Apex Class FlowCaller references the selected Flow Order_Automation/);
     assert.equal(result.nativeDependencies.usedBy[0].relationship.type, "nativeDependency");
     assert.ok(result.evidence.some(item => item.sourceType === "nativeDependency"));
   });

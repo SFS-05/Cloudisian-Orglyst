@@ -56,6 +56,27 @@ function text(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function readablePermissionLabel(value) {
+  return String(value || "Permission")
+    .replace(/^Permissions/, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replaceAll("_", " ");
+}
+
+function systemPermissionDefinitionsFromDescribe(description) {
+  const knownByField = new Map(Object.values(SYSTEM_PERMISSIONS).map(item => [item.field, item]));
+  const definitions = {};
+  for (const field of description?.fields || []) {
+    if (field?.type !== "boolean" || !/^Permissions[A-Za-z0-9_]+$/.test(field?.name || "")) continue;
+    const key = field.name.slice("Permissions".length);
+    const known = knownByField.get(field.name);
+    definitions[key] = Object.freeze({field: field.name,
+      label: text(field.label) || known?.label || readablePermissionLabel(field.name),
+      highPrivilege: known?.highPrivilege === true});
+  }
+  return Object.keys(definitions).length ? Object.freeze(definitions) : SYSTEM_PERMISSIONS;
+}
+
 function sourceError(error) {
   return {category: error?.category || error?.name || ERROR_CATEGORIES.UNKNOWN,
     message: error?.message || "Permission source unavailable"};
@@ -108,7 +129,7 @@ function normalizeUser(record, orgId, retrievedAt) {
     profileName: text(source.Profile?.Name) || text(record?.Profile?.Name)});
 }
 
-function normalizePermissionSource(record, orgId, retrievedAt) {
+function normalizePermissionSource(record, orgId, retrievedAt, systemPermissionDefinitions = SYSTEM_PERMISSIONS) {
   const permissionSetId = text(record?.Id) || text(record?.PermissionSetId);
   if (!permissionSetId) return null;
   const relation = record?.PermissionSet || record;
@@ -131,7 +152,13 @@ function normalizePermissionSource(record, orgId, retrievedAt) {
     isProfile,
     profileId,
     groupId: text(relation.PermissionSetGroupId) || text(record?.PermissionSetGroupId),
-    systemValues: Object.freeze(Object.fromEntries(Object.entries(SYSTEM_PERMISSIONS)
+    description: text(relation.Description),
+    namespace: text(relation.NamespacePrefix),
+    licenseId: text(relation.LicenseId),
+    licenseName: text(relation.License?.Name),
+    activationRequired: typeof relation.HasActivationRequired === "boolean" ? relation.HasActivationRequired : null,
+    permissionSetType: text(relation.Type),
+    systemValues: Object.freeze(Object.fromEntries(Object.entries(systemPermissionDefinitions)
       .map(([key, definition]) => [key, typeof relation[definition.field] === "boolean" ? relation[definition.field] : null])))});
 }
 
@@ -153,12 +180,12 @@ function fieldTarget(apiName, orgId, retrievedAt) {
     retrievedAt});
 }
 
-function systemTarget(key, orgId, retrievedAt) {
+function systemTarget(key, orgId, retrievedAt, definitions = SYSTEM_PERMISSIONS) {
   return createComponent({type: "SystemPermission",
     apiName: key,
-    label: SYSTEM_PERMISSIONS[key]?.label || key,
+    label: definitions[key]?.label || key,
     orgId,
-    sourceReference: `PermissionSet:${SYSTEM_PERMISSIONS[key]?.field || key}`,
+    sourceReference: `PermissionSet:${definitions[key]?.field || key}`,
     retrievedAt});
 }
 
@@ -213,6 +240,96 @@ function permissionRowArtifacts(source, target, row, definitions, sourceName, re
     timestamp: retrievedAt,
     payload: {grants: granted}}) : null;
   return {evidence, relationship, values};
+}
+
+function aggregateAdditionalAccess(rows, sourceMap, orgId, retrievedAt) {
+  const evidence = [];
+  const relationships = [];
+  const entries = new Map();
+  for (const row of rows) {
+    const source = sourceMap.get(row.ParentId);
+    const id = text(row.SetupEntityId);
+    if (!source || !id) continue;
+    const type = text(row.SetupEntityType) || "SetupEntity";
+    const apiName = text(row.SetupEntity?.Name) || id;
+    const target = createComponent({id,
+      type,
+      apiName,
+      label: text(row.SetupEntity?.Name) || apiName,
+      orgId,
+      sourceReference: `SetupEntityAccess:${text(row.Id) || id}`,
+      retrievedAt});
+    const itemEvidence = createEvidence({
+      id: `permission-feature:${source.component.key}:${target.key}:${text(row.Id) || id}:${retrievedAt}`,
+      sourceType: EVIDENCE_SOURCE_TYPES.API_QUERY,
+      sourceComponent: source.component,
+      source: "SetupEntityAccess",
+      api: "/services/data/query",
+      retrievedAt,
+      confidence: EVIDENCE_CONFIDENCE.HIGH,
+      payload: {setupEntityId: id, setupEntityType: type, apiName},
+      limitations: "The setup entity relationship proves assignment through this source; runtime availability can require licenses or session activation."
+    });
+    const relationship = createRelationship({source: source.component,
+      target,
+      type: RELATIONSHIP_TYPES.PERMISSION,
+      evidenceId: itemEvidence.id,
+      evidenceSource: itemEvidence.source,
+      confidence: EVIDENCE_CONFIDENCE.HIGH,
+      timestamp: retrievedAt,
+      payload: itemEvidence.payload});
+    evidence.push(itemEvidence);
+    relationships.push(relationship);
+    const current = entries.get(target.key) || {target, sources: []};
+    current.sources.push({component: source.component, evidenceId: itemEvidence.id});
+    entries.set(target.key, current);
+  }
+  return {evidence,
+    relationships,
+    entries: [...entries.values()].sort((left, right) => left.target.type.localeCompare(right.target.type)
+      || left.target.apiName.localeCompare(right.target.apiName))};
+}
+
+function aggregateTabSettings(rows, sourceMap, orgId, retrievedAt) {
+  const evidence = [];
+  const relationships = [];
+  const entries = [];
+  for (const row of rows) {
+    const source = sourceMap.get(row.ParentId);
+    const name = text(row.Name);
+    if (!source || !name) continue;
+    const visibility = text(row.Visibility) || "Unavailable";
+    const target = createComponent({id: text(row.Id),
+      type: "Tab",
+      apiName: name,
+      label: name,
+      orgId,
+      sourceReference: `PermissionSetTabSetting:${text(row.Id) || name}`,
+      retrievedAt});
+    const itemEvidence = createEvidence({
+      id: `permission-tab:${source.component.key}:${target.key}:${text(row.Id) || name}:${retrievedAt}`,
+      sourceType: EVIDENCE_SOURCE_TYPES.API_QUERY,
+      sourceComponent: source.component,
+      source: "PermissionSetTabSetting",
+      api: "/services/data/query",
+      retrievedAt,
+      confidence: EVIDENCE_CONFIDENCE.HIGH,
+      payload: {tab: name, visibility},
+      limitations: "Tab visibility does not by itself grant access to the underlying object or records."
+    });
+    evidence.push(itemEvidence);
+    relationships.push(createRelationship({source: source.component,
+      target,
+      type: RELATIONSHIP_TYPES.PERMISSION,
+      evidenceId: itemEvidence.id,
+      evidenceSource: itemEvidence.source,
+      confidence: EVIDENCE_CONFIDENCE.HIGH,
+      timestamp: retrievedAt,
+      payload: itemEvidence.payload}));
+    entries.push({target, visibility, source: source.component, evidenceId: itemEvidence.id});
+  }
+  entries.sort((left, right) => left.target.apiName.localeCompare(right.target.apiName));
+  return {evidence, relationships, entries};
 }
 
 function effectivePermission(key, definition, sourceRows, coverage) {
@@ -276,7 +393,8 @@ export class PermissionAnalysisService {
     if (!Object.values(PERMISSION_MODES).includes(mode)) throw new TypeError("Unsupported permission analysis mode");
     if (mode === PERMISSION_MODES.PERMISSION) {
       const needle = String(term || "").trim().toLocaleLowerCase();
-      return Object.entries(SYSTEM_PERMISSIONS)
+      const definitions = await this.systemPermissionDefinitions(options);
+      return Object.entries(definitions)
         .filter(([key, item]) => !needle || `${key} ${item.label}`.toLocaleLowerCase().includes(needle))
         .map(([key, item]) => ({id: key, apiName: key, label: item.label, type: "SystemPermission"}));
     }
@@ -359,6 +477,13 @@ export class PermissionAnalysisService {
     }
   }
 
+  /** Users who receive any of these permission sources (profiles resolve to their users). */
+  async usersForPermissionSources(permissionSetIds, {signal = null} = {}) {
+    const retrievedAt = this.now();
+    const sources = await this._sourceDetails(permissionSetIds, {signal, retrievedAt});
+    return this._resolveUsers(sources, {signal, retrievedAt});
+  }
+
   async _sourceDetails(ids, options) {
     const records = await sequentialBatches(ids,
       batch => this.capabilities.getPermissionSetDetails(batch, options), options.signal);
@@ -401,12 +526,12 @@ export class PermissionAnalysisService {
     if (!SALESFORCE_ID.test(userId)) throw new TypeError("User analysis requires a Salesforce User Id");
     const retrievedAt = this.now();
     const states = {};
-    options.onProgress?.({stage: "identity", completed: 0, total: 5});
+    options.onProgress?.({stage: "identity", completed: 0, total: 8});
     const userResponse = await this.capabilities.getPermissionUser(userId, options);
     const user = normalizeUser(userResponse?.records?.[0], this.orgId, retrievedAt);
     if (!user) throw new SalesforceError(ERROR_CATEGORIES.MALFORMED_RESPONSE, "Salesforce did not return the selected user.");
     states.user = {state: "available"};
-    options.onProgress?.({stage: "assignments", completed: 1, total: 5});
+    options.onProgress?.({stage: "assignments", completed: 1, total: 8});
     let assignments = [];
     try {
       assignments = (await this.capabilities.getPermissionAssignments({assigneeId: userId,
@@ -416,10 +541,26 @@ export class PermissionAnalysisService {
     } catch (error) {
       states.assignments = {state: "unavailable", error: sourceError(error)};
     }
+    let systemPermissionDefinitions = SYSTEM_PERMISSIONS;
+    try {
+      const description = await this.capabilities.getPermissionSetDescribe({signal: options.signal,
+        forceRefresh: options.forceRefresh});
+      systemPermissionDefinitions = systemPermissionDefinitionsFromDescribe(description);
+      states.systemPermissionSchema = {state: "available", count: Object.keys(systemPermissionDefinitions).length};
+    } catch (error) {
+      states.systemPermissionSchema = {state: "unavailable",
+        error: sourceError(error),
+        count: Object.keys(SYSTEM_PERMISSIONS).length};
+    }
+    const systemPermissionFields = Object.values(systemPermissionDefinitions).map(item => item.field);
+    options.onProgress?.({stage: "permission sources", completed: 2, total: 8});
     let profileRecord = null;
     if (user.profileId) {
       try {
-        profileRecord = (await this.capabilities.getProfilePermissionSet(user.profileId, options))?.records?.[0] || null;
+        profileRecord = (await this.capabilities.getProfilePermissionSet(user.profileId, {
+          ...options,
+          systemPermissionFields
+        }))?.records?.[0] || null;
         states.profile = profileRecord ? {state: "available"} : {state: "unavailable",
           error: {category: ERROR_CATEGORIES.MALFORMED_RESPONSE, message: "Profile permission model was not returned."}};
       } catch (error) {
@@ -433,7 +574,8 @@ export class PermissionAnalysisService {
     let detailRecords = [];
     try {
       detailRecords = assignmentIds.length ? await sequentialBatches(assignmentIds,
-        batch => this.capabilities.getPermissionSetDetails(batch, options), options.signal) : [];
+        batch => this.capabilities.getPermissionSetDetails(batch, {...options,
+          systemPermissionFields}), options.signal) : [];
       states.permissionSets = {state: "available", count: detailRecords.length};
     } catch (error) {
       states.permissionSets = {state: "unavailable", error: sourceError(error)};
@@ -444,9 +586,9 @@ export class PermissionAnalysisService {
         PermissionSetGroupId: item.PermissionSetGroupId}));
     }
     const sources = uniqueSources([...(profileRecord ? [profileRecord] : []), ...detailRecords]
-      .map(record => normalizePermissionSource(record, this.orgId, retrievedAt)).filter(Boolean));
+      .map(record => normalizePermissionSource(record, this.orgId, retrievedAt, systemPermissionDefinitions)).filter(Boolean));
     const sourceIds = [...new Set(sources.map(item => item.permissionSetId))];
-    options.onProgress?.({stage: "permissions", completed: 2, total: 5});
+    options.onProgress?.({stage: "object permissions", completed: 3, total: 8});
     let objectRows = [];
     try {
       objectRows = sourceIds.length ? await sequentialBatches(sourceIds,
@@ -471,12 +613,30 @@ export class PermissionAnalysisService {
     } catch (error) {
       states.fieldPermissions = {state: "unavailable", error: sourceError(error)};
     }
+    options.onProgress?.({stage: "additional access", completed: 5, total: 8});
+    let setupEntityRows = [];
+    try {
+      setupEntityRows = sourceIds.length ? await sequentialBatches(sourceIds,
+        batch => this.capabilities.getSetupEntityAccess(batch, {...options, allPages: true}), options.signal) : [];
+      states.setupEntityAccess = {state: "available", count: setupEntityRows.length};
+    } catch (error) {
+      states.setupEntityAccess = {state: "unavailable", error: sourceError(error)};
+    }
+    let tabRows = [];
+    try {
+      tabRows = sourceIds.length ? await sequentialBatches(sourceIds,
+        batch => this.capabilities.getPermissionSetTabSettings(batch, {...options, allPages: true}), options.signal) : [];
+      states.tabSettings = {state: "available", count: tabRows.length};
+    } catch (error) {
+      states.tabSettings = {state: "unavailable", error: sourceError(error)};
+    }
     const artifacts = this._userArtifacts(user, sources, assignments, objectRows, fieldRows, states, retrievedAt,
-      options.objectApiName, options.fieldApiName);
-    options.onProgress?.({stage: "aggregate", completed: 5, total: 5});
+      options.objectApiName, options.fieldApiName, systemPermissionDefinitions, setupEntityRows, tabRows);
+    options.onProgress?.({stage: "aggregate", completed: 8, total: 8});
     return {kind: "permissionAnalysis",
       mode: PERMISSION_MODES.USER,
       subject: user,
+      systemPermissionDefinitions,
       ...artifacts,
       status: reportStatus(states),
       sourceStates: states,
@@ -486,7 +646,8 @@ export class PermissionAnalysisService {
       limitations: [DATA_ACCESS_LIMITATION, GROUP_LIMITATION]};
   }
 
-  _userArtifacts(user, sources, assignments, objectRows, fieldRows, states, retrievedAt, objectFilter, fieldFilter) {
+  _userArtifacts(user, sources, assignments, objectRows, fieldRows, states, retrievedAt, objectFilter, fieldFilter,
+    systemPermissionDefinitions = SYSTEM_PERMISSIONS, setupEntityRows = [], tabRows = []) {
     const evidence = [];
     const relationships = [];
     sources.forEach(source => {
@@ -516,10 +677,10 @@ export class PermissionAnalysisService {
       states.fieldPermissions.state === "available" ? objectCoverage : "unavailable"));
     const systemRows = [];
     for (const source of sources) {
-      for (const [key, definition] of Object.entries(SYSTEM_PERMISSIONS)) {
+      for (const [key, definition] of Object.entries(systemPermissionDefinitions)) {
         const value = source.systemValues[key];
         if (value == null) continue;
-        const target = systemTarget(key, this.orgId, retrievedAt);
+        const target = systemTarget(key, this.orgId, retrievedAt, systemPermissionDefinitions);
         const artifact = permissionRowArtifacts(source, target, {[definition.field]: value}, {[key]: definition},
           `PermissionSet.${definition.field}`, retrievedAt);
         systemRows.push({source, target, evidence: artifact.evidence, values: {[key]: value}});
@@ -527,16 +688,24 @@ export class PermissionAnalysisService {
         if (artifact.relationship) relationships.push(artifact.relationship);
       }
     }
-    const systemFieldsComplete = sources.every(source => Object.values(source.systemValues)
-      .every(value => typeof value === "boolean"));
-    const systemCoverage = states.permissionSets.state === "available" && states.profile.state === "available"
-      && systemFieldsComplete ? "available" : "partial";
-    const systemPermissions = Object.fromEntries(Object.entries(SYSTEM_PERMISSIONS).map(([key, definition]) => [key,
-      effectivePermission(key, definition, systemRows, systemCoverage)]));
+    // Coverage is per permission: one field this org did not return makes only
+    // that permission Unknown, not every permission.
+    const sourcesAvailable = states.permissionSets.state === "available" && states.profile.state === "available";
+    const systemPermissions = Object.fromEntries(Object.entries(systemPermissionDefinitions).map(([key, definition]) => {
+      const observed = sources.every(source => typeof source.systemValues[key] === "boolean");
+      return [key, effectivePermission(key, definition, systemRows.filter(row => key in row.values),
+        sourcesAvailable && observed ? "available" : "partial")];
+    }));
+    const additional = aggregateAdditionalAccess(setupEntityRows, sourceMap, this.orgId, retrievedAt);
+    const tabs = aggregateTabSettings(tabRows, sourceMap, this.orgId, retrievedAt);
+    evidence.push(...additional.evidence, ...tabs.evidence);
+    relationships.push(...additional.relationships, ...tabs.relationships);
     return {sources,
       objects,
       fields,
       systemPermissions,
+      additionalAccess: additional.entries,
+      tabSettings: tabs.entries,
       evidence,
       relationships,
       groupSupport: sources.some(item => item.groupId) ? {state: "unknown", limitation: GROUP_LIMITATION}
@@ -630,8 +799,18 @@ export class PermissionAnalysisService {
       limitations: [DATA_ACCESS_LIMITATION, GROUP_LIMITATION]};
   }
 
+  /** Every system permission this org's PermissionSet describe exposes (core five as fallback). */
+  async systemPermissionDefinitions({signal = null, forceRefresh = false} = {}) {
+    try {
+      return systemPermissionDefinitionsFromDescribe(await this.capabilities.getPermissionSetDescribe({signal, forceRefresh}));
+    } catch {
+      return SYSTEM_PERMISSIONS;
+    }
+  }
+
   async _analyzeSystemPermission(key, options) {
-    const definition = SYSTEM_PERMISSIONS[key];
+    const definitions = await this.systemPermissionDefinitions(options);
+    const definition = definitions[key];
     if (!definition) throw new TypeError("Unsupported system permission");
     const retrievedAt = this.now();
     const states = {};
@@ -641,7 +820,7 @@ export class PermissionAnalysisService {
     const sources = records.map(record => normalizePermissionSource(record, this.orgId, retrievedAt)).filter(Boolean);
     const resolution = await this._resolveUsers(sources, {...options, retrievedAt});
     Object.assign(states, resolution.states);
-    const target = systemTarget(key, this.orgId, retrievedAt);
+    const target = systemTarget(key, this.orgId, retrievedAt, definitions);
     const evidence = [];
     const relationships = [];
     const grantBySource = new Map();

@@ -1,0 +1,1404 @@
+/* global React */
+/* eslint-disable react/prop-types -- React 15 here ships without the PropTypes package (same as components/). */
+/**
+ * User Access 360: search a Salesforce user, then see exactly what they can
+ * access or do, why, from which permission source, and with what evidence.
+ *
+ * All access is computed by UserAccessService (shared/user-access-service.js).
+ * This module only presents it: every section loads on its own, so a slow
+ * section never blocks the page, and every result keeps its evidence.
+ */
+import {
+  ACCESS_STATES, COVERAGE, SOURCE_KINDS, DEFAULT_OWNERSHIP_OBJECTS, OBJECT_PERMISSION_FIELDS,
+  explainAccess, compareUsers, buildUserAccessReport, userAccessCsv
+} from "./shared/index.js";
+import {copyToClipboard} from "./utils.js";
+
+const h = React.createElement;
+
+const SALESFORCE_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
+
+const TABS = Object.freeze([
+  ["overview", "Overview"], ["identity", "Identity"], ["permissions", "Permissions"], ["objects", "Objects"],
+  ["fields", "Fields"], ["flows", "Flows"], ["apex", "Apex & Pages"], ["apps", "Apps & Tabs"],
+  ["ownership", "Ownership"], ["records", "Record Access"], ["sources", "Permission Sources"], ["risk", "Risk"],
+  ["activity", "Activity"], ["compare", "Compare"], ["evidence", "Evidence"]
+]);
+
+const OBJECT_FILTERS = Object.freeze([
+  ["all", "All"], ["read", "Can Read"], ["create", "Can Create"], ["edit", "Can Edit"], ["delete", "Can Delete"],
+  ["viewAll", "View All"], ["modifyAll", "Modify All"], ["unknown", "Unknown"]
+]);
+
+const FIELD_FILTERS = Object.freeze([
+  ["all", "All"], ["readable", "Readable"], ["editable", "Editable"], ["notReadable", "Not readable"],
+  ["notEditable", "Not editable"], ["unknown", "Unknown"]
+]);
+
+const FLOW_FILTERS = Object.freeze([
+  ["all", "All"], ["runnable", "Can run"], ["notRunnable", "Cannot run"], ["unknown", "Unclear"], ["active", "Active"],
+  ["inactive", "Inactive"], ["automatic", "Runs automatically"]
+]);
+
+const PERMISSION_FILTERS = Object.freeze([
+  ["granted", "Granted"], ["highImpact", "High impact"], ["unknown", "Unknown"], ["all", "All"]
+]);
+
+const UNKNOWN_STATES = [ACCESS_STATES.UNKNOWN, ACCESS_STATES.UNAVAILABLE];
+
+function stateClass(state) {
+  return String(state || ACCESS_STATES.UNKNOWN).replaceAll(" ", "-");
+}
+
+function dateTime(value) {
+  if (!value) return "Unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+/** LastLoginDate is empty when the user never logged in or it is not visible to the running user. */
+function lastLogin(value) {
+  return value ? dateTime(value) : "Never, or not visible";
+}
+
+function initials(name) {
+  return String(name || "U").split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+}
+
+function sourceText(sources) {
+  return (sources || []).map(source => `${source.kind}: ${source.label}${source.via?.length
+    ? ` (via ${source.via.map(item => item.label).join(", ")})` : ""}`).join("; ");
+}
+
+function download(filename, type, content) {
+  const url = URL.createObjectURL(new Blob([content], {type}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Deep links into Salesforce Setup; only for Ids Salesforce itself returned. */
+export function setupLink(sfHost, kind, id, extra = null) {
+  if (!sfHost || !id) return null;
+  const base = `https://${sfHost}`;
+  const address = value => `page?address=${encodeURIComponent(`/${value}`)}`;
+  switch (kind) {
+    case "user": return `${base}/lightning/setup/ManageUsers/${address(id)}`;
+    case SOURCE_KINDS.PROFILE: return `${base}/lightning/setup/EnhancedProfiles/${address(id)}`;
+    case SOURCE_KINDS.PERMISSION_SET: return `${base}/lightning/setup/PermSets/${address(id)}`;
+    case SOURCE_KINDS.PERMISSION_SET_GROUP: return `${base}/lightning/setup/PermSetGroups/${address(id)}`;
+    case "object": return `${base}/lightning/setup/ObjectManager/${encodeURIComponent(id)}/Details/view`;
+    case "flow": return extra ? `${base}/builder_platform_interaction/flowBuilder.app?flowId=${encodeURIComponent(extra)}` : null;
+    case "apex": return `${base}/lightning/setup/ApexClasses/${address(id)}`;
+    case "record": return `${base}/${encodeURIComponent(id)}`;
+    default: return null;
+  }
+}
+
+function link(href, label) {
+  return href ? h("a", {href, target: "_blank", rel: "noopener noreferrer", className: "ua360__link"}, label) : null;
+}
+
+function StateBadge({permission, onClick, compact = false}) {
+  const state = permission?.state || ACCESS_STATES.UNKNOWN;
+  const count = permission?.granted ? permission.sources?.length || 0 : 0;
+  return h(onClick ? "button" : "span", {type: onClick ? "button" : undefined,
+    className: `permission-analysis__state permission-analysis__state--${stateClass(state)}${compact ? " ua360__state--compact" : ""}`,
+    title: permission?.granted ? sourceText(permission.sources) : (permission?.notes || state),
+    onClick},
+  state, !compact && count ? h("small", null, `${count} source${count === 1 ? "" : "s"}`) : null);
+}
+
+function EvidenceNote({evidence}) {
+  if (!evidence) return null;
+  return h("p", {className: `ua360__evidence ua360__evidence--${evidence.coverage}`},
+    h("strong", null, evidence.coverage === COVERAGE.COMPLETE ? "Verified" : (evidence.coverage === COVERAGE.PARTIAL
+      ? "Partial coverage" : "Unavailable")),
+    ` · ${evidence.source} · ${evidence.method} · Retrieved ${dateTime(evidence.retrievedAt)}`,
+    evidence.reason ? h("span", {className: "ua360__evidence-reason"}, ` — ${evidence.reason}`) : null);
+}
+
+function Section({title, actions = null, children, evidence = null}) {
+  return h("section", {className: "permission-analysis__card ua360__section"},
+    h("div", {className: "ua360__section-head"}, h("h2", null, title), actions),
+    ...React.Children.toArray(children),
+    h(EvidenceNote, {evidence}));
+}
+
+function Loading({label}) {
+  return h("p", {className: "ua360__loading", role: "status"}, label || "Loading from Salesforce...");
+}
+
+function ErrorNote({error, retry}) {
+  if (!error) return null;
+  return h("div", {className: "permission-analysis__notice permission-analysis__notice--error ua360__error", role: "alert"},
+    h("strong", null, "Salesforce did not return this section. "), error.message || String(error),
+    retry ? h("button", {type: "button", className: "slds-button slds-button_neutral ua360__retry", onClick: retry}, "Retry") : null);
+}
+
+function Filters({options, value, onChange, label}) {
+  return h("div", {className: "permission-analysis__status-filters ua360__filters", role: "group", "aria-label": label},
+    options.map(([key, text]) => h("button", {type: "button",
+      key,
+      className: value === key ? "is-active" : "",
+      "aria-pressed": value === key,
+      onClick: () => onChange(key)}, text)));
+}
+
+function Metric({label, value, hint, onClick}) {
+  return h(onClick ? "button" : "div", {type: onClick ? "button" : undefined,
+    className: "ua360__metric",
+    onClick,
+    title: hint || undefined},
+  h("span", null, label), h("strong", null, value == null ? "—" : value), hint ? h("small", null, hint) : null);
+}
+
+export class UserAccess360 extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = this.initialState();
+    this.searchTimer = null;
+    this.searchController = null;
+    this.userController = null;
+    this.mounted = false;
+  }
+
+  initialState() {
+    return {
+      term: "",
+      status: "all",
+      results: [],
+      hasMore: false,
+      offset: 0,
+      searching: false,
+      searchError: null,
+      searched: false,
+      sort: "relevance",
+      searchOpen: true,
+      userId: null,
+      core: null,
+      coreLoading: false,
+      coreError: null,
+      progress: null,
+      tab: "overview",
+      objects: null,
+      objectsLoading: false,
+      objectsError: null,
+      objectText: "",
+      objectFilter: "all",
+      objectLimit: 100,
+      fieldsObject: "",
+      fields: null,
+      fieldsLoading: false,
+      fieldsError: null,
+      fieldText: "",
+      fieldFilter: "all",
+      setup: null,
+      setupLoading: false,
+      setupError: null,
+      flows: null,
+      flowsLoading: false,
+      flowsError: null,
+      flowText: "",
+      flowFilter: "all",
+      permissionText: "",
+      permissionFilter: "granted",
+      ownership: null,
+      ownershipLoading: false,
+      ownershipError: null,
+      extraObject: "",
+      records: null,
+      recordsLoading: false,
+      recordId: "",
+      recordAccess: null,
+      recordLoading: false,
+      recordError: null,
+      logins: null,
+      loginsLoading: false,
+      loginsError: null,
+      drawer: null,
+      compareTerm: "",
+      compareResults: [],
+      compareSearching: false,
+      compareUser: null,
+      compareDiff: null,
+      compareLoading: false,
+      compareError: null,
+      copied: ""
+    };
+  }
+
+  componentDidMount() {
+    this.mounted = true;
+    // Deep link (e.g. from the popup): open a user ("me" = you), a tab, and a record to explain,
+    // or start with a user search already filled in.
+    const {initialUserId, initialTab, initialRecordId, initialSearch} = this.props;
+    const options = {
+      tab: TABS.some(([key]) => key === initialTab) ? initialTab : null,
+      recordId: initialRecordId && SALESFORCE_ID.test(initialRecordId) ? initialRecordId : null
+    };
+    if (initialUserId === "me") {
+      this.props.service.currentUserId()
+        .then(userId => this.mounted && this.openUser(userId, false, options))
+        .catch(searchError => this.set({searchError, searched: true}));
+    } else if (initialUserId && SALESFORCE_ID.test(initialUserId)) {
+      this.openUser(initialUserId, false, options);
+    } else if (initialSearch && initialSearch.trim()) {
+      this.set({term: initialSearch.trim().slice(0, 80)}, () => this.search(0));
+    }
+  }
+
+  componentWillUnmount() {
+    this.mounted = false;
+    clearTimeout(this.searchTimer);
+    this.searchController?.abort();
+    this.userController?.abort();
+  }
+
+  set(update, callback) {
+    if (this.mounted) this.setState(update, callback);
+  }
+
+  // --- search ------------------------------------------------------------------
+
+  onTermChange = event => {
+    const term = event.target.value;
+    this.set({term});
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.search(0), 350);
+  };
+
+  search = async (offset = 0) => {
+    const {service} = this.props;
+    if (!service) return;
+    clearTimeout(this.searchTimer);
+    this.searchController?.abort();
+    this.searchController = new AbortController();
+    const signal = this.searchController.signal;
+    this.set({searching: true, searchError: null});
+    try {
+      const page = await service.searchUsers(this.state.term, {limit: 25, offset, status: this.state.status, signal});
+      if (signal.aborted) return;
+      this.set(state => ({results: offset ? [...state.results, ...page.users] : page.users,
+        hasMore: page.hasMore,
+        offset,
+        searching: false,
+        searched: true}));
+    } catch (error) {
+      if (error?.category === "cancelled" || signal.aborted) return;
+      this.set({searching: false, searchError: error, searched: true});
+    }
+  };
+
+  // --- user workspace ------------------------------------------------------------
+
+  openUser = (userId, forceRefresh = false, {tab = null, recordId = null} = {}) => {
+    const {service} = this.props;
+    this.userController?.abort();
+    this.userController = new AbortController();
+    const signal = this.userController.signal;
+    const reset = {userId,
+      core: forceRefresh ? this.state.core : null,
+      coreLoading: true,
+      coreError: null,
+      progress: null,
+      objects: null,
+      objectsError: null,
+      fields: null,
+      fieldsObject: "",
+      setup: null,
+      setupError: null,
+      flows: null,
+      flowsError: null,
+      ownership: null,
+      records: null,
+      recordAccess: null,
+      logins: null,
+      drawer: null,
+      compareUser: null,
+      compareDiff: null,
+      tab: forceRefresh ? this.state.tab : "overview",
+      searchOpen: false};
+    this.set(reset);
+    service.loadCore(userId, {signal, forceRefresh, onProgress: progress => this.set({progress})})
+      .then(core => {
+        if (signal.aborted) return;
+        this.set({core, coreLoading: false, progress: null, ...(recordId ? {recordId} : {})}, () => {
+          if (tab) this.selectTab(tab);
+          if (recordId) this.checkRecord();
+          this.prefetch(signal);
+        });
+      })
+      .catch(error => {
+        if (signal.aborted || error?.category === "cancelled") return;
+        this.set({coreLoading: false, coreError: error, progress: null});
+      });
+  };
+
+  /** Background prefetch after the core: objects, then setup access. One at a time. */
+  async prefetch(signal) {
+    await this.loadObjects(signal);
+    if (!signal.aborted) await this.loadSetup(signal);
+  }
+
+  loadObjects(signal = this.userController?.signal) {
+    return this.shared("objects", signal, core => this.props.service.loadObjectAccess(core, {signal}));
+  }
+
+  loadSetup(signal = this.userController?.signal) {
+    return this.shared("setup", signal, core => this.props.service.loadSetupAccess(core, {signal}));
+  }
+
+  /**
+   * One in-flight load per section and user: a second caller (a tab, a
+   * record check, a comparison) waits for the same request instead of
+   * starting another or proceeding without the data.
+   */
+  shared(section, signal, loader) {
+    const {core} = this.state;
+    if (!core) return Promise.resolve(null);
+    this.inflight = this.inflight || {};
+    const key = `${section}:${core.identity.id}`;
+    if (this.inflight[key]) return this.inflight[key];
+    this.set({[`${section}Loading`]: true, [`${section}Error`]: null});
+    const run = loader(core).then(result => {
+      if (!signal?.aborted) this.set({[section]: result, [`${section}Loading`]: false});
+      return result;
+    }, error => {
+      if (!signal?.aborted) this.set({[`${section}Loading`]: false, [`${section}Error`]: error});
+      return null;
+    }).finally(() => {
+      delete this.inflight[key];
+    });
+    this.inflight[key] = run;
+    return run;
+  }
+
+  async loadFlows() {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    if (!this.state.core || this.state.flowsLoading) return;
+    const setup = this.state.setup || await this.loadSetup(signal);
+    this.set({flowsLoading: true, flowsError: null});
+    try {
+      const flows = await service.loadFlowAccess(this.state.core, setup, {signal});
+      if (!signal?.aborted) this.set({flows, flowsLoading: false});
+    } catch (error) {
+      if (!signal?.aborted) this.set({flowsLoading: false, flowsError: error});
+    }
+  }
+
+  async loadFields(objectApiName) {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    if (!this.state.core || !objectApiName) return;
+    this.set({fieldsObject: objectApiName,
+      fieldsLoading: true,
+      fieldsError: null,
+      fields: null,
+      fieldText: "",
+      fieldFilter: "all"});
+    try {
+      const fields = await service.loadFieldAccess(this.state.core, objectApiName, this.state.objects, {signal});
+      if (!signal?.aborted) this.set({fields, fieldsLoading: false});
+    } catch (error) {
+      if (!signal?.aborted) this.set({fieldsLoading: false, fieldsError: error});
+    }
+  }
+
+  async loadOwnership(extra = null) {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    if (!this.state.core) return;
+    const names = [...new Set([...DEFAULT_OWNERSHIP_OBJECTS, ...(this.state.ownership?.rows || []).map(row => row.object),
+      ...(extra ? [extra] : [])])];
+    this.set({ownershipLoading: true, ownershipError: null});
+    try {
+      const ownership = await service.loadOwnership(this.state.core, names, {signal});
+      if (!signal?.aborted) this.set({ownership, ownershipLoading: false, extraObject: ""});
+    } catch (error) {
+      if (!signal?.aborted) this.set({ownershipLoading: false, ownershipError: error});
+    }
+  }
+
+  async loadRecords(object, relation, offset = 0) {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    this.set({recordsLoading: true, records: offset ? this.state.records : {object, relation, rows: [], error: null}});
+    try {
+      const page = await service.listUserRecords(this.state.core, object, relation, {limit: 25, offset, signal});
+      if (signal?.aborted) return;
+      this.set(state => ({recordsLoading: false,
+        records: {...page,
+          rows: offset ? [...(state.records?.rows || []), ...page.rows] : page.rows,
+          error: null}}));
+    } catch (error) {
+      if (!signal?.aborted) this.set({recordsLoading: false, records: {object, relation, rows: [], error}});
+    }
+  }
+
+  checkRecord = async () => {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    const recordId = this.state.recordId.trim();
+    this.set({recordLoading: true, recordError: null, recordAccess: null});
+    try {
+      const objects = this.state.objects || await this.loadObjects(signal);
+      const recordAccess = await service.explainRecordAccess(this.state.core, recordId, objects, {signal});
+      if (!signal?.aborted) this.set({recordAccess, recordLoading: false});
+    } catch (error) {
+      if (!signal?.aborted) this.set({recordLoading: false, recordError: error});
+    }
+  };
+
+  async loadLogins() {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    this.set({loginsLoading: true, loginsError: null});
+    try {
+      const logins = await service.loadLoginHistory(this.state.core, {limit: 25, signal});
+      if (!signal?.aborted) this.set({logins, loginsLoading: false});
+    } catch (error) {
+      if (!signal?.aborted) this.set({loginsLoading: false, loginsError: error});
+    }
+  }
+
+  selectTab = tab => {
+    this.set({tab});
+    if (tab === "flows" && !this.state.flows && !this.state.flowsLoading) this.loadFlows();
+    if (["apex", "apps"].includes(tab) && !this.state.setup && !this.state.setupLoading) this.loadSetup();
+    if (tab === "ownership" && !this.state.ownership && !this.state.ownershipLoading) this.loadOwnership();
+    if (tab === "activity" && !this.state.logins && !this.state.loginsLoading) this.loadLogins();
+    if (["objects", "fields", "compare"].includes(tab) && !this.state.objects && !this.state.objectsLoading) this.loadObjects();
+  };
+
+  // --- drawers ------------------------------------------------------------------------
+
+  explain(question) {
+    const {core, objects, fields, flows} = this.state;
+    const answer = explainAccess({core, objects, fields, flows}, question);
+    this.set({drawer: {kind: "explain", answer}});
+  }
+
+  async openObject(apiName) {
+    this.set({drawer: {kind: "object", apiName}});
+    if (this.state.fieldsObject !== apiName) await this.loadFields(apiName);
+  }
+
+  async openFlow(row) {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    this.set({drawer: {kind: "flow", row, loading: true}});
+    try {
+      const objects = this.state.objects || await this.loadObjects(signal);
+      const setup = this.state.setup || await this.loadSetup(signal);
+      const detail = await service.loadFlowDetail(this.state.core, row, setup, objects, {signal});
+      if (signal?.aborted) return;
+      // The flow's restriction is now known: update its row in the list too.
+      this.set(state => ({drawer: {kind: "flow", row: detail.row || row, detail, loading: false},
+        flows: state.flows && detail.row ? {...state.flows,
+          rows: state.flows.rows.map(item => item.id === detail.row.id ? detail.row : item)} : state.flows}));
+    } catch (error) {
+      if (!signal?.aborted) this.set({drawer: {kind: "flow", row, loading: false, error}});
+    }
+  }
+
+  async flowUsers(row) {
+    const {service} = this.props;
+    this.set(state => ({drawer: {...state.drawer, usersLoading: true}}));
+    try {
+      const users = await service.findUsersWithFlowAccess(row.id, {signal: this.userController?.signal});
+      this.set(state => ({drawer: {...state.drawer, users, usersLoading: false}}));
+    } catch (error) {
+      this.set(state => ({drawer: {...state.drawer, usersError: error, usersLoading: false}}));
+    }
+  }
+
+  async openSource(source) {
+    const {service} = this.props;
+    this.set({drawer: {kind: "source", source, loading: true}});
+    try {
+      const impact = await service.permissionSetImpact(source.id, {signal: this.userController?.signal});
+      this.set({drawer: {kind: "source", source, impact, loading: false}});
+    } catch (error) {
+      this.set({drawer: {kind: "source", source, loading: false, error}});
+    }
+  }
+
+  async objectUsers(apiName, permission) {
+    const {service} = this.props;
+    this.set(state => ({drawer: {...state.drawer, whoLoading: true, who: null, whoError: null, whoPermission: permission}}));
+    try {
+      const who = await service.findUsersWithObjectAccess(apiName, permission, {signal: this.userController?.signal});
+      this.set(state => ({drawer: {...state.drawer, who, whoLoading: false}}));
+    } catch (error) {
+      this.set(state => ({drawer: {...state.drawer, whoError: error, whoLoading: false}}));
+    }
+  }
+
+  // --- compare --------------------------------------------------------------------------
+
+  searchCompare = async () => {
+    const {service} = this.props;
+    this.set({compareSearching: true, compareError: null});
+    try {
+      const page = await service.searchUsers(this.state.compareTerm, {limit: 10});
+      this.set({compareResults: page.users.filter(user => user.id !== this.state.userId), compareSearching: false});
+    } catch (error) {
+      this.set({compareSearching: false, compareError: error});
+    }
+  };
+
+  compareWith = async user => {
+    const {service} = this.props;
+    const signal = this.userController?.signal;
+    this.set({compareUser: user, compareLoading: true, compareError: null, compareDiff: null});
+    try {
+      const objects = this.state.objects || await this.loadObjects(signal);
+      const otherCore = await service.loadCore(user.id, {signal});
+      const otherObjects = await service.loadObjectAccess(otherCore, {signal});
+      const compareDiff = compareUsers({core: this.state.core, objects},
+        {core: otherCore, objects: otherObjects});
+      if (!signal?.aborted) this.set({compareDiff, compareLoading: false});
+    } catch (error) {
+      if (!signal?.aborted) this.set({compareLoading: false, compareError: error});
+    }
+  };
+
+  // --- actions --------------------------------------------------------------------------
+
+  copyId = async () => {
+    await copyToClipboard(this.state.core.identity.id);
+    this.set({copied: "Copied"});
+    setTimeout(() => this.set({copied: ""}), 1500);
+  };
+
+  exportAs(format) {
+    const {core, objects, fields, flows, ownership} = this.state;
+    const report = buildUserAccessReport({core, objects, fields, flows, ownership});
+    const name = `user-access-${(core.identity.username || core.identity.id).replace(/[^A-Za-z0-9._-]/g, "_")}`;
+    if (format === "json") download(`${name}.json`, "application/json", JSON.stringify(report, null, 2));
+    else download(`${name}.csv`, "text/csv", userAccessCsv(report));
+  }
+
+  // --- render: search ------------------------------------------------------------------
+
+  renderSearch() {
+    const {term, status, results, hasMore, searching, searchError, searched, sort, userId, core, searchOpen} = this.state;
+    if (core && !searchOpen) {
+      return h("section", {className: "permission-analysis__card ua360__search ua360__search--compact"},
+        h("span", null, "Viewing ", h("strong", null, core.identity.name), ` · ${core.identity.username || core.identity.id}`),
+        h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.set({searchOpen: true})},
+          "Change user"));
+    }
+    const sorted = sort === "name" ? [...results].sort((a, b) => a.name.localeCompare(b.name))
+      : (sort === "lastLogin" ? [...results].sort((a, b) => String(b.lastLoginDate || "").localeCompare(String(a.lastLoginDate || "")))
+      : results);
+    return h("section", {className: "permission-analysis__card ua360__search"},
+      h("div", {className: "ua360__section-head"},
+        h("div", null, h("h2", null, "Find a Salesforce user"),
+          h("p", {className: "permission-analysis__muted"},
+            "Search by name, username, email, alias, federation ID, profile, role, license, or paste a User Id (005…)."))),
+      h("div", {className: "ua360__search-row"},
+        h("input", {type: "search",
+          value: term,
+          placeholder: "e.g. faizan, john@company.com, 005…",
+          "aria-label": "Search users",
+          onChange: this.onTermChange,
+          onKeyDown: event => event.key === "Enter" && this.search(0)}),
+        h(Filters, {label: "Status",
+          value: status,
+          options: [["all", "All"], ["active", "Active"], ["inactive", "Inactive"]],
+          onChange: value => this.set({status: value}, () => this.search(0))}),
+        h("select", {value: sort, "aria-label": "Sort users", onChange: event => this.set({sort: event.target.value})},
+          h("option", {value: "relevance"}, "Active first, by name"), h("option", {value: "name"}, "Name"),
+          h("option", {value: "lastLogin"}, "Last login")),
+        h("button", {type: "button", className: "slds-button slds-button_brand", disabled: searching, onClick: () => this.search(0)},
+          searching ? "Searching..." : "Search")),
+      h(ErrorNote, {error: searchError, retry: () => this.search(0)}),
+      searched && !searching && !results.length && !searchError
+        ? h("p", {className: "ua360__empty"}, "No users match. Try part of a name, the email or the username.") : null,
+      results.length ? h("div", {className: "ua360__results", role: "list"}, sorted.map(user => h("div", {role: "listitem",
+        key: user.id,
+        className: `ua360__result${user.id === userId ? " is-selected" : ""}`},
+      h("span", {className: "permission-analysis__user-avatar", "aria-hidden": "true"}, initials(user.name)),
+      h("div", {className: "ua360__result-main"}, h("strong", null, user.name), h("small", null, user.username),
+        user.email && user.email !== user.username ? h("small", null, user.email) : null),
+      h("div", {className: "ua360__result-facts"},
+        h("span", null, h("small", null, "Profile"), user.profileName || "Unavailable"),
+        h("span", null, h("small", null, "Role"), user.roleName || "No role"),
+        h("span", null, h("small", null, "License"), user.license || "Unavailable"),
+        h("span", null, h("small", null, "Last login"), lastLogin(user.lastLoginDate)),
+        h("span", null, h("small", null, "User ID"), h("code", null, user.id))),
+      h("span", {className: `permission-analysis__status permission-analysis__status--${user.active == null ? "unknown"
+      : (user.active ? "active" : "inactive")}`}, user.active == null ? "Unknown" : (user.active ? "Active" : "Inactive")),
+      h("button", {type: "button", className: "slds-button slds-button_brand", onClick: () => this.openUser(user.id)},
+        "Open User Access 360")))) : null,
+      hasMore ? h("button", {type: "button",
+        className: "slds-button slds-button_neutral permission-analysis__more",
+        disabled: searching,
+        onClick: () => this.search(this.state.offset + 25)}, "Load more users") : null);
+  }
+
+  // --- render: workspace ------------------------------------------------------------------
+
+  renderHeader() {
+    const {core, copied} = this.state;
+    const {sfHost} = this.props;
+    const identity = core.identity;
+    return h("section", {className: "permission-analysis__card ua360__header"},
+      h("div", {className: "ua360__identity"},
+        h("span", {className: "permission-analysis__user-avatar ua360__avatar", "aria-hidden": "true"}, initials(identity.name)),
+        h("div", null,
+          h("span", {className: "ua360__eyebrow"}, "User Access 360"),
+          h("h2", null, identity.name),
+          h("div", {className: "ua360__chips"},
+            h("span", {className: `permission-analysis__status permission-analysis__status--${identity.active == null ? "unknown"
+            : (identity.active ? "active" : "inactive")}`}, identity.active == null ? "Status unknown" : (identity.active ? "Active" : "Inactive")),
+            identity.frozen ? h("span", {className: "permission-analysis__status permission-analysis__status--inactive"}, "Frozen") : null,
+            h("span", {className: "ua360__chip"}, identity.profileName || "Profile unavailable"),
+            h("span", {className: "ua360__chip"}, identity.roleName || "No role"),
+            h("span", {className: "ua360__chip"}, identity.license || "License unavailable"))),
+        h("div", {className: "permission-analysis__actions ua360__header-actions"},
+          link(setupLink(sfHost, "user", identity.id), "Open User in Salesforce"),
+          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copyId}, copied || "Copy User ID"),
+          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.exportAs("json")}, "Export JSON"),
+          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.exportAs("csv")}, "Export CSV"),
+          h("button", {type: "button",
+            className: "slds-button slds-button_brand",
+            disabled: this.state.coreLoading,
+            onClick: () => this.openUser(identity.id, true)}, "Refresh User Access"))),
+      h("dl", {className: "ua360__header-facts"},
+        [["User ID", identity.id], ["Username", identity.username], ["Email", identity.email], ["Last login", lastLogin(identity.lastLoginDate)],
+          ["Department", identity.department], ["Title", identity.title], ["Manager", identity.managerName]]
+          .map(([label, value]) => h("div", {key: label}, h("dt", null, label), h("dd", null, value || "—")))),
+      core.coverage !== COVERAGE.COMPLETE ? h("div", {className: "permission-analysis__notice permission-analysis__notice--warning"},
+        h("strong", null, "Partial analysis. "), "Some permission sources could not be read. Missing evidence is shown as Unknown, never as denied.")
+      : null,
+      core.cacheState === "stale" ? h("div", {className: "permission-analysis__notice permission-analysis__notice--warning"},
+        h("strong", null, "Showing the last successful analysis. "), core.refreshError?.message || "The refresh failed.") : null);
+  }
+
+  renderTabs() {
+    return h("nav", {className: "ua360__tabs", role: "tablist", "aria-label": "User Access 360 sections"},
+      TABS.map(([key, label]) => h("button", {type: "button",
+        role: "tab",
+        key,
+        "aria-selected": this.state.tab === key,
+        className: this.state.tab === key ? "is-active" : "",
+        onClick: () => this.selectTab(key)}, label)));
+  }
+
+  renderOverview() {
+    const {core, objects, setup, flows, ownership} = this.state;
+    const granted = Object.values(core.systemPermissions).filter(item => item.granted).length;
+    const unknown = Object.values(core.systemPermissions).filter(item => UNKNOWN_STATES.includes(item.state)).length;
+    const count = (list) => (list ? list.length : null);
+    const kinds = kind => core.sources.filter(source => source.kind === kind).length;
+    return h("div", null,
+      h(Section, {title: "Access summary", evidence: core.evidence},
+        h("div", {className: "ua360__metrics"},
+          h(Metric, {label: "Objects accessible",
+            value: objects ? objects.counts.read : null,
+            hint: objects ? null : "Loading...",
+            onClick: () => this.selectTab("objects")}),
+          h(Metric, {label: "Objects with Create", value: objects?.counts.create}),
+          h(Metric, {label: "Objects with Edit", value: objects?.counts.edit}),
+          h(Metric, {label: "Objects with Delete", value: objects?.counts.delete}),
+          h(Metric, {label: "View All / Modify All objects", value: objects ? `${objects.counts.viewAll} / ${objects.counts.modifyAll}` : null}),
+          h(Metric, {label: "Flows with explicit access",
+            value: count(setup?.flows),
+            onClick: () => this.selectTab("flows"),
+            hint: flows ? `${flows.counts.runnable} runnable · ${flows.counts.unknown} unclear` : null}),
+          h(Metric, {label: "Apex classes granted", value: count(setup?.apexClasses), onClick: () => this.selectTab("apex")}),
+          h(Metric, {label: "Permission sets", value: kinds(SOURCE_KINDS.PERMISSION_SET), onClick: () => this.selectTab("sources")}),
+          h(Metric, {label: "Permission set groups", value: kinds(SOURCE_KINDS.PERMISSION_SET_GROUP), onClick: () => this.selectTab("sources")}),
+          h(Metric, {label: "System permissions granted", value: granted, onClick: () => this.selectTab("permissions")}),
+          h(Metric, {label: "High-impact permissions", value: core.risk.items.length, onClick: () => this.selectTab("risk")}),
+          h(Metric, {label: "Unknown / undetermined", value: unknown}),
+          h(Metric, {label: "Accounts owned",
+            value: ownership?.rows.find(row => row.object === "Account")?.owned ?? null,
+            hint: ownership ? null : "Open Ownership",
+            onClick: () => this.selectTab("ownership")}))),
+      h(Section, {title: "Access profile"},
+        h("div", {className: "ua360__areas"}, core.risk.areas.map(area => h("button", {type: "button",
+          key: area.area,
+          className: `ua360__area ua360__area--${area.level.toLowerCase()}`,
+          onClick: () => this.selectTab("risk")},
+        h("span", null, area.area), h("strong", null, area.level),
+        h("small", null, area.granted.length ? area.granted.join(", ") : (area.unknown.length ? `Unknown: ${area.unknown.join(", ")}`
+        : "No elevated permission detected")))))),
+      this.renderSourceMap());
+  }
+
+  /** The provenance graph: user → sources (→ group components) → what each grants. */
+  renderSourceMap() {
+    const {core, objects} = this.state;
+    const grants = source => {
+      const system = Object.values(core.systemPermissions).filter(item => item.granted
+        && item.sources.some(ref => ref.sourceId === source.id)).length;
+      const objectCount = objects ? objects.rows.filter(row => Object.values(row.permissions)
+        .some(item => item.granted && item.sources.some(ref => ref.sourceId === source.id))).length : null;
+      return `${system} system permission${system === 1 ? "" : "s"} · ${objectCount == null ? "objects loading" : `${objectCount} object${objectCount === 1 ? "" : "s"}`}`;
+    };
+    return h(Section, {title: "Where access comes from"},
+      h("div", {className: "ua360__graph"},
+        h("div", {className: "ua360__graph-user"}, h("strong", null, core.identity.name), h("small", null, "User")),
+        h("div", {className: "ua360__graph-sources"}, core.sources.map(source => h("button", {type: "button",
+          key: source.id,
+          className: `ua360__graph-node ua360__graph-node--${source.kind.replaceAll(" ", "-").toLowerCase()}`,
+          onClick: () => this.openSource(source)},
+        h("small", null, source.kind), h("strong", null, source.label), h("span", null, grants(source)),
+        source.components?.length ? h("ul", null, source.components.map(component => h("li", {key: component.id},
+          `${component.kind}: ${component.label}`))) : null))),
+        h("div", {className: "ua360__graph-effective"}, h("strong", null, "Effective access"),
+          h("small", null, "The union of every source's grants. Click a source for what it grants and who else has it."))));
+  }
+
+  renderIdentity() {
+    const {core} = this.state;
+    const identity = core.identity;
+    const rows = [["Salesforce ID", identity.id], ["Name", identity.name], ["First name", identity.firstName],
+      ["Last name", identity.lastName], ["Username", identity.username], ["Email", identity.email], ["Alias", identity.alias],
+      ["Nickname", identity.nickname], ["Federation ID", identity.federationId],
+      ["Active", identity.active == null ? null : (identity.active ? "Yes" : "No")],
+      ["Frozen", identity.frozen == null ? "Not visible" : (identity.frozen ? "Yes" : "No")],
+      ["Password locked", identity.passwordLocked == null ? "Not visible" : (identity.passwordLocked ? "Yes" : "No")],
+      ["User type", identity.userType], ["User license", identity.license], ["Profile", identity.profileName],
+      ["Role", identity.roleName], ["Manager", identity.managerName], ["Department", identity.department],
+      ["Title", identity.title], ["Company", identity.company], ["Division", identity.division], ["Locale", identity.locale],
+      ["Language", identity.language], ["Time zone", identity.timeZone], ["Email encoding", identity.emailEncoding],
+      ["Created", identity.createdDate ? `${dateTime(identity.createdDate)}${identity.createdBy ? ` by ${identity.createdBy}` : ""}` : null],
+      ["Last modified", identity.lastModifiedDate ? `${dateTime(identity.lastModifiedDate)}${identity.lastModifiedBy
+        ? ` by ${identity.lastModifiedBy}` : ""}` : null],
+      ["Last login", lastLogin(identity.lastLoginDate)], ["Last password change", identity.lastPasswordChangeDate
+        ? dateTime(identity.lastPasswordChangeDate) : null]];
+    return h(Section, {title: "Identity", evidence: core.evidence},
+      h("dl", {className: "ua360__facts"}, rows.map(([label, value]) => h("div", {key: label}, h("dt", null, label),
+        h("dd", null, value || "Unavailable")))),
+      h("p", {className: "permission-analysis__muted ua360__note"}, "Credentials and other secrets are never read or shown."));
+  }
+
+  renderPermissions() {
+    const {core, permissionText, permissionFilter} = this.state;
+    const needle = permissionText.trim().toLowerCase();
+    const rows = Object.entries(core.systemPermissions).map(([key, entry]) => ({key,
+      entry,
+      definition: core.systemDefinitions[key],
+      risk: core.risk.items.find(item => item.key === key)}))
+      .filter(row => !needle || `${row.key} ${row.definition?.label}`.toLowerCase().includes(needle))
+      .filter(row => permissionFilter === "all" || (permissionFilter === "granted" && row.entry.granted)
+        || (permissionFilter === "highImpact" && row.risk) || (permissionFilter === "unknown" && UNKNOWN_STATES.includes(row.entry.state)))
+      .sort((a, b) => Number(b.entry.granted) - Number(a.entry.granted) || String(a.definition?.label).localeCompare(String(b.definition?.label)));
+    return h(Section, {title: `System permissions (${Object.keys(core.systemPermissions).length} in this org)`,
+      evidence: core.evidence,
+      actions: h(Filters, {label: "Filter permissions",
+        value: permissionFilter,
+        options: PERMISSION_FILTERS,
+        onChange: value => this.set({permissionFilter: value})})},
+    h("input", {type: "search",
+      className: "ua360__filter-input",
+      placeholder: "Filter permissions",
+      value: permissionText,
+      onChange: event => this.set({permissionText: event.target.value})}),
+    h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+      h("thead", null, h("tr", null, h("th", null, "Permission"), h("th", null, "Effective state"), h("th", null, "Source(s)"),
+        h("th", null, "Impact"))),
+      h("tbody", null, rows.length ? rows.map(row => h("tr", {key: row.key},
+        h("td", null, h("strong", null, row.definition?.label || row.key), h("small", {className: "ua360__api"}, row.definition?.field)),
+        h("td", null, h(StateBadge, {permission: row.entry, onClick: () => this.explain({kind: "system", target: row.key})})),
+        h("td", null, row.entry.granted ? sourceText(row.entry.sources) : (row.entry.notes || "—")),
+        h("td", null, row.risk ? h("span", {className: "ua360__impact", title: row.risk.why}, "High impact") : "")))
+      : h("tr", null, h("td", {colSpan: 4}, "No permissions match this filter."))))));
+  }
+
+  renderObjects() {
+    const {objects, objectsLoading, objectsError, objectText, objectFilter, objectLimit} = this.state;
+    if (!objects) {
+      return h(Section, {title: "Object access"}, objectsLoading ? h(Loading, {label: "Loading object permissions..."})
+        : h(ErrorNote, {error: objectsError, retry: () => this.loadObjects()}));
+    }
+    const needle = objectText.trim().toLowerCase();
+    const rows = objects.rows.filter(row => !needle || row.apiName.toLowerCase().includes(needle))
+      .filter(row => objectFilter === "all" || (objectFilter === "unknown"
+        ? Object.values(row.permissions).some(item => UNKNOWN_STATES.includes(item.state)) : row.permissions[objectFilter]?.granted));
+    const visible = rows.slice(0, objectLimit);
+    const keys = Object.entries(OBJECT_PERMISSION_FIELDS);
+    return h(Section, {title: `Object access (${objects.rows.length} objects with permission rows)`,
+      evidence: objects.evidence,
+      actions: h(Filters, {label: "Filter objects",
+        value: objectFilter,
+        options: OBJECT_FILTERS,
+        onChange: value => this.set({objectFilter: value, objectLimit: 100})})},
+    h("input", {type: "search",
+      className: "ua360__filter-input",
+      placeholder: "Search objects, or type an API name to check one",
+      value: objectText,
+      onChange: event => this.set({objectText: event.target.value, objectLimit: 100})}),
+    needle && !rows.length && /^[A-Za-z][A-Za-z0-9_]*$/.test(objectText.trim()) ? h("p", {className: "ua360__empty"},
+      `No permission source grants anything on ${objectText.trim()}. `,
+      h("button", {type: "button",
+        className: "slds-button slds-button_neutral",
+        onClick: () => this.explain({kind: "object", target: objectText.trim(), permission: "read"})}, "Why not?")) : null,
+    h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table ua360__matrix"},
+      h("thead", null, h("tr", null, h("th", null, "Object"), keys.map(([key, item]) => h("th", {key}, item.label)),
+        h("th", null, "Effective"), h("th", null, ""))),
+      h("tbody", null, visible.map(row => h("tr", {key: row.apiName},
+        h("td", null, h("button", {type: "button", className: "ua360__link-button", onClick: () => this.openObject(row.apiName)},
+          row.apiName)),
+        keys.map(([key]) => h("td", {key}, h(StateBadge, {permission: row.permissions[key],
+          compact: true,
+          onClick: () => this.explain({kind: "object", target: row.apiName, permission: key})}))),
+        h("td", null, row.summary),
+        h("td", null, h("button", {type: "button",
+          className: "slds-button slds-button_neutral",
+          onClick: () => this.openObject(row.apiName)}, "Details"))))))),
+    rows.length > visible.length ? h("button", {type: "button",
+      className: "slds-button slds-button_neutral permission-analysis__more",
+      onClick: () => this.set({objectLimit: objectLimit + 100})}, `Show 100 more (${rows.length - visible.length} remaining)`) : null);
+  }
+
+  renderFieldTable(fields) {
+    const {fieldText, fieldFilter} = this.state;
+    const needle = fieldText.trim().toLowerCase();
+    const rows = fields.rows.filter(row => !needle || `${row.apiName} ${row.label}`.toLowerCase().includes(needle))
+      .filter(row => fieldFilter === "all" || (fieldFilter === "readable" && row.permissions.read.granted)
+        || (fieldFilter === "editable" && row.permissions.edit.granted)
+        || (fieldFilter === "notReadable" && !row.permissions.read.granted && !UNKNOWN_STATES.includes(row.permissions.read.state))
+        || (fieldFilter === "notEditable" && !row.permissions.edit.granted && !UNKNOWN_STATES.includes(row.permissions.edit.state))
+        || (fieldFilter === "unknown" && (UNKNOWN_STATES.includes(row.permissions.read.state)
+          || UNKNOWN_STATES.includes(row.permissions.edit.state))));
+    return h("div", null,
+      h("div", {className: "ua360__toolbar"},
+        h("input", {type: "search",
+          className: "ua360__filter-input",
+          placeholder: "Search fields",
+          value: fieldText,
+          onChange: event => this.set({fieldText: event.target.value})}),
+        h(Filters, {label: "Filter fields", value: fieldFilter, options: FIELD_FILTERS, onChange: value => this.set({fieldFilter: value})})),
+      h("p", {className: "permission-analysis__muted"}, `${fields.counts.readable} readable · ${fields.counts.editable} editable of ${fields.rows.length} fields`),
+      h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+        h("thead", null, h("tr", null, ["Field", "API name", "Type", "Read", "Edit", "Required", "Source"]
+          .map(label => h("th", {key: label}, label)))),
+        h("tbody", null, rows.map(row => h("tr", {key: row.apiName},
+          h("td", null, row.label), h("td", null, h("code", null, row.apiName.split(".")[1])), h("td", null, row.type || "—"),
+          [["read", "Read"], ["edit", "Edit"]].map(([key]) => h("td", {key}, h(StateBadge, {permission: row.permissions[key],
+            compact: true,
+            onClick: () => this.explain({kind: "field", target: row.apiName, permission: key})}))),
+          h("td", null, row.required == null ? "—" : (row.required ? "Yes" : "No")),
+          h("td", null, row.note ? h("small", null, row.note) : (row.permissions.read.granted
+            ? sourceText(row.permissions.read.sources) : "—"))))))),
+      h(EvidenceNote, {evidence: fields.evidence}));
+  }
+
+  renderFields() {
+    const {objects, fieldsObject, fields, fieldsLoading, fieldsError} = this.state;
+    const options = objects?.rows.map(row => row.apiName) || [];
+    return h(Section, {title: "Field-level security"},
+      h("div", {className: "ua360__toolbar"},
+        h("label", {htmlFor: "ua360-field-object"}, "Object"),
+        h("input", {id: "ua360-field-object",
+          list: "ua360-objects",
+          className: "ua360__filter-input",
+          value: fieldsObject,
+          placeholder: "Choose or type an object API name",
+          onChange: event => this.set({fieldsObject: event.target.value})}),
+        h("datalist", {id: "ua360-objects"}, options.map(name => h("option", {key: name, value: name}))),
+        h("button", {type: "button",
+          className: "slds-button slds-button_brand",
+          disabled: !fieldsObject.trim() || fieldsLoading,
+          onClick: () => this.loadFields(fieldsObject.trim())}, "Show field access")),
+      fieldsLoading ? h(Loading, {label: `Loading field permissions for ${fieldsObject}...`}) : null,
+      h(ErrorNote, {error: fieldsError, retry: () => this.loadFields(fieldsObject.trim())}),
+      fields && !fieldsLoading ? this.renderFieldTable(fields) : (!fieldsLoading ? h("p", {className: "ua360__empty"},
+        "Field access loads one object at a time, so large orgs stay fast.") : null));
+  }
+
+  renderFlows() {
+    const {flows, flowsLoading, flowsError, flowText, flowFilter} = this.state;
+    if (!flows) {
+      return h(Section, {title: "Flow access"}, flowsLoading ? h(Loading, {label: "Loading flows and flow access..."})
+        : h(ErrorNote, {error: flowsError, retry: () => this.loadFlows()}));
+    }
+    const needle = flowText.trim().toLowerCase();
+    const rows = flows.rows.filter(row => !needle || `${row.label} ${row.apiName}`.toLowerCase().includes(needle))
+      .filter(row => flowFilter === "all" || (flowFilter === "runnable" && row.run.granted)
+        || (flowFilter === "notRunnable" && !row.run.granted && !UNKNOWN_STATES.includes(row.run.state) && !row.automatic)
+        || (flowFilter === "unknown" && UNKNOWN_STATES.includes(row.run.state)) || (flowFilter === "active" && row.active === true)
+        || (flowFilter === "inactive" && row.active === false) || (flowFilter === "automatic" && row.automatic));
+    return h(Section, {title: `Flow access (${flows.rows.length} flows)`,
+      evidence: flows.evidence,
+      actions: h(Filters, {label: "Filter flows", value: flowFilter, options: FLOW_FILTERS, onChange: value => this.set({flowFilter: value})})},
+    h("div", {className: "permission-analysis__notice"},
+      h("strong", null, "Run Flows: "), flows.runFlows ? `${flows.runFlows.state}${flows.runFlows.granted
+        ? ` (${sourceText(flows.runFlows.sources)})` : ""}` : "Not exposed by this org",
+      ". Run Flows alone does not prove access to a flow that restricts access to enabled profiles or permission sets; "
+        + "open a flow to check it."),
+    h("input", {type: "search",
+      className: "ua360__filter-input",
+      placeholder: "Search flows",
+      value: flowText,
+      onChange: event => this.set({flowText: event.target.value})}),
+    h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+      h("thead", null, h("tr", null, ["Flow", "Type", "Status", "Can run?", "Access source", ""].map(label => h("th", {key: label}, label)))),
+      h("tbody", null, rows.map(row => h("tr", {key: row.id || row.apiName},
+        h("td", null, h("strong", null, row.label), h("small", {className: "ua360__api"}, row.apiName)),
+        h("td", null, row.automatic ? `${row.type || "Flow"} (automatic)` : (row.type || "—")),
+        h("td", null, row.active == null ? "—" : (row.active ? "Active" : "Inactive")),
+        h("td", null, h(StateBadge, {permission: row.run, compact: true, onClick: () => this.explain({kind: "flow", target: row.id})})),
+        h("td", null, row.run.granted ? sourceText(row.run.sources) : h("small", null, row.reason)),
+        h("td", null, h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.openFlow(row)},
+          "Details"))))))));
+  }
+
+  renderEntityTable(title, entries, kindLink) {
+    const {sfHost} = this.props;
+    return h("div", {className: "ua360__subsection"}, h("h3", null, `${title} (${entries.length})`),
+      entries.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+        h("thead", null, h("tr", null, ["Name", "Namespace", "Access", "Source(s)", ""].map(label => h("th", {key: label}, label)))),
+        h("tbody", null, entries.map(entry => h("tr", {key: entry.id},
+          h("td", null, h("strong", null, entry.label), entry.apiName && entry.apiName !== entry.label
+            ? h("small", {className: "ua360__api"}, entry.apiName) : null),
+          h("td", null, entry.namespace || "—"),
+          h("td", null, h(StateBadge, {permission: entry.access, compact: true})),
+          h("td", null, sourceText(entry.access.sources)),
+          h("td", null, kindLink ? link(setupLink(sfHost, kindLink, entry.id), "Open") : null))))))
+      : h("p", {className: "ua360__empty"}, "None granted explicitly by the user's permission sources."));
+  }
+
+  renderApex() {
+    const {setup, setupLoading, setupError} = this.state;
+    if (!setup) {
+      return h(Section, {title: "Apex & Visualforce"}, setupLoading ? h(Loading, null)
+        : h(ErrorNote, {error: setupError, retry: () => this.loadSetup()}));
+    }
+    return h(Section, {title: "Apex classes & Visualforce pages", evidence: setup.evidence},
+      this.renderEntityTable("Apex classes", setup.apexClasses, "apex"),
+      this.renderEntityTable("Visualforce pages", setup.pages, null),
+      h("p", {className: "permission-analysis__muted ua360__note"}, setup.limitations[0],
+        " Lightning components have no per-user access record, so they are not listed."));
+  }
+
+  renderApps() {
+    const {setup, setupLoading, setupError} = this.state;
+    if (!setup) {
+      return h(Section, {title: "Apps & Tabs"}, setupLoading ? h(Loading, null)
+        : h(ErrorNote, {error: setupError, retry: () => this.loadSetup()}));
+    }
+    return h(Section, {title: "Apps, tabs and other access", evidence: setup.evidence},
+      this.renderEntityTable("Apps", setup.apps, null),
+      this.renderEntityTable("Custom permissions", setup.customPermissions, null),
+      this.renderEntityTable("Connected apps", setup.connectedApps, null),
+      setup.other.length ? this.renderEntityTable("Other setup access", setup.other, null) : null,
+      h("div", {className: "ua360__subsection"}, h("h3", null, `Tab visibility (${setup.tabs.length})`),
+        setup.tabError ? h(ErrorNote, {error: setup.tabError}) : null,
+        setup.tabs.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+          h("thead", null, h("tr", null, h("th", null, "Tab"), h("th", null, "Visibility"), h("th", null, "Source"))),
+          h("tbody", null, setup.tabs.map((tab, index) => h("tr", {key: `${tab.name}:${index}`}, h("td", null, tab.name),
+            h("td", null, tab.visibility), h("td", null, `${tab.source.kind}: ${tab.source.label}`))))))
+        : h("p", {className: "ua360__empty"}, "No tab settings were returned for the user's permission sources."),
+        h("p", {className: "permission-analysis__muted ua360__note"}, setup.limitations[1])));
+  }
+
+  renderOwnership() {
+    const {ownership, ownershipLoading, ownershipError, extraObject, records, recordsLoading} = this.state;
+    const {sfHost} = this.props;
+    return h("div", null,
+      h(Section, {title: "Records owned and created",
+        evidence: ownership?.evidence,
+        actions: h("div", {className: "ua360__toolbar"},
+          h("input", {className: "ua360__filter-input",
+            placeholder: "Add an object, e.g. Project__c",
+            value: extraObject,
+            onChange: event => this.set({extraObject: event.target.value})}),
+          h("button", {type: "button",
+            className: "slds-button slds-button_neutral",
+            disabled: !/^[A-Za-z][A-Za-z0-9_]*$/.test(extraObject.trim()) || ownershipLoading,
+            onClick: () => this.loadOwnership(extraObject.trim())}, "Count"))},
+      ownershipLoading ? h(Loading, {label: "Counting records..."}) : null,
+      h(ErrorNote, {error: ownershipError, retry: () => this.loadOwnership()}),
+      ownership ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+        h("thead", null, h("tr", null, ["Object", "Owned", "Created", ""].map(label => h("th", {key: label}, label)))),
+        h("tbody", null, ownership.rows.map(row => h("tr", {key: row.object},
+          h("td", null, row.label),
+          h("td", null, row.ownedError ? h("small", null, row.ownedError.message) : row.owned),
+          h("td", null, row.createdError ? h("small", null, row.createdError.message) : row.created),
+          h("td", null, h("div", {className: "permission-analysis__actions"},
+            h("button", {type: "button",
+              className: "slds-button slds-button_neutral",
+              disabled: !row.owned,
+              onClick: () => this.loadRecords(row.object, "owned")}, "View owned"),
+            h("button", {type: "button",
+              className: "slds-button slds-button_neutral",
+              disabled: !row.created,
+              onClick: () => this.loadRecords(row.object, "created")}, "View created")))))))) : null,
+      h("p", {className: "permission-analysis__muted ua360__note"},
+        "Owned and created are different: a user can own records someone else created, and the reverse.")),
+      records ? h(Section, {title: `${records.relation === "owned" ? "Owned" : "Created"} ${records.object} records`},
+        h(ErrorNote, {error: records.error}),
+        records.rows?.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+          h("thead", null, h("tr", null, ["Record", "Id", "Created", "Last modified", "Owner"].map(label => h("th", {key: label}, label)))),
+          h("tbody", null, records.rows.map(row => h("tr", {key: row.id},
+            h("td", null, link(setupLink(sfHost, "record", row.id), row.name || row.id)), h("td", null, h("code", null, row.id)),
+            h("td", null, dateTime(row.createdDate)), h("td", null, dateTime(row.lastModifiedDate)),
+            h("td", null, row.ownerId ? h("code", null, row.ownerId) : "—")))))) : (recordsLoading ? h(Loading, null) : null),
+        records.hasMore ? h("button", {type: "button",
+          className: "slds-button slds-button_neutral permission-analysis__more",
+          disabled: recordsLoading,
+          onClick: () => this.loadRecords(records.object, records.relation, records.offset + records.limit)},
+        "Load 25 more") : null) : null);
+  }
+
+  renderRecordAccess() {
+    const {recordId, recordAccess, recordLoading, recordError} = this.state;
+    const {sfHost} = this.props;
+    return h(Section, {title: "Why can this user see this record?", evidence: recordAccess?.evidence},
+      h("div", {className: "ua360__toolbar"},
+        h("input", {className: "ua360__filter-input",
+          placeholder: "Paste a record Id (15 or 18 characters)",
+          value: recordId,
+          onChange: event => this.set({recordId: event.target.value}),
+          onKeyDown: event => event.key === "Enter" && this.checkRecord()}),
+        h("button", {type: "button",
+          className: "slds-button slds-button_brand",
+          disabled: recordLoading || !SALESFORCE_ID.test(recordId.trim()),
+          onClick: this.checkRecord},
+        recordLoading ? "Checking..." : "Check access")),
+      h("p", {className: "permission-analysis__muted ua360__note"},
+        "Object permissions say what the user may do with a kind of record; record access says which records. Salesforce decides record access; this shows its verdict and the mechanisms that can be observed."),
+      h(ErrorNote, {error: recordError}),
+      recordAccess ? h("div", {className: "ua360__record"},
+        h("div", {className: "ua360__record-verdict"},
+          h("strong", null, recordAccess.object || "Unknown object"), " ",
+          link(setupLink(sfHost, "record", recordAccess.recordId), recordAccess.recordId),
+          recordAccess.verdict ? h("div", {className: "ua360__chips"},
+            [["Read", "read"], ["Edit", "edit"], ["Delete", "delete"], ["Transfer", "transfer"]].map(([label, key]) => h("span", {key,
+              className: `ua360__verdict ua360__verdict--${recordAccess.verdict[key] == null ? "unknown" : String(recordAccess.verdict[key])}`},
+            `${label}: ${recordAccess.verdict[key] == null ? "Unknown" : (recordAccess.verdict[key] ? "Yes" : "No")}`)),
+            h("span", {className: "ua360__chip"}, `Max access: ${recordAccess.verdict.maxAccessLevel || "Unknown"}`))
+          : h("p", null, "Salesforce did not return a verdict for this record.")),
+        h("h3", null, `Why: ${recordAccess.explanation}`),
+        recordAccess.mechanisms.length ? h("ul", {className: "ua360__list"}, recordAccess.mechanisms.map((item, index) =>
+          h("li", {key: index}, h("strong", null, item.mechanism), ` — ${item.detail}`)))
+        : h("p", {className: "ua360__empty"}, "No observable mechanism explains it."),
+        recordAccess.unobserved.length ? h("ul", {className: "ua360__list ua360__list--muted"}, recordAccess.unobserved
+          .map((item, index) => h("li", {key: index}, item))) : null,
+        h("p", {className: "permission-analysis__muted ua360__note"}, recordAccess.caveat)) : null);
+  }
+
+  renderSources() {
+    const {core} = this.state;
+    const {sfHost} = this.props;
+    return h("div", null,
+      h(Section, {title: `Permission sources (${core.sources.length})`, evidence: core.evidence},
+        h("div", {className: "ua360__source-grid"}, core.sources.map(source => h("div", {key: source.id,
+          className: `ua360__source ua360__source--${source.kind.replaceAll(" ", "-").toLowerCase()}`},
+        h("span", {className: "ua360__source-kind"}, `SOURCE: ${source.kind.toUpperCase()}`),
+        h("strong", null, source.label),
+        source.apiName ? h("small", {className: "ua360__api"}, source.apiName) : null,
+        source.description ? h("p", null, source.description) : null,
+        source.license ? h("small", null, `License: ${source.license}`) : null,
+        source.detailsMissing ? h("small", {className: "ua360__warning"}, "Details could not be read; its grants are Unknown.") : null,
+        source.components?.length ? h("div", null, h("small", null, "Contains:"), h("ul", null, source.components.map(component =>
+          h("li", {key: component.id}, `${component.kind}: ${component.label}`)))) : null,
+        h("div", {className: "permission-analysis__actions"},
+          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.openSource(source)},
+            "What it grants · Who has it"),
+          link(setupLink(sfHost, source.kind, source.kind === SOURCE_KINDS.PROFILE ? source.profileId
+          : (source.kind === SOURCE_KINDS.PERMISSION_SET_GROUP ? source.groupId : source.id)), "Open in Salesforce")))))),
+      h(Section, {title: "Licenses, groups and queues"},
+        h("div", {className: "ua360__two-col"},
+          h("div", null, h("h3", null, `Permission set licenses (${core.licenses.length})`),
+            core.licenses.length ? h("ul", {className: "ua360__list"}, core.licenses.map(item => h("li", {key: item.id}, item.label)))
+            : h("p", {className: "ua360__empty"}, core.sourceStates.permissionSetLicenses?.state === "unavailable"
+              ? "Not visible to the running user." : "None assigned.")),
+          h("div", null, h("h3", null, `Public groups and queues (${core.groups.length})`),
+            core.groups.length ? h("ul", {className: "ua360__list"}, core.groups.map(item => h("li", {key: item.id},
+              `${item.name}${item.type ? ` (${item.type})` : ""}`)))
+            : h("p", {className: "ua360__empty"}, core.sourceStates.groupMemberships?.state === "unavailable"
+              ? "Not visible to the running user." : "No direct memberships.")))));
+  }
+
+  renderRisk() {
+    const {core} = this.state;
+    return h("div", null,
+      h(Section, {title: "Access profile", evidence: core.evidence},
+        h("div", {className: "ua360__areas"}, core.risk.areas.map(area => h("div", {key: area.area,
+          className: `ua360__area ua360__area--${area.level.toLowerCase()}`},
+        h("span", null, area.area), h("strong", null, area.level),
+        h("small", null, area.granted.length ? area.granted.join(", ") : "No elevated permission detected"))))),
+      h(Section, {title: `High-impact permissions (${core.risk.items.length})`},
+        core.risk.items.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+          h("thead", null, h("tr", null, ["Permission", "Category", "Why it matters", "Source(s)"].map(label => h("th", {key: label}, label)))),
+          h("tbody", null, core.risk.items.map(item => h("tr", {key: item.key},
+            h("td", null, h("button", {type: "button",
+              className: "ua360__link-button",
+              onClick: () => this.explain({kind: "system", target: item.key})}, item.label)),
+            h("td", null, item.category), h("td", null, item.why), h("td", null, item.sources.join("; ")))))))
+        : h("p", {className: "ua360__empty"}, "No high-impact permission is granted in the evidence retrieved.")),
+      h(Section, {title: "Access review"},
+        core.risk.review.length ? h("ul", {className: "ua360__list"}, core.risk.review.map(item => h("li", {key: item.label},
+          h("strong", null, `${item.finding}: `), `${item.label} — ${item.detail}`)))
+        : h("p", {className: "ua360__empty"}, "Nothing to review in the evidence retrieved."),
+        h("p", {className: "permission-analysis__muted ua360__note"},
+          "Review items are prompts for an administrator, not conclusions: this analysis does not see how permissions are used.")));
+  }
+
+  renderActivity() {
+    const {logins, loginsLoading, loginsError} = this.state;
+    return h(Section, {title: "Recent logins", evidence: logins?.evidence},
+      loginsLoading ? h(Loading, null) : null,
+      h(ErrorNote, {error: loginsError, retry: () => this.loadLogins()}),
+      loginsError ? h("p", {className: "permission-analysis__muted"}, "Login history needs the Manage Users permission.") : null,
+      logins ? (logins.rows.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+        h("thead", null, h("tr", null, ["Time", "Status", "Login type", "Application", "Browser", "Platform", "Source IP"]
+          .map(label => h("th", {key: label}, label)))),
+        h("tbody", null, logins.rows.map((row, index) => h("tr", {key: index}, h("td", null, dateTime(row.time)), h("td", null, row.status),
+          h("td", null, row.type), h("td", null, row.application), h("td", null, row.browser), h("td", null, row.platform),
+          h("td", null, row.sourceIp)))))) : h("p", {className: "ua360__empty"}, "No logins recorded.")) : null);
+  }
+
+  renderCompare() {
+    const {compareTerm, compareResults, compareSearching, compareUser, compareDiff, compareLoading, compareError, core} = this.state;
+    const list = (title, items) => h("div", null, h("h3", null, `${title} (${items.length})`),
+      items.length ? h("ul", {className: "ua360__list"}, items.map(item => h("li", {key: item}, item))) : h("p", {className: "ua360__empty"}, "None"));
+    return h(Section, {title: "Compare users"},
+      h("div", {className: "ua360__toolbar"},
+        h("input", {className: "ua360__filter-input",
+          placeholder: "Find another user to compare with",
+          value: compareTerm,
+          onChange: event => this.set({compareTerm: event.target.value}),
+          onKeyDown: event => event.key === "Enter" && this.searchCompare()}),
+        h("button", {type: "button", className: "slds-button slds-button_neutral", disabled: compareSearching, onClick: this.searchCompare},
+          compareSearching ? "Searching..." : "Find")),
+      compareResults.length ? h("div", {className: "ua360__chips"}, compareResults.map(user => h("button", {type: "button",
+        key: user.id,
+        className: `ua360__chip ua360__chip--button${compareUser?.id === user.id ? " is-active" : ""}`,
+        onClick: () => this.compareWith(user)},
+      `${user.name} · ${user.profileName || "Profile unavailable"}`))) : null,
+      compareLoading ? h(Loading, {label: `Loading ${compareUser?.name}'s access...`}) : null,
+      h(ErrorNote, {error: compareError}),
+      compareDiff ? h("div", null,
+        h("p", {className: "permission-analysis__notice"}, h("strong", null, `${core.identity.name} vs ${compareDiff.right}. `),
+          compareDiff.profiles.same ? "Same profile." : `Profiles differ: ${compareDiff.profiles.left || "?"} vs ${compareDiff.profiles.right || "?"}.`,
+          compareDiff.coverage === COVERAGE.COMPLETE ? "" : " Partial evidence for at least one user."),
+        h("div", {className: "ua360__two-col"},
+          list(`System permissions only ${compareDiff.left} has`, compareDiff.systemPermissions.onlyLeft),
+          list(`System permissions only ${compareDiff.right} has`, compareDiff.systemPermissions.onlyRight),
+          list(`Sources only ${compareDiff.left} has`, compareDiff.sources.onlyLeft),
+          list(`Sources only ${compareDiff.right} has`, compareDiff.sources.onlyRight)),
+        h("h3", null, `Object differences (${compareDiff.objects.length})`),
+        compareDiff.objects.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+          h("thead", null, h("tr", null, h("th", null, "Object"), h("th", null, "Permission"), h("th", null, compareDiff.left),
+            h("th", null, compareDiff.right))),
+          h("tbody", null, compareDiff.objects.flatMap(item => item.differences.map(change => h("tr", {key: `${item.object}:${change.permission}`},
+            h("td", null, item.object), h("td", null, change.permission), h("td", null, change.left), h("td", null, change.right)))))))
+        : h("p", {className: "ua360__empty"}, "No object permission differences.")) : null);
+  }
+
+  renderEvidence() {
+    const {core, objects, fields, setup, flows, ownership, recordAccess, logins} = this.state;
+    const rows = [["User & permission sources", core.evidence], ["Object access", objects?.evidence], ["Field access", fields?.evidence],
+      ["Apex, pages, apps", setup?.evidence], ["Flows", flows?.evidence], ["Ownership", ownership?.evidence],
+      ["Record access", recordAccess?.evidence], ["Logins", logins?.evidence]].filter(([, evidence]) => evidence);
+    return h(Section, {title: "Evidence"},
+      h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+        h("thead", null, h("tr", null, ["Section", "Source", "Method", "Retrieved", "Coverage", "Confidence", "Reason"]
+          .map(label => h("th", {key: label}, label)))),
+        h("tbody", null, rows.map(([label, evidence]) => h("tr", {key: label}, h("td", null, label), h("td", null, evidence.source),
+          h("td", null, evidence.method), h("td", null, dateTime(evidence.retrievedAt)), h("td", null, evidence.coverage),
+          h("td", null, evidence.confidence), h("td", null, evidence.reason || "—")))))),
+      h("h3", null, "Source states"),
+      h("ul", {className: "ua360__list"}, Object.entries(core.sourceStates).map(([key, value]) => h("li", {key},
+        h("strong", null, `${key}: `), value.state, value.error ? ` — ${value.error.message}` : ""))),
+      h("h3", null, "Limitations"),
+      h("ul", {className: "ua360__list"}, core.limitations.map((item, index) => h("li", {key: index}, item))));
+  }
+
+  // --- drawer -----------------------------------------------------------------------------
+
+  renderDrawer() {
+    const {drawer} = this.state;
+    if (!drawer) return null;
+    const close = h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.set({drawer: null})}, "Close");
+    let body = null;
+    let title = "";
+    if (drawer.kind === "explain") ({title, body} = this.explainBody(drawer.answer));
+    if (drawer.kind === "object") ({title, body} = this.objectBody(drawer));
+    if (drawer.kind === "flow") ({title, body} = this.flowBody(drawer));
+    if (drawer.kind === "source") ({title, body} = this.sourceBody(drawer));
+    return h("aside", {className: "ua360__drawer", role: "dialog", "aria-label": title},
+      h("div", {className: "ua360__drawer-head"}, h("h2", null, title), close),
+      h("div", {className: "ua360__drawer-body"}, body));
+  }
+
+  explainBody(answer) {
+    return {title: answer.granted ? `Why ${answer.user} has ${answer.permission}` : `Why ${answer.user} doesn't have ${answer.permission}`,
+      body: h("div", null,
+        h("p", {className: `ua360__answer ua360__answer--${stateClass(answer.state)}`}, h("strong", null, answer.state), ` — ${answer.summary}`),
+        answer.contributors.length ? h("div", null, h("h3", null, "Contributors"), h("ul", {className: "ua360__list"},
+          answer.contributors.map((item, index) => h("li", {key: index}, `${item.kind}: ${item.label}${item.via ? ` (via ${item.via})` : ""}`))))
+        : null,
+        !answer.granted ? h("div", null, h("h3", null, "Sources checked"), h("ul", {className: "ua360__list"},
+          answer.checked.map(item => h("li", {key: item}, item)))) : null,
+        answer.others?.length ? h("div", null, h("h3", null, "Other permissions on this object"), h("ul", {className: "ua360__list"},
+          answer.others.map(item => h("li", {key: item.permission}, `${item.permission}: ${item.state}`)))) : null,
+        answer.caveats.length ? h("div", null, h("h3", null, "Caveats"), h("ul", {className: "ua360__list ua360__list--muted"},
+          answer.caveats.map((item, index) => h("li", {key: index}, item)))) : null,
+        h("p", {className: "permission-analysis__muted ua360__note"}, `Evidence retrieved ${dateTime(answer.retrievedAt)}. `
+          + "Computed from Salesforce permission records, not by AI."))};
+  }
+
+  objectBody(drawer) {
+    const {objects, fields, fieldsLoading, fieldsError, fieldsObject} = this.state;
+    const {sfHost} = this.props;
+    const row = objects?.rows.find(item => item.apiName === drawer.apiName);
+    const keys = Object.entries(OBJECT_PERMISSION_FIELDS);
+    return {title: drawer.apiName,
+      body: h("div", null,
+        h("div", {className: "permission-analysis__actions"}, link(setupLink(sfHost, "object", drawer.apiName), "Open object in Salesforce")),
+        h("h3", null, "Object access"),
+        h("table", {className: "permission-analysis__table"}, h("tbody", null, keys.map(([key, item]) => h("tr", {key},
+          h("td", null, item.label),
+          h("td", null, h(StateBadge, {permission: row?.permissions[key],
+            onClick: () => this.explain({kind: "object",
+              target: drawer.apiName,
+              permission: key})})),
+          h("td", null, row?.permissions[key]?.granted ? sourceText(row.permissions[key].sources) : ""))))),
+        h("div", {className: "permission-analysis__actions ua360__who"}, h("span", null, "Who else can:"),
+          ["read", "edit", "delete"].map(permission => h("button", {type: "button",
+            key: permission,
+            className: "slds-button slds-button_neutral",
+            onClick: () => this.objectUsers(drawer.apiName, permission)}, OBJECT_PERMISSION_FIELDS[permission].label))),
+        drawer.whoLoading ? h(Loading, {label: "Finding users..."}) : null,
+        h(ErrorNote, {error: drawer.whoError}),
+        drawer.who ? h("div", null, h("h3", null, `Users with ${OBJECT_PERMISSION_FIELDS[drawer.whoPermission].label} on ${drawer.apiName} (${drawer.who.users.length})`),
+          h("ul", {className: "ua360__list"}, drawer.who.users.slice(0, 50).map(item => h("li", {key: item.user.component.id},
+            `${item.user.component.label} — ${item.sources.join(", ")}`))),
+          drawer.who.unknown ? h("p", {className: "permission-analysis__muted"}, `${drawer.who.unknown} users could not be fully evaluated.`) : null) : null,
+        h("h3", null, "Field access"),
+        fieldsLoading && fieldsObject === drawer.apiName ? h(Loading, {label: "Loading field permissions..."}) : null,
+        h(ErrorNote, {error: fieldsObject === drawer.apiName ? fieldsError : null}),
+        fields && fields.object === drawer.apiName ? this.renderFieldTable(fields) : null)};
+  }
+
+  flowBody(drawer) {
+    const {sfHost} = this.props;
+    const row = drawer.row;
+    const detail = drawer.detail;
+    return {title: row.label || row.apiName,
+      body: h("div", null,
+        h("div", {className: "permission-analysis__actions"},
+          link(setupLink(sfHost, "flow", row.id, row.activeVersionId || row.latestVersionId), "Open in Flow Builder")),
+        h("dl", {className: "ua360__facts"}, [["API name", row.apiName], ["Type", row.type], ["Status", row.active == null ? null
+        : (row.active ? "Active" : "Inactive")], ["Version", row.version], ["Runs", row.automatic ? "Automatically" : "When started by a user"],
+        ["Restricts access", detail ? (detail.restricted == null ? "Not stated" : (detail.restricted ? "Yes — enabled profiles/permission sets only" : "No"))
+        : "Checking..."], ["Run mode", detail?.runInMode]].map(([label, value]) => h("div", {key: label}, h("dt", null, label),
+          h("dd", null, value == null ? "—" : String(value))))),
+        drawer.loading ? h(Loading, {label: "Reading the flow's metadata..."}) : null,
+        h(ErrorNote, {error: drawer.error}),
+        h("h3", null, "Can this user run it?"),
+        h("p", null, h(StateBadge, {permission: row.run}), " ", row.reason),
+        row.run.granted ? h("p", null, `Access source: ${sourceText(row.run.sources)}`) : null,
+        detail ? h("div", null,
+          detail.description ? h("p", {className: "permission-analysis__muted"}, detail.description) : null,
+          h("div", {className: "ua360__two-col"},
+            h("div", null, h("h3", null, "Objects it works with"), detail.objects.length ? h("ul", {className: "ua360__list"},
+              detail.objects.map(item => h("li", {key: item}, item))) : h("p", {className: "ua360__empty"}, "None detected")),
+            h("div", null, h("h3", null, "Invocable Apex and subflows"), detail.apex.length || detail.subflows.length
+              ? h("ul", {className: "ua360__list"}, [...detail.apex.map(item => `Apex: ${item}`), ...detail.subflows.map(item => `Subflow: ${item}`)]
+                .map(item => h("li", {key: item}, item))) : h("p", {className: "ua360__empty"}, "None detected"))),
+          detail.failureReasons.length ? h("div", {className: "permission-analysis__notice permission-analysis__notice--warning"},
+            h("strong", null, "Potential reasons this could fail for the user: "), detail.failureReasons.join(" "))
+          : null,
+          detail.userContext ? h("p", {className: "permission-analysis__muted ua360__note"},
+            "Runs in the user's context: the user's object and field access applies.")
+          : h("p", {className: "permission-analysis__muted ua360__note"}, "Runs in system context: object and field access is not the limit."),
+          h(EvidenceNote, {evidence: detail.evidence})) : null,
+        h("div", {className: "permission-analysis__actions ua360__who"},
+          h("button", {type: "button",
+            className: "slds-button slds-button_neutral",
+            disabled: drawer.usersLoading,
+            onClick: () => this.flowUsers(row)}, "Who else can run this flow?")),
+        drawer.usersLoading ? h(Loading, null) : null,
+        h(ErrorNote, {error: drawer.usersError}),
+        drawer.users ? h("div", null, h("h3", null, `Users with flow access (${drawer.users.users.length})`),
+          h("ul", {className: "ua360__list"}, drawer.users.users.slice(0, 50).map(item => h("li", {key: item.user.component.id},
+            `${item.user.component.label} — ${item.sources.join(", ")}`))),
+          h("p", {className: "permission-analysis__muted"}, drawer.users.note)) : null)};
+  }
+
+  sourceBody(drawer) {
+    const {sfHost} = this.props;
+    const source = drawer.source;
+    const impact = drawer.impact;
+    return {title: `${source.kind}: ${source.label}`,
+      body: h("div", null,
+        h("div", {className: "permission-analysis__actions"}, link(setupLink(sfHost, source.kind, source.kind === SOURCE_KINDS.PROFILE
+          ? source.profileId : (source.kind === SOURCE_KINDS.PERMISSION_SET_GROUP ? source.groupId : source.id)), "Open in Salesforce")),
+        source.components?.length ? h("div", null, h("h3", null, "Included permission sets"), h("ul", {className: "ua360__list"},
+          source.components.map(component => h("li", {key: component.id}, `${component.kind}: ${component.label}`))),
+        h("p", {className: "permission-analysis__muted"}, "A Permission Set Group's effective permissions already exclude what its muting permission set removes."))
+        : null,
+        drawer.loading ? h(Loading, null) : null,
+        h(ErrorNote, {error: drawer.error}),
+        impact ? h("div", null,
+          h("h3", null, `System permissions it grants (${impact.systemPermissions.length})`),
+          impact.systemPermissions.length ? h("ul", {className: "ua360__list"}, impact.systemPermissions.map(item => h("li", {key: item.key},
+            item.label, item.highImpact ? h("span", {className: "ua360__impact"}, " High impact") : null)))
+          : h("p", {className: "ua360__empty"}, "None"),
+          h("h3", null, `Object permissions (${impact.objects.length})`),
+          impact.objects.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+            h("thead", null, h("tr", null, h("th", null, "Object"), Object.values(OBJECT_PERMISSION_FIELDS).map(item => h("th", {key: item.label}, item.label)))),
+            h("tbody", null, impact.objects.map(row => h("tr", {key: row.object}, h("td", null, row.object),
+              Object.keys(OBJECT_PERMISSION_FIELDS).map(key => h("td", {key}, row[key] ? "✓" : "—")))))))
+          : h("p", {className: "ua360__empty"}, "None"),
+          h("h3", null, `Assigned users (${impact.users.length})`),
+          impact.isProfile ? h("p", {className: "permission-analysis__muted"}, "Every user with this profile receives it.") : null,
+          h("ul", {className: "ua360__list"}, impact.users.slice(0, 100).map(user => h("li", {key: `${user.id}:${user.viaGroup || ""}`},
+            `${user.name}${user.username ? ` (${user.username})` : ""}${user.viaGroup ? " — via a Permission Set Group" : ""}`))),
+          h("p", {className: "permission-analysis__muted ua360__note"}, `Changing this ${source.kind.toLowerCase()} would affect these users. ${impact.note}`))
+        : null)};
+  }
+
+  renderWorkspace() {
+    const {tab} = this.state;
+    const views = {overview: () => this.renderOverview(),
+      identity: () => this.renderIdentity(),
+      permissions: () => this.renderPermissions(),
+      objects: () => this.renderObjects(),
+      fields: () => this.renderFields(),
+      flows: () => this.renderFlows(),
+      apex: () => this.renderApex(),
+      apps: () => this.renderApps(),
+      ownership: () => this.renderOwnership(),
+      records: () => this.renderRecordAccess(),
+      sources: () => this.renderSources(),
+      risk: () => this.renderRisk(),
+      activity: () => this.renderActivity(),
+      compare: () => this.renderCompare(),
+      evidence: () => this.renderEvidence()};
+    return h("div", {className: "ua360__workspace"}, this.renderHeader(), this.renderTabs(),
+      h("div", {className: "ua360__panel", role: "tabpanel"}, views[tab]()), this.renderDrawer());
+  }
+
+  render() {
+    const {core, coreLoading, coreError, progress, userId} = this.state;
+    return h("div", {className: "ua360"},
+      this.renderSearch(),
+      coreLoading && !core ? h("section", {className: "permission-analysis__card permission-analysis__progress", role: "status"},
+        `Loading user access${progress ? `: ${progress.stage} (${progress.completed}/${progress.total})` : "..."}`,
+        h("div", {className: "permission-analysis__progress-track"}, h("div", {className: "permission-analysis__progress-bar",
+          style: {width: `${progress ? Math.round(progress.completed / progress.total * 100) : 5}%`}})),
+        h("button", {type: "button",
+          className: "slds-button slds-button_neutral ua360__retry",
+          onClick: () => this.userController?.abort() || this.set({coreLoading: false})}, "Cancel")) : null,
+      coreError ? h("section", {className: "permission-analysis__card"}, h(ErrorNote, {error: coreError, retry: () => this.openUser(userId)}))
+      : null,
+      core ? this.renderWorkspace() : null);
+  }
+}

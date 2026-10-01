@@ -8,7 +8,9 @@ class VLLMProvider(HTTPProvider):
     def capabilities(self) -> LLMCapabilities:
         return LLMCapabilities(provider="vllm", model=self._model)
 
-    async def chat(self, messages: tuple[ChatMessage, ...]) -> LLMResponse:
+    async def chat(
+        self, messages: tuple[ChatMessage, ...], *, max_tokens: int | None = None
+    ) -> LLMResponse:
         data = await self._request(
             "POST",
             "/v1/chat/completions",
@@ -16,7 +18,7 @@ class VLLMProvider(HTTPProvider):
                 "model": self._model,
                 "messages": self._messages(messages),
                 "stream": False,
-                "max_tokens": self._max_output_tokens,
+                "max_tokens": min(max_tokens or self._max_output_tokens, self._max_output_tokens),
             },
         )
         choices = data.get("choices")

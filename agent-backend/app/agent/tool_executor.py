@@ -39,6 +39,8 @@ from app.common.errors import (
     ApplicationError,
     AuthenticationError,
     AuthorizationError,
+    ConfirmationRequiredError,
+    FailureKind,
     ResourceLimitError,
     SalesforceError,
     SalesforceRateLimitError,
@@ -60,6 +62,22 @@ from app.tools.base import (
     ToolStatus,
     project_data,
 )
+
+
+class ConfirmationLedger(Protocol):
+    """Grants a mutating call only if the user confirmed exactly that call.
+
+    `consume` returns True once per confirmed (tool, arguments) pair and marks it
+    used, so a replayed or altered confirmation can never execute a mutation.
+    """
+
+    def consume(
+        self,
+        context: TenantContext,
+        action_id: UUID,
+        tool: str,
+        arguments: dict[str, JsonValue],
+    ) -> bool: ...
 
 
 class ConnectionResolver(Protocol):
@@ -96,10 +114,12 @@ class ToolExecutor:
         *,
         connections: ConnectionResolver | None = None,
         observer: Callable[[ToolResult], None] | None = None,
+        confirmations: ConfirmationLedger | None = None,
     ) -> None:
         self._registry = registry
         self._connections = connections
         self._observer = observer
+        self._confirmations = confirmations
 
     @property
     def registry(self) -> ToolRegistry:
@@ -115,6 +135,7 @@ class ToolExecutor:
         version: int | None = None,
         connection_id: UUID | None = None,
         request_id: UUID | None = None,
+        confirmation: UUID | None = None,
     ) -> tuple[RegisteredTool, ToolScope, ToolOutput]:
         """Run a tool and return its concrete typed output.
 
@@ -124,7 +145,20 @@ class ToolExecutor:
         """
         correlation = request_id or uuid4()
         tool = self._registry.get(name, version)
-        authorize_tool(context, tool.definition.required_permissions, tool.definition.risk)
+        authorize_tool(
+            context,
+            tool.definition.required_permissions,
+            tool.definition.risk,
+            self._registry.allowed_risks,
+        )
+        if tool.definition.requires_confirmation and (
+            confirmation is None
+            or self._confirmations is None
+            or not self._confirmations.consume(
+                context, confirmation, tool.definition.name, arguments
+            )
+        ):
+            raise ConfirmationRequiredError()
         budget.next_tool_call()
 
         scope = await self._scope(context, connection_id, correlation)
@@ -143,6 +177,7 @@ class ToolExecutor:
         version: int | None = None,
         connection_id: UUID | None = None,
         request_id: UUID | None = None,
+        confirmation: UUID | None = None,
     ) -> ToolResult:
         started = datetime.now(UTC)
         correlation = request_id or uuid4()
@@ -158,16 +193,21 @@ class ToolExecutor:
                 version=version,
                 connection_id=connection_id,
                 request_id=correlation,
+                confirmation=confirmation,
             )
         except (ToolValidationError, ResourceLimitError):
             raise
-        except (TimeoutError, asyncio.CancelledError):
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError:
             return self._failure(
                 self._registry.get(name, version),
                 ToolScope(context=context, request_id=correlation),
                 started,
                 ToolStatus.TIMEOUT,
                 "timeout",
+                failure=FailureKind.MCP_TIMEOUT,
+                detail="The Salesforce read exceeded its time budget.",
             )
         except ApplicationError as error:
             status, category = self._classify(error)
@@ -177,6 +217,9 @@ class ToolExecutor:
                 started,
                 status,
                 category,
+                failure=error.failure,
+                # Public messages are written for callers; never upstream text.
+                detail=error.public_message,
             )
         return self._success(tool, scope, started, output)
 
@@ -222,7 +265,11 @@ class ToolExecutor:
         return ToolStatus.FAILED, "unknown"
 
     def _metadata(
-        self, scope: ToolScope, started: datetime, category: str | None
+        self,
+        scope: ToolScope,
+        started: datetime,
+        category: str | None,
+        failure: FailureKind | None = None,
     ) -> ToolExecutionMetadata:
         now = datetime.now(UTC)
         return ToolExecutionMetadata(
@@ -232,6 +279,7 @@ class ToolExecutor:
             connection_id=scope.connection_id,
             duration_ms=max(0.0, (now - started).total_seconds() * 1000),
             error_category=category,
+            failure=failure.value if failure else None,
             occurred_at=now,
         )
 
@@ -257,7 +305,13 @@ class ToolExecutor:
         started: datetime,
         status: ToolStatus,
         category: str,
+        *,
+        failure: FailureKind | None = None,
+        detail: str | None = None,
     ) -> ToolResult:
+        warnings: tuple[str, ...] = (f"Execution ended with status {status.value}.",)
+        if detail:
+            warnings += (detail,)
         result = ToolResult(
             tool=ToolRef(name=tool.definition.name, version=tool.definition.version),
             status=status,
@@ -266,8 +320,8 @@ class ToolExecutor:
             # A failure establishes nothing about the org, so coverage is
             # UNAVAILABLE rather than an empty COMPLETE.
             coverage=Coverage.FAILED,
-            warnings=(f"Execution ended with status {status.value}.",),
-            metadata=self._metadata(scope, started, category),
+            warnings=warnings,
+            metadata=self._metadata(scope, started, category, failure),
         )
         self._emit(result)
         return result

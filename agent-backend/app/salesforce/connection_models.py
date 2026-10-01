@@ -72,6 +72,9 @@ class ConnectionRecord(StrictModel):
     revoked_at: AwareDatetime | None = None
     access_token_expires_at: AwareDatetime | None = None
     last_error: str | None = Field(default=None, max_length=256)
+    # The login app (settings.salesforce_apps) that issued this grant; its
+    # refresh must use the same app. Older records are the default app's.
+    oauth_app: str = Field(default="default", pattern=r"^[a-z][a-z0-9-]{1,31}$")
 
     @field_validator("instance_url")
     @classmethod
@@ -126,6 +129,8 @@ class ConnectionView(StrictModel):
     updated_at: datetime
     last_refresh_at: datetime | None
     revoked_at: datetime | None
+    # Why the connection stopped working, in fixed wording (never a token).
+    last_error: str | None = None
 
     @classmethod
     def of(cls, record: ConnectionRecord) -> "ConnectionView":
@@ -141,6 +146,7 @@ class ConnectionView(StrictModel):
             updated_at=record.updated_at,
             last_refresh_at=record.last_refresh_at,
             revoked_at=record.revoked_at,
+            last_error=record.last_error,
         )
 
 

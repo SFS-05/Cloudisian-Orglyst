@@ -74,13 +74,18 @@ function errorSummary(error) {
 }
 
 function parentObject(record, type) {
-  if (type === COMPONENT_TYPES.CUSTOM_FIELD) {
-    const durable = text(record?.DurableId);
-    if (durable?.includes(".")) return durable.split(".")[0];
+  const entity = text(record?.EntityDefinition?.QualifiedApiName);
+  if (type === COMPONENT_TYPES.CUSTOM_FIELD && !entity) {
+    // "Account.Industry" or "Account.00N..."; a custom object's fields start with its Id, which is not a name.
+    const prefix = text(record?.DurableId)?.split(".")[0];
+    if (prefix && text(record?.DurableId).includes(".") && !SALESFORCE_ID.test(prefix)) return prefix;
   }
-  return text(record?.EntityDefinition?.QualifiedApiName) || text(record?.SobjectType)
+  return entity || text(record?.SobjectType)
     || (text(record?.TableEnumOrId) && !SALESFORCE_ID.test(record.TableEnumOrId) ? text(record.TableEnumOrId) : null);
 }
+
+/** A custom field's own Id inside a FieldDefinition DurableId ("Account.00N..." or "01I....00N..."). */
+const CUSTOM_FIELD_ID = /^00N[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/;
 
 function identity(record, type) {
   const parent = parentObject(record, type);
@@ -95,9 +100,13 @@ function identity(record, type) {
       label: text(record.Label)};
   }
   if (type === COMPONENT_TYPES.CUSTOM_FIELD) {
-    const apiName = text(record.DurableId) || (parent && text(record.QualifiedApiName)
-      ? `${parent}.${record.QualifiedApiName}` : text(record.QualifiedApiName));
-    return {id: text(record.DurableId), apiName, label: text(record.Label) || apiName};
+    // Object.Field is the name every feature uses (Permission Analysis, links); the custom field's
+    // own Id (00N...) is what Salesforce's dependency index knows it by.
+    const durable = text(record.DurableId);
+    const apiName = parent && text(record.QualifiedApiName) ? `${parent}.${record.QualifiedApiName}`
+      : (durable || text(record.QualifiedApiName));
+    const fieldId = durable?.split(".").pop();
+    return {id: fieldId && CUSTOM_FIELD_ID.test(fieldId) ? fieldId : durable, apiName, label: text(record.Label) || apiName};
   }
   if (type === COMPONENT_TYPES.VALIDATION_RULE) {
     const name = text(record.ValidationName);
@@ -170,6 +179,23 @@ export function normalizeMetadata360SearchRecord(record, type, {orgId = null, so
     flowVersionId: metadata.latestVersionId || metadata.activeVersionId,
     lastModifiedDate: metadata.lastModifiedDate,
     inventorySource: `Metadata 360 scoped ${source}`});
+}
+
+/**
+ * The search result a link means: an exact Id, API name, label or Object.Name
+ * match, or the only result. Shared by Metadata 360 deep links and Org Explorer 360.
+ */
+export function findMetadata360Match(results, query) {
+  const wanted = String(query || "").trim().toLowerCase();
+  if (!wanted) return null;
+  const names = item => {
+    const component = item.component || {};
+    const parent = item.parentObject || component.metadata?.parentObject;
+    return [component.id, component.apiName, component.label, parent && component.apiName ? `${parent}.${component.apiName}` : null]
+      .filter(Boolean).map(name => String(name).toLowerCase());
+  };
+  const list = results || [];
+  return list.find(item => names(item).includes(wanted)) || (list.length === 1 ? list[0] : null);
 }
 
 export function describeMetadata360Component(item) {

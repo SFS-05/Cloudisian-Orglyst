@@ -78,6 +78,18 @@ describe("salesforce capability layer", () => {
     assert.equal(JSON.stringify(state).includes("tok123"), false);
   });
 
+  test("transport defaults reach every call, and a call can still set its own", async () => {
+    const sfConn = createFakeSfConn();
+    const layer = new SalesforceCapabilityLayer({sfConn, sfConnDefaults: {forbiddenBanner: false}});
+    await layer.rest("/services/data/v66.0/limits");
+    await layer.query("SELECT Id FROM Account");
+    await layer.rest("/services/data/v66.0/sobjects", {forbiddenBanner: true});
+    assert.deepEqual(sfConn.restOptions.map(call => call.options.forbiddenBanner), [false, false, true]);
+    const plain = createFakeSfConn();
+    await new SalesforceCapabilityLayer({sfConn: plain}).rest("/services/data/v66.0/limits");
+    assert.equal("forbiddenBanner" in plain.restOptions[0].options, false, "without defaults nothing changes");
+  });
+
   test("routes REST through the existing sfConn and normalizes Forbidden", async () => {
     const sfConn = createFakeSfConn();
     const layer = new SalesforceCapabilityLayer({sfConn});
@@ -768,7 +780,70 @@ describe("salesforce capability layer", () => {
     assert.throws(() => layer.getPermissionUser("not-an-id"), /Salesforce ID/i);
     assert.throws(() => layer.getObjectPermissionSources("Account' OR Name != '"), /objectApiName/);
     assert.throws(() => layer.getFieldPermissionSources("Account"), /fieldApiName/);
-    assert.throws(() => layer.getSystemPermissionSources("PermissionsAuthorApex"), /Unsupported system permission/);
+    // Any PermissionSet Permissions* field may be asked about (the service checks
+    // it against the org's describe); anything not shaped like one is refused.
+    for (const field of ["Name", "PermissionsApiEnabled = true OR Id != null", "Permissions", "permissionsApiEnabled"]) {
+      assert.throws(() => layer.getSystemPermissionSources(field), /Unsupported system permission/);
+    }
+    const answering = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({normalHandler() {
+      return {records: [], totalSize: 0, done: true};
+    }})});
+    const sources = await answering.getSystemPermissionSources("PermissionsAuthorApex");
+    assert.deepEqual(sources.records, []);
+  });
+
+  test("system permission fields are read in chunks so the GET URL stays within Salesforce's limit", async () => {
+    const queries = [];
+    const fields = Array.from({length: 450}, (_, index) => `PermissionsGenerated${index}`);
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({normalHandler(soql) {
+      queries.push(soql);
+      if (!soql.includes("PermissionsGenerated")) {
+        return {records: [{Id: "0PS000000000001AAA", Name: "Standard", IsOwnedByProfile: true}], totalSize: 1, done: true};
+      }
+      const selected = soql.slice("SELECT Id, ".length, soql.indexOf(" FROM ")).split(", ");
+      return {records: [{Id: "0PS000000000001AAA", ...Object.fromEntries(selected.map(name => [name, name.endsWith("7")]))}],
+        totalSize: 1,
+        done: true};
+    }})});
+
+    const result = await layer.getPermissionSetDetails(["0PS000000000001AAA"], {systemPermissionFields: fields});
+
+    const record = result.records[0];
+    assert.equal(record.Name, "Standard", "identity fields come from the first query");
+    assert.equal(Object.keys(record).filter(key => key.startsWith("PermissionsGenerated")).length, 450);
+    assert.equal(record.PermissionsGenerated7, true);
+    assert.equal(record.PermissionsGenerated8, false);
+    const fieldQueries = queries.filter(soql => soql.includes("PermissionsGenerated"));
+    assert.equal(fieldQueries.length, Math.ceil(450 / 80));
+    for (const soql of queries) {
+      const url = `/services/data/v66.0/query/?q=${encodeURIComponent(soql)}`;
+      assert.ok(url.length < 12_000, `query URL stays well under the 16 KB limit (${url.length})`);
+    }
+  });
+
+  test("a system permission field this org lacks is isolated; the others still load", async () => {
+    const fields = ["PermissionsApiEnabled", "PermissionsNotInThisOrg", "PermissionsViewSetup", "PermissionsAuthorApex"];
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({normalHandler(soql) {
+      if (soql.includes("PermissionsNotInThisOrg")) {
+        throw new SalesforceError(ERROR_CATEGORIES.BAD_REQUEST, "No such column 'PermissionsNotInThisOrg'", {
+          statusCode: 400,
+          body: [{errorCode: "INVALID_FIELD", message: "No such column 'PermissionsNotInThisOrg' on entity 'PermissionSet'"}]
+        });
+      }
+      if (!soql.includes("PermissionsApiEnabled") && !soql.includes("PermissionsViewSetup") && !soql.includes("PermissionsAuthorApex")) {
+        return {records: [{Id: "0PS000000000001AAA", Name: "Standard"}], totalSize: 1, done: true};
+      }
+      const selected = soql.slice("SELECT Id, ".length, soql.indexOf(" FROM ")).split(", ");
+      return {records: [{Id: "0PS000000000001AAA", ...Object.fromEntries(selected.map(name => [name, true]))}], totalSize: 1, done: true};
+    }})});
+
+    const result = await layer.getPermissionSetDetails(["0PS000000000001AAA"], {systemPermissionFields: fields});
+
+    assert.deepEqual(result.unavailablePermissionFields, ["PermissionsNotInThisOrg"]);
+    assert.equal(result.records[0].PermissionsApiEnabled, true);
+    assert.equal(result.records[0].PermissionsViewSetup, true);
+    assert.equal(result.records[0].PermissionsAuthorApex, true);
+    assert.equal("PermissionsNotInThisOrg" in result.records[0], false);
   });
 
   test("Metadata 360 search uses allowlisted scoped queries and merges duplicate matches", async () => {

@@ -18,6 +18,18 @@ class AuditEvent(StrictModel):
     duration_ms: float
     status: int
     error_type: str | None = None
+    tool: str | None = None
+    mcp_tool: str | None = None
+    # Per-request agent trace. Identifiers, categories and timings only.
+    connection_id: UUID | None = None
+    intent: str | None = None
+    workflow: str | None = None
+    mcp_session: str | None = None
+    router_ms: float | None = None
+    mcp_ms: float | None = None
+    model_ms: float | None = None
+    evidence_count: int | None = None
+    result_status: str | None = None
 
 
 class SafeJSONFormatter(logging.Formatter):
@@ -45,6 +57,7 @@ def configure_logging() -> logging.Logger:
         "uvicorn",
         "uvicorn.error",
         "uvicorn.access",
+        "mcp",
         "httpx",
         "httpcore",
         "sqlalchemy.engine",

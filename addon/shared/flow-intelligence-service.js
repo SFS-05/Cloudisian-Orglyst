@@ -49,6 +49,12 @@ function text(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function readableMetadataType(value) {
+  return String(value || COMPONENT_TYPES.UNKNOWN)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replaceAll("_", " ");
+}
+
 function readName(element, fallback) {
   return text(element?.name) || text(element?.label) || fallback;
 }
@@ -661,13 +667,29 @@ function nativeDependencyItem(model, record, direction) {
     orgId: model.component.orgId,
     sourceReference: `MetadataComponentDependency:${id || apiName}`
   });
+  const selectedFlowName = model.component.qualifiedName || model.component.apiName;
+  const relatedName = component.qualifiedName || component.apiName;
+  const readableType = readableMetadataType(type);
+  const description = isUsedBy
+    ? `${readableType} ${relatedName} references the selected Flow ${selectedFlowName}.`
+    : `The selected Flow ${selectedFlowName} references ${readableType} ${relatedName}.`;
   const evidence = createEvidence({
     id: `flow-native-dependency:${direction}:${model.component.id}:${id || apiName}`,
     sourceType: EVIDENCE_SOURCE_TYPES.NATIVE_DEPENDENCY,
     sourceComponent: model.component,
     source: "Salesforce Tooling API: MetadataComponentDependency",
     confidence: EVIDENCE_CONFIDENCE.HIGH,
-    payload: {direction, componentId: id, apiName, componentType: type},
+    payload: {
+      direction,
+      relationship: description,
+      selectedFlow: {apiName: selectedFlowName, componentType: model.component.type},
+      relatedComponent: {
+        id,
+        apiName: relatedName,
+        componentType: type,
+        namespace: component.namespace
+      }
+    },
     limitations: "Salesforce dependency coverage varies by metadata type and org capability."
   });
   const relationship = createRelationship({
@@ -678,7 +700,7 @@ function nativeDependencyItem(model, record, direction) {
     evidenceSource: evidence.source,
     confidence: EVIDENCE_CONFIDENCE.HIGH
   });
-  return Object.freeze({component, evidence, relationship});
+  return Object.freeze({direction, description, component, evidence, relationship});
 }
 
 async function loadNativeDependencies(capabilities, model, options) {

@@ -3,6 +3,13 @@ import {sfConn, apiVersion, sessionError} from "./inspector.js";
 import {getLinkTarget, isOptionEnabled, isSettingEnabled, getLatestApiVersionFromOrg, setOrgInfo, getPKCEParameters, getBrowserType, getExtensionId, getClientId, getRedirectUri, Constants, copyToClipboard, DataCache, getFlowCompareUrl, isRecordId, getSobjectsList} from "./utils.js";
 import {setupLinks} from "./links.js";
 import AlertBanner from "./components/AlertBanner.js";
+import CommandPanel from "./components/CommandPanel.js";
+import IntelligencePanel from "./components/IntelligencePanel.js";
+import MonitorPanel from "./components/MonitorPanel.js";
+import AgentPanel from "./components/AgentPanel.js";
+import {Icon, AgentOrb} from "./components/PopupIcons.js";
+import {sessionState} from "./components/popup-services.js";
+import {AGENT_URL_STORAGE_KEY, agentBaseUrl} from "./shared/command-catalog.js";
 
 let p = parent;
 let hideButtonsOption = JSON.parse(localStorage.getItem("hideButtonsOption"));
@@ -262,6 +269,12 @@ class App extends React.PureComponent {
     });
   }
   onShortcutKey(e) {
+    // Ctrl/Cmd+K: Command search, from anywhere in the popup.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      this.refs.showAllDataBox?.showSection("command", {focus: true});
+      return;
+    }
     // Only trigger shortcuts for single key presses (no modifier keys)
     if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) {
       return;
@@ -283,10 +296,10 @@ class App extends React.PureComponent {
       v: ["click", "logsViewerBtn"],
       b: ["click", "apiStatisticsBtn"],
       c: ["click", "dependenciesExplorerBtn"],
-      o: ["tab", "objectTab"],
-      u: ["tab", "userTab"],
-      s: ["tab", "shortcutTab"],
-      r: ["tab", "orgTab"],
+      o: ["tab", "sobject"],
+      u: ["tab", "users"],
+      s: ["tab", "shortcuts"],
+      r: ["tab", "org"],
       Escape: ["", "quit"],
     };
     if (!actionMap[e.key]) {
@@ -299,12 +312,12 @@ class App extends React.PureComponent {
       return;
     }
     if (action === "all") {
-      refs.showAllDataBox.refs?.showAllDataBoxSObject?.[target]();
+      refs.showAllDataBox.runObjectAction(target);
     } else if (action === "click" && refs[target]) {
       refs[target].target = getLinkTarget(e);
       refs[target].click();
     } else if (action === "tab") {
-      refs.showAllDataBox.refs[target].click();
+      refs.showAllDataBox.showTool(target);
     }
   }
   async onChangeApi(e) {
@@ -406,17 +419,12 @@ class App extends React.PureComponent {
     return (
       h("div", {},
         h("div", {className: "slds-page-header slds-theme_shade popup-header" + popupTheme},
-          h("div", {className: "slds-page-header__row"},
-            h("div", {className: "slds-page-header__col-title"},
-              h("div", {className: "slds-media"},
-                h("div", {className: "slds-media__body"},
-                  h("div", {className: "popup-header__name-title"},
-                    h("h1", {},
-                      h("span", {className: "popup-header__title popup-title slds-truncate slds-text-align_center slds-p-left_small", title: "Salesforce Inspector Reloaded"}, "Salesforce Inspector Reloaded")
-                    )
-                  )
-                )
-              )
+          h("div", {className: "sfi-brand", title: "Orglyst by Cloudisian, based on Salesforce Inspector Reloaded"},
+            h("img", {className: "sfi-brand__company", src: "images/cloudisian-logo.png", alt: "Cloudisian", width: 94, height: 32}),
+            h("span", {className: "sfi-brand__divider", "aria-hidden": "true"}),
+            h("div", {className: "sfi-brand__product"},
+              h("h1", {className: "sfi-brand__name"}, "Org", h("span", {className: "sfi-brand__accent"}, "lyst")),
+              h("p", {className: "sfi-brand__tagline"}, "Instant Salesforce intelligence")
             )
           )
         ),
@@ -498,6 +506,8 @@ class App extends React.PureComponent {
             eventMonitorHref,
             showToast: this.showToast,
             isPopupExpanded: this.state.isPopupExpanded,
+            sfConn,
+            apiVersion,
           }),
           h(
             "div",
@@ -1022,6 +1032,33 @@ class App extends React.PureComponent {
 }
 
 /** Main tab component */
+const NAV_SECTIONS = Object.freeze([
+  {id: "command", label: "Command", icon: "command", title: "Command: find anything, or do anything (Ctrl/Cmd+K)"},
+  {id: "intelligence", label: "Intelligence", icon: "intelligence", title: "Intelligence: understand Salesforce, with evidence"},
+  {id: "monitor", label: "Monitor", icon: "monitor", title: "Monitor: what changed and what needs attention"},
+  {id: "agent", label: "Agent", icon: "sparkles", title: "Agent: ask, explain, and act"},
+]);
+
+/** Titles of the tools views (the original Objects / Users / Shortcuts / Org boxes, without their tab row). */
+const TOOL_TITLES = Object.freeze({sobject: "Record tools", users: "User tools", shortcuts: "Shortcuts", org: "Org details"});
+
+/** The section remembered for this browser tab, if any. */
+function rememberedSection() {
+  const nav = sessionState.get("nav", null);
+  return NAV_SECTIONS.some(item => item.id === nav?.section) ? nav.section : null;
+}
+
+/** The section chosen in Options. An old choice of Objects / Users / Shortcuts / Org opens Command. */
+function defaultSection() {
+  let name = "command";
+  try {
+    name = JSON.parse(localStorage.getItem("defaultPopupTab") || "[]").find((tab) => tab.checked)?.name || "command";
+  } catch {
+    name = "command";
+  }
+  return NAV_SECTIONS.some(item => item.id === name) ? name : "command";
+}
+
 class AllDataBox extends React.PureComponent {
   constructor(props) {
     super(props);
@@ -1031,12 +1068,19 @@ class AllDataBox extends React.PureComponent {
       shortcuts: "shortcuts",
       org: "org",
     };
-    const defaultPopupTab = localStorage.getItem("defaultPopupTab");
-    const defaultTab = defaultPopupTab
-      ? JSON.parse(defaultPopupTab).find((tab) => tab.checked)?.name
-      : "sobject";
+    // Primary navigation: Command, Intelligence, Monitor, Agent. The original Objects / Users /
+    // Shortcuts / Org boxes have no tab row any more: they open as "tools" views from Command
+    // results, quick actions, Monitor, or the O / U / S / R keys, over the current section.
+    // The last section used in this browser tab wins; otherwise the default chosen in Options.
     this.state = {
-      activeSearchAspect: this.SearchAspectTypes[defaultTab],
+      section: rememberedSection() || defaultSection(),
+      tool: null,
+      activeSearchAspect: this.SearchAspectTypes.sobject,
+      commandFocus: 0,
+      agentFocus: 0,
+      monitorFocus: null,
+      monitorFocusToken: 0,
+      monitorSummary: null,
       sobjectsList: null,
       sobjectsLoading: false,
       usersBoxLoading: false,
@@ -1046,13 +1090,18 @@ class AllDataBox extends React.PureComponent {
       contextPath: null,
       contextSobject: null,
     };
-    this.onAspectClick = this.onAspectClick.bind(this);
     this.onClearSobjectsCache = this.onClearSobjectsCache.bind(this);
     this.parseContextUrl = this.ensureKnownBrowserContext.bind(this);
+    this.showSection = this.showSection.bind(this);
+    this.showTool = this.showTool.bind(this);
+    this.onAction = this.onAction.bind(this);
+    this.onNavKeyDown = this.onNavKeyDown.bind(this);
+    this.takePendingObjectAction = this.takePendingObjectAction.bind(this);
+    this.pendingObjectAction = null;
   }
 
   componentDidMount() {
-    if (this.state.activeSearchAspect === this.SearchAspectTypes.users) {
+    if (this.explorerVisible() && this.state.activeSearchAspect === this.SearchAspectTypes.users) {
       this.ensureKnownUserContext();
     } else {
       this.ensureKnownBrowserContext();
@@ -1075,17 +1124,19 @@ class AllDataBox extends React.PureComponent {
   }
 
   componentDidUpdate(prevProps, prevState) {
-    let {activeSearchAspect} = this.state;
+    let {activeSearchAspect, section} = this.state;
     if (prevProps.contextUrl !== this.props.contextUrl) {
       this.ensureKnownBrowserContext();
+    }
+    if (prevState.section !== section) {
+      sessionState.set("nav", {section});
     }
 
     // Check if popup just became expanded or Objects tab just became active
     const popupJustExpanded = !prevProps.isPopupExpanded && this.props.isPopupExpanded;
-    const objectsTabJustActivated = prevState.activeSearchAspect !== activeSearchAspect
-      && activeSearchAspect === this.SearchAspectTypes.sobject;
+    const explorerJustShown = this.explorerVisible() && !prevState.tool;
 
-    if (prevState.activeSearchAspect !== activeSearchAspect) {
+    if (this.explorerVisible() && (prevState.activeSearchAspect !== activeSearchAspect || explorerJustShown)) {
       switch (activeSearchAspect) {
         case this.SearchAspectTypes.sobject:
           this.ensureKnownBrowserContext();
@@ -1119,7 +1170,8 @@ class AllDataBox extends React.PureComponent {
    */
   shouldLoadSobjects() {
     // Normal loading: when popup is expanded and Objects tab is active
-    if (this.props.isPopupExpanded && this.state.activeSearchAspect === this.SearchAspectTypes.sobject) {
+    if (this.props.isPopupExpanded && this.explorerVisible()
+      && this.state.activeSearchAspect === this.SearchAspectTypes.sobject) {
       return true;
     }
     // Preload before popup opens: only if option is enabled (not in inspector)
@@ -1175,10 +1227,83 @@ class AllDataBox extends React.PureComponent {
     }
   }
 
-  onAspectClick(e) {
+  /** True when a tools view (one of the original Objects / Users / Shortcuts / Org boxes) is on screen. */
+  explorerVisible() {
+    return Boolean(this.state.tool);
+  }
+
+  /** Shows a primary section; Command focuses its search (click or Ctrl/Cmd+K). */
+  showSection(section, {focus = false} = {}) {
+    if (!NAV_SECTIONS.some(item => item.id === section)) return;
+    this.setState(state => ({
+      section,
+      tool: null,
+      commandFocus: section === "command" && focus ? state.commandFocus + 1 : state.commandFocus,
+      agentFocus: section === "agent" && focus ? state.agentFocus + 1 : state.agentFocus,
+    }));
+  }
+
+  /**
+   * Opens a tools view over the current section: record / object tools, user tools, shortcuts or
+   * org details (keyboard O / U / S / R). A subject (record, object or user) opens it on that subject;
+   * without one it follows the page that is open.
+   */
+  showTool(aspect, subject = {}) {
+    if (!this.SearchAspectTypes[aspect]) return;
     this.setState({
-      activeSearchAspect: e.currentTarget.dataset.aspect,
+      tool: {
+        kind: aspect,
+        recordId: subject.recordId || null,
+        objectApiName: subject.objectApiName || null,
+        userId: subject.userId || null,
+      },
+      activeSearchAspect: aspect,
     });
+  }
+
+  /** Internal navigation requested by a result, a quick action or a Monitor item. */
+  onAction(action) {
+    if (!action) return;
+    if (action.type === "monitor") {
+      this.setState(state => ({section: "monitor", monitorFocus: action.focus || null, monitorFocusToken: state.monitorFocusToken + 1}));
+    } else if (action.type === "object-action") {
+      this.runObjectAction(action.name);
+    } else if (action.type === "tool") {
+      this.showTool(action.kind, action);
+    } else if (action.type === "agent") {
+      if (action.question) sessionState.set("agentDraft", action.question);
+      this.showSection("agent", {focus: true});
+    }
+  }
+
+  onNavKeyDown(e) {
+    // Arrow keys move between the four sections (tablist pattern); other keys keep their shortcuts.
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ids = NAV_SECTIONS.map(item => item.id);
+    const current = ids.indexOf(this.state.section);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? ids.length - 1
+      : (current + (e.key === "ArrowRight" ? 1 : -1) + ids.length) % ids.length;
+    this.showSection(ids[next]);
+    this.refs[`nav-${ids[next]}`]?.focus();
+  }
+
+  /** Runs an Objects shortcut (A / F / N); from This Page it opens Objects and runs once the selection is ready. */
+  runObjectAction(action) {
+    const box = this.refs.showAllDataBoxSObject;
+    if (box) {
+      box[action]();
+      return;
+    }
+    this.pendingObjectAction = {action, until: Date.now() + 5000};
+    this.showTool(this.SearchAspectTypes.sobject);
+  }
+
+  takePendingObjectAction() {
+    const pending = this.pendingObjectAction;
+    this.pendingObjectAction = null;
+    return pending && Date.now() <= pending.until ? pending.action : null;
   }
 
   loadSobjects() {
@@ -1224,7 +1349,80 @@ class AllDataBox extends React.PureComponent {
     }
   }
 
+  renderNav() {
+    const {section} = this.state;
+    return h("nav", {className: "sfi-nav", "aria-label": "Orglyst"},
+      h("div", {className: "sfi-nav__list", role: "tablist", "aria-label": "Sections", onKeyDown: this.onNavKeyDown},
+        NAV_SECTIONS.map(item => {
+          const active = section === item.id;
+          return h("button", {
+            key: item.id,
+            ref: `nav-${item.id}`,
+            type: "button",
+            role: "tab",
+            id: `sfi-nav-${item.id}`,
+            className: "sfi-nav__tab" + (active ? " is-active" : "") + (item.id === "agent" ? " sfi-nav__tab--agent" : ""),
+            "aria-selected": active ? "true" : "false",
+            "aria-controls": "sfi-panel",
+            tabIndex: active ? 0 : -1,
+            title: item.title,
+            onClick: () => this.showSection(item.id, {focus: item.id === "command" || item.id === "agent"}),
+          }, item.id === "agent" ? h(AgentOrb, {size: "xs"}) : h(Icon, {name: item.icon, size: 15}), h("span", null, item.label));
+        })));
+  }
+
+  renderTool() {
+    const {tool, section} = this.state;
+    const from = NAV_SECTIONS.find(item => item.id === section);
+    const subject = tool.kind === "sobject" && tool.objectApiName ? `${tool.objectApiName} tools` : TOOL_TITLES[tool.kind];
+    return h("div", {className: "sfi-tool-view"},
+      h("div", {className: "sfi-tool-view__bar"},
+        h("button", {
+          type: "button",
+          className: "sfi-back",
+          onClick: () => this.setState({tool: null}),
+          title: `Back to ${from.label}`,
+          "aria-label": `Back to ${from.label}`,
+        }, h(Icon, {name: "back", size: 13}), from.label),
+        h("span", {className: "sfi-tool-view__title"}, subject)),
+      this.renderTools());
+  }
+
   render() {
+    let {section, tool, commandFocus, agentFocus, monitorFocus, monitorFocusToken, monitorSummary} = this.state;
+    let {sfHost, linkTarget, contextUrl, isPopupExpanded, sfConn, apiVersion} = this.props;
+    const agentUrl = agentBaseUrl(localStorage.getItem(AGENT_URL_STORAGE_KEY));
+    const shared = {sfHost, sfConn, apiVersion, linkTarget, contextUrl: contextUrl || "", isPopupExpanded, agentUrl, onAction: this.onAction};
+    let panel;
+    if (tool) {
+      panel = this.renderTool();
+    } else if (section === "command") {
+      panel = h(CommandPanel, {
+        ...shared,
+        setupLinks,
+        focusToken: commandFocus,
+        monitorSummary,
+        onSection: next => this.showSection(next, {focus: next === "agent"}),
+      });
+    } else if (section === "intelligence") {
+      panel = h(IntelligencePanel, shared);
+    } else if (section === "monitor") {
+      // Monitor fetches nothing until the popup is opened: the popup frame exists on every Salesforce page.
+      panel = h(MonitorPanel, {
+        ...shared,
+        focus: monitorFocus,
+        focusToken: monitorFocusToken,
+        onSummary: summary => this.setState({monitorSummary: summary}),
+      });
+    } else {
+      panel = h(AgentPanel, {...shared, focusToken: agentFocus});
+    }
+    return h("div", {className: "sfi-shell"},
+      this.renderNav(),
+      h("div", {id: "sfi-panel", className: "sfi-panel", role: "tabpanel", "aria-labelledby": `sfi-nav-${section}`}, panel));
+  }
+
+  renderTools() {
     let {
       activeSearchAspect,
       sobjectsLoading,
@@ -1234,7 +1432,15 @@ class AllDataBox extends React.PureComponent {
       contextOrgId,
       contextPath,
       sobjectsList,
+      tool,
     } = this.state;
+    if (tool?.recordId || tool?.objectApiName) {
+      contextRecordId = tool.recordId || tool.objectApiName;
+      contextSobject = tool.objectApiName || null;
+    }
+    if (tool?.userId) {
+      contextUserId = tool.userId;
+    }
     let {
       sfHost,
       showDetailsSupported,
@@ -1251,83 +1457,6 @@ class AllDataBox extends React.PureComponent {
           "slds-tabs_scoped slds-p-bottom_xx-small"
           + (this.isLoading() ? " loading " : ""),
       },
-      h(
-        "ul",
-        {className: "slds-tabs_scoped__nav"},
-        h(
-          "li",
-          {
-            ref: "objectTab",
-            onClick: this.onAspectClick,
-            "data-aspect": this.SearchAspectTypes.sobject,
-            className:
-              activeSearchAspect == this.SearchAspectTypes.sobject
-                ? "slds-tabs_scoped__item slds-is-active"
-                : "slds-tabs_scoped__item",
-          },
-          h(
-            "span",
-            {className: "slds-tabs_scoped__link"},
-            h("u", {}, "O"),
-            "bjects"
-          )
-        ),
-        h(
-          "li",
-          {
-            ref: "userTab",
-            onClick: this.onAspectClick,
-            "data-aspect": this.SearchAspectTypes.users,
-            className:
-              activeSearchAspect == this.SearchAspectTypes.users
-                ? "slds-tabs_scoped__item slds-is-active"
-                : "slds-tabs_scoped__item",
-          },
-          h(
-            "span",
-            {className: "slds-tabs_scoped__link"},
-            h("u", {}, "U"),
-            "sers"
-          )
-        ),
-        h(
-          "li",
-          {
-            ref: "shortcutTab",
-            onClick: this.onAspectClick,
-            "data-aspect": this.SearchAspectTypes.shortcuts,
-            className:
-              activeSearchAspect == this.SearchAspectTypes.shortcuts
-                ? "slds-tabs_scoped__item slds-is-active"
-                : "slds-tabs_scoped__item",
-          },
-          h(
-            "span",
-            {className: "slds-tabs_scoped__link"},
-            h("u", {}, "S"),
-            "hortcuts"
-          )
-        ),
-        h(
-          "li",
-          {
-            ref: "orgTab",
-            onClick: this.onAspectClick,
-            "data-aspect": this.SearchAspectTypes.org,
-            className:
-              activeSearchAspect == this.SearchAspectTypes.org
-                ? "slds-tabs_scoped__item slds-is-active"
-                : "slds-tabs_scoped__item",
-          },
-          h(
-            "span",
-            {className: "slds-tabs_scoped__link"},
-            "O",
-            h("u", {}, "r"),
-            "g"
-          )
-        )
-      ),
       activeSearchAspect == this.SearchAspectTypes.sobject
         ? h(AllDataBoxSObject, {
           ref: "showAllDataBoxSObject",
@@ -1343,6 +1472,7 @@ class AllDataBox extends React.PureComponent {
           showToast: this.props.showToast,
           isFieldsPresent,
           eventMonitorHref,
+          takePendingAction: this.takePendingObjectAction,
         })
         : activeSearchAspect == this.SearchAspectTypes.users
           ? h(
@@ -1807,6 +1937,13 @@ class AllDataBoxSObject extends React.PureComponent {
     }
     if (prevProps.sobjectsLoading !== sobjectsLoading && !sobjectsLoading) {
       this.updateSelection(contextRecordId, contextSobject);
+    }
+    // A shortcut pressed on another tab (e.g. "A" from This Page) runs once the selection is shown.
+    if (this.refs.allDataSelection && this.props.takePendingAction) {
+      const action = this.props.takePendingAction();
+      if (action) {
+        this[action]();
+      }
     }
   }
 

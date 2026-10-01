@@ -1,4 +1,13 @@
-# Salesforce Agent Backend — Phase 1
+# Salesforce AI Agent backend
+
+The Phase 1-4 foundation now includes a demo AgentRuntime using Ollama/Qwen, the official
+Salesforce Hosted MCP SDK, the existing ToolRegistry/ToolExecutor, and canonical evidence.
+The read-only demo setup is in [docs/agent-demo.md](../docs/agent-demo.md). The development connection
+store is in memory; a real org must be reauthorized after restart.
+
+## Historical Phase 1 snapshot
+
+The notes below describe the original foundation milestone; the current behavior is documented above.
 
 An independent Python/FastAPI application beside Salesforce Inspector Reloaded's
 `../addon/`. The extension is unchanged. This foundation is **not a complete agent
@@ -22,6 +31,10 @@ Install uv separately, then from this directory:
 uv sync --locked
 uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
 ```
+
+Run that command from `agent-backend/`. From the repository root on Windows, use
+`.\scripts\start-agent-backend.ps1`; it changes into the backend directory so Python can
+import `app` and Pydantic loads `agent-backend/.env`.
 
 No `.env`, credentials, database, GPU, Ollama, or model download is required.
 Open `http://127.0.0.1:8000/health`, `/ready`, or `/docs`.
