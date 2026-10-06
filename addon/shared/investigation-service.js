@@ -33,8 +33,17 @@ export const INVESTIGATION_EXAMPLES = Object.freeze([
   "Why is My_Flow failing?"
 ]);
 
-const PERMISSION_WORDS = Object.freeze({read: "read", see: "read", view: "read", access: "read", open: "read",
-  edit: "edit", update: "edit", modify: "edit", change: "edit", create: "create", delete: "delete"});
+const PERMISSION_WORDS = Object.freeze({read: "read",
+  see: "read",
+  view: "read",
+  access: "read",
+  open: "read",
+  edit: "edit",
+  update: "edit",
+  modify: "edit",
+  change: "edit",
+  create: "create",
+  delete: "delete"});
 const VERBS = Object.keys(PERMISSION_WORDS).join("|");
 const SELF = /^(?:i|me|my|myself)$/i;
 
@@ -326,7 +335,7 @@ export class InvestigationService {
     const names = result.users.slice(0, 5).map(entry => entry.user?.label || entry.user?.apiName || String(entry.user || ""));
     investigation.result = {headline: `${result.users.length} active user${result.users.length === 1 ? "" : "s"} can ${plan.verb} ${target.label}`,
       summary: result.users.length ? `Including ${names.join(", ")}${result.users.length > names.length ? " and others" : ""}.`
-        : "No active user has this permission through a profile, permission set or permission set group.",
+      : "No active user has this permission through a profile, permission set or permission set group.",
       sample: names};
     if (result.unknown) {
       investigation.limitations.push(`${result.unknown} user${result.unknown === 1 ? "'s" : "s'"} access could not be determined.`);
@@ -336,8 +345,9 @@ export class InvestigationService {
     investigation.component = target.fieldApiName ? {type: "CustomField", id: null, apiName: target.fieldApiName, label: target.fieldApiName}
       : {type: "CustomObject", id: null, apiName: target.objectApiName, label: target.objectApiName};
     investigation.related.push({label: target.label, component: investigation.component});
-    investigation.related.push({label: "Permission Analysis", href: {page: "permission-analysis",
-      params: {mode: target.fieldApiName ? "field" : "object", subject: target.fieldApiName || target.objectApiName}}});
+    investigation.related.push({label: "Permission Analysis",
+      href: {page: "permission-analysis",
+        params: {mode: target.fieldApiName ? "field" : "object", subject: target.fieldApiName || target.objectApiName}}});
   }
 
   async _references(plan, investigation, step, signal, direction) {
@@ -368,7 +378,7 @@ export class InvestigationService {
       ? (count ? `${count} component${count === 1 ? "" : "s"} reference ${name}` : `Nothing in the dependency index references ${name}`)
       : (count ? `${name} depends on ${count} component${count === 1 ? "" : "s"}` : `${name} has no recorded dependencies`),
     summary: count ? `${breakdown}.${direction === "usedBy" ? ` Impact: ${profile.impact.level}. ${profile.impact.reason}` : ""}`
-      : "The index covers declarative and Apex references; dynamic references (string-built SOQL, reflection) are not recorded.",
+    : "The index covers declarative and Apex references; dynamic references (string-built SOQL, reflection) are not recorded.",
     groups: groups.map(group => ({label: group.label, count: group.count, items: group.items.slice(0, 5).map(entry => entry.label)}))};
     investigation.limitations.push(profile.impact.limitation || "Salesforce's dependency index does not cover every dynamic, runtime, package, or external reference.");
     if (found.alternatives.length) investigation.limitations.push(`Also named ${plan.target.q}: ${found.alternatives.map(ref => `${explorerTypeLabel(ref.type)} ${ref.apiName}`).join(", ")}.`);

@@ -1,3 +1,6 @@
+import fs from "fs";
+import path from "path";
+import os from "os";
 import {test, expect} from "./fixtures";
 import {
   TEST_CONSTANTS,
@@ -31,15 +34,15 @@ test.describe("Options", () => {
 
   async function initOptionsPage(page, extensionId, selectedTab = null, gotoTab = null) {
     await page.goto(`chrome-extension://${extensionId}/options.html?host=${mockHost}${selectedTab ? `&selectedTab=${selectedTab}` : ""}`);
-    await page.waitForSelector(".sfir-options-tab-container", {timeout: 1000});
+    await page.waitForSelector(".sfir-options-tab-container", {timeout: 5000});
     if (gotoTab) {
       await page.locator(`a[role='tab']:has-text('${gotoTab}')`).click();
     }
 
-    // Ensure we're on the gotoTab / selectedTab or User Experience tab (default)
-    await page.waitForSelector("a[role='tab']:has-text('" + (gotoTab || selectedTab || "User Experience") + "')", {timeout: 1000});
+    // Ensure we are on the gotoTab / selectedTab or General (the default section)
+    await page.waitForSelector("a[role='tab']:has-text('" + (gotoTab || selectedTab || "General") + "')", {timeout: 5000});
     //check if the related tab is active
-    await expect(page.locator(".options-tab:has-text('" + (gotoTab || selectedTab || "User Experience") + "')")).toHaveClass(/slds-is-active/);
+    await expect(page.locator(".options-tab:has-text('" + (gotoTab || selectedTab || "General") + "')")).toHaveClass(/slds-is-active/);
   }
 
   test.describe("User Experience", () => {
@@ -67,17 +70,16 @@ test.describe("Options", () => {
     test("Verify Tabs Exist", async ({page, extensionId}) => {
       await initOptionsPage(page, extensionId);
 
-      // Verify all main tabs are present (use role="tab" to be specific)
-      await expect(page.locator("a[role='tab']:has-text('User Experience')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('API')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Data Export')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Data Import')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Field Creator')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Enable Logs')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Metadata')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Flow Scanner')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Contextual AI')")).toBeVisible();
-      await expect(page.locator("a[role='tab']:has-text('Custom Shortcuts')")).toBeVisible();
+      // Sections in the sidebar, grouped: Orglyst, Utilities (the general-purpose tools), Advanced.
+      const groups = await page.locator(".sfir-options-group").allTextContents();
+      expect(groups.map(group => group.trim().toLowerCase())).toEqual(["orglyst", "utilities", "advanced"]);
+      const sections = await page.locator("a[role='tab']").allTextContents();
+      expect(sections).toEqual(["General", "Command", "Org safety", "AI & Agent", "Data in this browser",
+        "Data Export", "Data Import", "Field Creator", "Download Metadata", "Flow Scanner", "Debug Logs", "REST Explorer", "Inspect",
+        "Custom Shortcuts", "API", "Cache", "Backup"]);
+      // An internal QA switch of the original project is no longer offered.
+      await page.locator("a[role='tab']:has-text('API')").click();
+      await expect(page.getByText("QA Internal", {exact: true})).toHaveCount(0);
     });
 
     test("Toggle Option - Popup Dark Theme", async ({page, extensionId}) => {
@@ -103,11 +105,11 @@ test.describe("Options", () => {
       await expect(newChecked).toBe(!initialChecked);
     });
 
-    test("MultiCheckboxButtonGroup - Show Buttons", async ({page, extensionId}) => {
-      await initOptionsPage(page, extensionId);
+    test("MultiCheckboxButtonGroup - Popup Buttons", async ({page, extensionId}) => {
+      await initOptionsPage(page, extensionId, null, "Command");
 
-      // Find "Show buttons" checkbox group - use first occurrence (User Experience tab)
-      const showButtonsText = page.locator("text=Show buttons").first();
+      // The popup's optional buttons (New, API Explorer, Org Limits...) are a Command setting.
+      const showButtonsText = page.locator("text=Popup buttons").first();
       await expect(showButtonsText).toBeVisible();
 
       const showButtonsGroup = showButtonsText.locator("..").locator("..");
@@ -132,10 +134,10 @@ test.describe("Options", () => {
     });
 
     test("MultiCheckboxButtonGroup - Metadata Shortcut Search Options", async ({page, extensionId}) => {
-      await initOptionsPage(page, extensionId);
+      await initOptionsPage(page, extensionId, null, "Command");
 
-      // Find "Searchable metadata from Shortcut tab" checkbox group
-      const metadataGroup = page.locator("text=Searchable metadata from Shortcut tab").locator("..").locator("..");
+      // Find "Searchable metadata in Shortcuts" checkbox group
+      const metadataGroup = page.locator("text=Searchable metadata in Shortcuts").locator("..").locator("..");
       await expect(metadataGroup).toBeVisible();
 
       // Find "Apex Classes" checkbox label (click the label instead of the input to avoid interception)
@@ -343,13 +345,78 @@ test.describe("Options", () => {
 
   test.describe("Contextual AI", () => {
     test("configures the host-scoped Salesforce Prompt Template name", async ({page, extensionId}) => {
-      await initOptionsPage(page, extensionId, null, "Contextual AI");
+      await initOptionsPage(page, extensionId, null, "AI & Agent");
       const storageKey = `${mockHost}_contextualAiPrompt`;
       const input = page.locator(`[id="${storageKey}"]`);
       await expect(input).toHaveValue("ContextualExplain");
       await input.fill("Org_Contextual_Explain");
       await expect.poll(() => page.evaluate(key => localStorage.getItem(key), storageKey))
         .toBe("Org_Contextual_Explain");
+    });
+  });
+
+  test.describe("Orglyst sections", () => {
+    test("old links land on the section that holds their settings now", async ({page, extensionId}) => {
+      await initOptionsPage(page, extensionId, "contextual-ai", "AI & Agent");
+      await expect(page.locator(".options-tab:has-text('AI & Agent')")).toHaveClass(/slds-is-active/);
+      await page.goto(`chrome-extension://${extensionId}/options.html?host=${mockHost}&selectedTab=enable-logs`);
+      await expect(page.locator(".options-tab:has-text('Debug Logs')")).toHaveClass(/slds-is-active/);
+      await expect(page.locator("input#debugLogDebugLevel")).toBeVisible();
+    });
+
+    test("search finds settings across sections and edits them in place", async ({page, extensionId}) => {
+      await initOptionsPage(page, extensionId);
+      await page.getByLabel("Search settings").fill("prompt template");
+      const results = page.getByRole("region", {name: "Search results"});
+      await expect(results.locator(".sfir-options-results__head h2")).toHaveText(["OrglystAI & Agent"]);
+      const template = results.locator(`[id="${mockHost}_flowScannerAgentForcePrompt"]`);
+      await template.fill("Org_Flow_Review");
+      await expect.poll(() => page.evaluate(key => localStorage.getItem(key), `${mockHost}_flowScannerAgentForcePrompt`)).toBe("Org_Flow_Review");
+      await page.getByLabel("Search settings").fill("nothing like this");
+      await expect(page.locator(".sfir-options-empty")).toHaveText('No setting matches "nothing like this".');
+      await page.getByLabel("Search settings").fill("");
+      await expect(page.locator(".options-tab:has-text('General')")).toHaveClass(/slds-is-active/);
+    });
+
+    test("Command: the 'On this page' card preference, and the Data Export context toggle on the key the popup reads", async ({page, extensionId}) => {
+      await initOptionsPage(page, extensionId, null, "Command");
+      const card = page.locator("select#commandContextOpen");
+      await expect(card).toHaveValue("auto");
+      await card.selectOption("closed");
+      expect(await page.evaluate(() => localStorage.getItem("commandContextOpen"))).toBe("false");
+      await card.selectOption("auto");
+      expect(await page.evaluate(() => localStorage.getItem("commandContextOpen"))).toBe(null);
+      await page.locator("a[role='tab']:has-text('Data Export')").click();
+      await expect(page.locator("input#useSObjectContextOnDataImportLink")).toBeAttached();
+      expect(await page.evaluate(() => localStorage.getItem("useSObjectContextOnDataImportLink"))).toBe("true");
+    });
+
+    test("Data in this browser: per-org counts, clear one kind, clear everything after a confirmation", async ({page, extensionId}) => {
+      await page.goto(`chrome-extension://${extensionId}/options.html?host=${mockHost}`);
+      await page.evaluate(host => {
+        localStorage.setItem(`${host}_commandRecent`, JSON.stringify([{key: "a", label: "A"}, {key: "b", label: "B"}]));
+        localStorage.setItem(`${host}_investigationsSaved`, JSON.stringify([{id: "inv-1"}]));
+        localStorage.setItem("other.my.salesforce.com_commandRecent", JSON.stringify([{key: "x", label: "X"}]));
+      }, mockHost);
+      await initOptionsPage(page, extensionId, "privacy", "Data in this browser");
+      const row = what => page.locator("tr", {has: page.locator("td", {hasText: what})});
+      await expect(row("Recently viewed").locator("td").nth(2)).toHaveText("2");
+      await expect(row("Saved investigations").locator("td").nth(2)).toHaveText("1");
+      await row("Recently viewed").getByRole("button", {name: "Clear Recently viewed"}).click();
+      await expect(row("Recently viewed").locator("td").nth(2)).toHaveText("0");
+      await page.getByRole("button", {name: "Clear everything for this org"}).click();
+      await page.getByRole("button", {name: "Confirm: clear everything for this org"}).click();
+      await expect(row("Saved investigations").locator("td").nth(2)).toHaveText("0");
+      // Another org's lists are untouched.
+      expect(await page.evaluate(() => localStorage.getItem("other.my.salesforce.com_commandRecent"))).not.toBe(null);
+    });
+
+    test("AI & Agent: testing the connection says exactly what to add when the backend does not answer", async ({page, extensionId}) => {
+      await page.route("http://localhost:8000/**", route => route.abort());
+      await initOptionsPage(page, extensionId, "agent", "AI & Agent");
+      await page.getByRole("button", {name: "Test connection"}).click();
+      await expect(page.locator(".sfir-agent-check__result")).toContainText("did not answer this extension");
+      await expect(page.locator(".sfir-agent-check__line code")).toHaveText(`AGENT_EXTENSION_ORIGINS=chrome-extension://${extensionId}`);
     });
   });
 
@@ -529,7 +596,35 @@ test.describe("Options", () => {
       const download = await downloadPromise;
 
       // Verify download filename
-      expect(download.suggestedFilename()).toBe("reloadedConfiguration.json");
+      expect(download.suggestedFilename()).toBe("orglyst-settings.json");
+    });
+
+    test("the settings file never carries credentials, either way", async ({page, extensionId}) => {
+      await page.goto(`chrome-extension://${extensionId}/options.html?host=${mockHost}`);
+      await page.waitForSelector("button[title='Export Options']", {timeout: 1000});
+      await page.evaluate(host => {
+        localStorage.setItem(`${host}_access_token`, "00Dsecret!token");
+        localStorage.setItem(`${host}_code_verifier`, "verifier");
+        localStorage.setItem("popupDarkTheme", "true");
+      }, mockHost);
+      const downloadPromise = page.waitForEvent("download");
+      await page.locator("button[title='Export Options']").click();
+      const download = await downloadPromise;
+      const exported = JSON.parse(fs.readFileSync(await download.path(), "utf8"));
+      expect(exported.popupDarkTheme).toBe("true");
+      expect(Object.keys(exported).some(key => /_access_token$|_code_verifier$/.test(key))).toBe(false);
+
+      // An imported file cannot set one either.
+      const tempFile = path.join(os.tmpdir(), "orglyst-import-secrets.json");
+      fs.writeFileSync(tempFile, JSON.stringify({[`${mockHost}_access_token`]: "injected", "popupDarkTheme": "false"}));
+      try {
+        await page.locator("input[type='file']").setInputFiles(tempFile);
+      } finally {
+        fs.unlinkSync(tempFile);
+      }
+      await expect(page.locator("text=Options Imported Successfully!")).toBeVisible({timeout: 2000});
+      expect(await page.evaluate(host => localStorage.getItem(`${host}_access_token`), mockHost)).toBe("00Dsecret!token");
+      expect(await page.evaluate(() => localStorage.getItem("popupDarkTheme"))).toBe("false");
     });
 
     test("Import Options", async ({page, extensionId}) => {
@@ -627,19 +722,19 @@ test.describe("Options", () => {
     });
   });
 
-  test.describe("Enable Logs", () => {
-    test("Switch to Enable Logs Tab", async ({page, extensionId}) => {
-      await initOptionsPage(page, extensionId, null, "Enable Logs");
+  test.describe("Debug Logs", () => {
+    test("Switch to Debug Logs Tab", async ({page, extensionId}) => {
+      await initOptionsPage(page, extensionId, null, "Debug Logs");
 
-      // Verify Enable Logs tab is active
-      await expect(page.locator(".options-tab:has-text('Enable Logs')")).toHaveClass(/slds-is-active/);
+      // Verify Debug Logs tab is active
+      await expect(page.locator(".options-tab:has-text('Debug Logs')")).toHaveClass(/slds-is-active/);
 
       // Verify Debug Level option is visible
       await expect(page.locator("text=Debug Level (DeveloperName)")).toBeVisible();
     });
 
     test("Change Debug Level", async ({page, extensionId}) => {
-      await initOptionsPage(page, extensionId, null, "Enable Logs");
+      await initOptionsPage(page, extensionId, null, "Debug Logs");
 
       // Wait for debug level input
       await page.waitForSelector("input#debugLogDebugLevel", {timeout: 1000});
@@ -656,7 +751,7 @@ test.describe("Options", () => {
     });
 
     test("Change Debug Log Time", async ({page, extensionId}) => {
-      await initOptionsPage(page, extensionId, null, "Enable Logs");
+      await initOptionsPage(page, extensionId, null, "Debug Logs");
 
       // Wait for debug log time input
       await page.waitForSelector("input#debugLogTimeMinutes", {timeout: 1000});

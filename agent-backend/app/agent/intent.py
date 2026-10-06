@@ -188,6 +188,45 @@ _CONCEPT = re.compile(
     r"|triggers?|soql|sosl|metadata|sandbox(?:es)?|governor limits?|sharing rules?)"
     r"\s*(?:in salesforce)?\s*\??$"
 )
+# Salesforce itself, its products and platform terms: "What is Salesforce?" is
+# knowledge, not a question about the connected org.
+_PRODUCT_TOPIC = re.compile(
+    r"^(?:what(?:\s+is|\s+are|'s)|explain|define|describe|tell me about|teach me about"
+    r"|give me an overview of)\s+(?:an?\s+|the\s+)?(?:salesforce(?:'s)?\s+)?"
+    r"(?:salesforce(?:\.com| crm| platform| org| ecosystem)?|sfdc|crm|agentforce"
+    r"|einstein(?: ai| gpt| copilot)?|lightning(?: experience| web components?| components?"
+    r"| app builder)?|lwc|aura(?: components?)?|visualforce|apex(?: classes?| code)?"
+    r"|(?:sales|service|marketing|commerce|experience|data|health|education|nonprofit"
+    r"|financial services|industries) cloud|tableau|slack|mulesoft|heroku|trailhead"
+    r"|appexchange|(?:rest|soap|bulk|metadata|tooling|streaming|pub/sub) api|platform events?"
+    r"|change data capture|omnistudio|cpq|field service|chatter|reports?|dashboards?"
+    r"|queues?|public groups?|sharing(?: settings| model)?|org(?:-wide defaults)?|owd"
+    r"|multi-?tenan(?:t|cy)(?: architecture)?|my domain|connected apps?|external client apps?"
+    r"|named credentials?|scratch orgs?|devops center|salesforce dx|sfdx|sf cli"
+    r"|unlocked packages?|managed packages?|change sets?|deployments?)"
+    r"(?:\s+in salesforce)?\s*[?.!]*$"
+)
+# How things work or are done: answered from knowledge unless the question
+# points at this org's data (see _ORG_SPECIFIC).
+_HOW_TO = re.compile(
+    r"^(?:how (?:do|does|can|should|would|is|are)\b"
+    r"|how to\b|why (?:do|does|is|are|should|would)\b"
+    r"|what(?:'s| is| are) the (?:difference|differences|best way|best practices?|purpose"
+    r"|benefits?|advantages?|use of)\b|what does .{1,60} mean\b|difference between\b"
+    r"|best practices?\b|when (?:should|do) (?:i|we|you)\b)"
+)
+_ORG_SPECIFIC = re.compile(
+    r"\b(?:my|our|this|the) (?:org|instance|environment|sandbox)\b|\b(?:my|our)\b"
+    r"|\bhow many\b|\bcount\b|\bnumber of\b"
+    r"|\bwho (?:has|have|can|changed|created|modified|owns|is)\b|\bwhich (?:users?|records?)\b"
+    r"|\b(?:today|yesterday|recently|this week|last week|this month|last month)\b"
+    r"|\b(?:show|list|give) me\b|\b[0-9a-z]{3}[0-9a-z]{12}(?:[0-9a-z]{3})?\b"
+)
+# With an object named, these ask for the org's own records or schema.
+_DATA_VERBS = re.compile(
+    r"\b(?:see|view|find|get|list|show|query|count|pull|look up|related|relationships?"
+    r"|fields?|records?)\b"
+)
 _GENERAL_LEAD = re.compile(
     r"^(what is|what's|what are|explain|define|describe|how does|how do|how to|why|write"
     r"|tell me about|teach me|give me an overview of)\b"
@@ -443,7 +482,17 @@ class SalesforceIntentRouter:
         if _GREETING.search(lower) and not objects:
             return RoutedIntent(Intent.GENERAL)
         # "What is a custom object?" is a concept, not a question about this org.
-        if _CONCEPT.match(lower):
+        if _CONCEPT.match(lower) or _PRODUCT_TOPIC.match(lower):
+            return RoutedIntent(Intent.GENERAL)
+        # "How do flows work?", "How do I create a validation rule?": knowledge. A
+        # question that names this org's data ("in my org", "how many", a record Id,
+        # "show me Accounts") still goes to Salesforce, as does a follow-up on it.
+        if (
+            _HOW_TO.match(lower)
+            and not _ORG_SPECIFIC.search(lower)
+            and not (objects and _DATA_VERBS.search(lower))
+            and not (pronoun and in_salesforce_conversation)
+        ):
             return RoutedIntent(Intent.GENERAL)
 
         # Changes first: a create/update/delete must never fall into a read path.

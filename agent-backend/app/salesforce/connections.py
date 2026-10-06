@@ -279,6 +279,16 @@ class SalesforceConnectionService:
             expires_at=refreshed.access_token_expires_at,
         )
 
+    async def refreshed_token(
+        self, context: TenantContext, connection: SalesforceConnection
+    ) -> OAuthAccessToken:
+        """Used by the transport when Salesforce rejects a token before its expiry."""
+        context.require_tenant(connection.tenant_id)
+        record = await self._store.get(context, connection.connection_id)
+        if record.org_id != connection.org_id:
+            raise TenantIsolationError()
+        return await self.force_refresh(context, record)
+
     async def force_refresh(
         self, context: TenantContext, record: ConnectionRecord
     ) -> OAuthAccessToken:

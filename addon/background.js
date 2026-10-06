@@ -55,9 +55,56 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     chrome.tabs.query({active: true, currentWindow: true}, (tabs) => {
       chrome.tabs.reload(tabs[0].id);
     });
+  } else if (request.message == "agentSignIn") {
+    // The Orglyst Agent's sign-in, in a minimized window. It starts on the org's My Domain, where this
+    // browser is already logged in, so Salesforce usually finishes it without a click. Only a Salesforce
+    // OAuth authorize page is opened here, never another URL.
+    const url = agentAuthorizeUrl(request.url);
+    if (!url) {
+      sendResponse(null);
+      return false;
+    }
+    const brow = typeof browser === "undefined" ? chrome : browser;
+    brow.windows.create({url, type: "popup", state: "minimized", focused: false}, created => {
+      if (created?.id != null) agentSignInWindows.add(created.id);
+      sendResponse(created?.id ?? null);
+    });
+    return true;
+  } else if (request.message == "agentSignInShow" || request.message == "agentSignInClose") {
+    // Only the sign-in windows opened above can be shown (Salesforce needs the user) or closed (done).
+    if (!agentSignInWindows.has(request.windowId)) {
+      sendResponse(false);
+      return false;
+    }
+    const brow = typeof browser === "undefined" ? chrome : browser;
+    const done = () => {
+      void chrome.runtime.lastError;
+      sendResponse(true);
+    };
+    if (request.message == "agentSignInShow") {
+      brow.windows.update(request.windowId, {state: "normal", focused: true, width: 520, height: 720}, done);
+    } else {
+      agentSignInWindows.delete(request.windowId);
+      brow.windows.remove(request.windowId, done);
+    }
+    return true;
   }
   return false;
 });
+
+const agentSignInWindows = new Set();
+const AGENT_LOGIN_HOST = /^(?:login|test)\.salesforce\.(?:com|mil)$|^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.my\.salesforce\.(?:com|mil)$/;
+
+/** A Salesforce OAuth authorize URL, normalized, or null for anything else. */
+function agentAuthorizeUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && url.port === ""
+      && AGENT_LOGIN_HOST.test(url.hostname) && url.pathname === "/services/oauth2/authorize" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 chrome.action.onClicked.addListener(() => {
   chrome.runtime.sendMessage({
     msg: "shortcut_pressed", sfHost, command: "open-popup"

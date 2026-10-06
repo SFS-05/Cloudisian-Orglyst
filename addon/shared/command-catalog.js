@@ -234,7 +234,7 @@ export function commandTiles(context, {host = null} = {}) {
       {action: {type: "agent", question}}),
     tile("metadata-360", "Metadata 360", "layers", component ? `${component.q} in Metadata 360` : "Everything about one component",
       {href: component && component.type !== "User" ? extensionLink("metadata-360", {type: component.type, q: component.q}, host)
-        : extensionLink("metadata-360", {}, host)}),
+      : extensionLink("metadata-360", {}, host)}),
     tile("ask-agent", "Ask Agent", "agent", "Ask, explain and act, with evidence", {action: {type: "agent"}})
   ];
 }
@@ -552,12 +552,12 @@ export const COMMAND_WORKSPACES = Object.freeze([
   {id: "org-explorer",
     label: "Org Explorer 360",
     detail: "Understand any Salesforce component from one place",
-    keywords: "explore explorer component object field flow apex overview 360 understand",
+    keywords: "explore explorer component overview 360 understand",
     action: {type: "explore"}},
   {id: "investigations",
     label: "Investigation Center",
     detail: "Investigate a Salesforce question and keep the answer",
-    keywords: "investigate investigation why question saved evidence",
+    keywords: "investigate investigation investigations saved evidence",
     action: {type: "investigate"}}
 ]);
 
@@ -576,7 +576,9 @@ export function localResults(text, {host = null, setupLinks = []} = {}) {
   const question = isQuestion(text);
   return [
     // A question can always become an investigation (Investigation Center runs it on evidence).
-    ...(question ? [{key: "investigate", group: RESULT_GROUPS.EXPLORE, label: `Investigate: ${String(text).trim()}`,
+    ...(question ? [{key: "investigate",
+      group: RESULT_GROUPS.EXPLORE,
+      label: `Investigate: ${String(text).trim()}`,
       detail: "Investigation Center: evidence, analysis and a result you can keep",
       action: {type: "investigate", question: String(text).trim()}}] : []),
     ...(question ? [] : best(COMMAND_WORKSPACES, term, 2, workspace => ({key: `workspace:${workspace.id}`,

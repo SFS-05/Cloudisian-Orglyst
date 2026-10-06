@@ -63,6 +63,7 @@ class ResourceMiddleware:
                 return
             self.active += 1
             admitted = True
+            limit = self._body_limit(scope)
             try:
                 async with asyncio.timeout(self.settings.request_timeout_seconds):
                     body = bytearray()
@@ -72,7 +73,7 @@ class ResourceMiddleware:
                             status = 499
                             return
                         body.extend(message.get("body", b""))
-                        if len(body) > self.settings.max_request_body_bytes:
+                        if len(body) > limit:
                             await reject(
                                 "body_too_large", "Request body exceeds the size limit.", 413
                             )
@@ -125,6 +126,21 @@ class ResourceMiddleware:
                 error_type=state.get("error_type"),
             )
             self.logger.info("request", extra={"audit_event": event})
+
+    def _body_limit(self, scope: Scope) -> int:
+        """Salesforce's answers relayed by the extension (an object describe) need more room."""
+        path = str(scope.get("path", ""))
+        if (
+            self.settings.salesforce_provider == "browser"
+            and scope.get("method") == "POST"
+            and path.startswith(BROWSER_RESULTS_PREFIX)
+            and path.endswith("/results")
+        ):
+            return self.settings.browser_max_result_bytes
+        return self.settings.max_request_body_bytes
+
+
+BROWSER_RESULTS_PREFIX = "/api/v1/agent/runs/"
 
 
 class ResponseTooLarge(RuntimeError):

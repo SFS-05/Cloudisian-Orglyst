@@ -92,7 +92,10 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     # "salesforce": each person signs in with their own Salesforce account and
     # works in their own org (app/security/sessions.py).
-    auth_mode: Literal["disabled", "development", "salesforce"] = "disabled"
+    # "extension": the Orglyst extension opens a session for the org its browser
+    # is logged in to; with the "browser" provider every Salesforce request runs
+    # in that browser (app/salesforce/browser_relay.py). Local backends only.
+    auth_mode: Literal["disabled", "development", "salesforce", "extension"] = "disabled"
     session_ttl_seconds: int = Field(default=28_800, ge=300, le=604_800)
     dev_bearer_token: SecretStr | None = None
     dev_tenant_id: UUID | None = None
@@ -154,7 +157,17 @@ class Settings(BaseSettings):
     agent_confirmation_ttl_seconds: int = Field(default=600, ge=30, le=3600)
     extension_origins: tuple[str, ...] = ()
     demo_origins: tuple[str, ...] = ("http://localhost:5173",)
-    salesforce_provider: Literal["mcp", "native"] = "mcp"
+    # How the Agent reaches Salesforce. "direct": the Salesforce REST API on the
+    # org's own My Domain, with the signed-in user's OAuth token (like the
+    # extension). "browser": the same REST requests, made by the Orglyst
+    # extension with its own Salesforce session; the backend holds no Salesforce
+    # credential (needs AGENT_AUTH_MODE=extension). "mcp": Salesforce Hosted MCP
+    # servers (opt-in). "native": the metadata-only tool set.
+    salesforce_provider: Literal["direct", "mcp", "native", "browser"] = "direct"
+    # "browser": how long one batch of Salesforce requests may take in the
+    # extension, and how large its answer to the backend may be.
+    browser_call_timeout_seconds: float = Field(default=45, gt=0, le=120)
+    browser_max_result_bytes: int = Field(default=2_097_152, ge=65_536, le=8_388_608)
     mcp_server_url: str = "https://api.salesforce.com/platform/mcp/v1/platform/sobject-all"
     mcp_headless_url: str | None = None
     # Further Salesforce Hosted MCP servers, by reviewed name (same environment
@@ -182,7 +195,8 @@ class Settings(BaseSettings):
     salesforce_client_secret: SecretStr | None = None
     salesforce_redirect_uri: str | None = Field(default=None, min_length=1, max_length=512)
     salesforce_login_base_url: str = "https://login.salesforce.com"
-    salesforce_scopes: str = "api mcp_api refresh_token"
+    # Direct access needs "api"; add "mcp_api" only for the opt-in MCP provider.
+    salesforce_scopes: str = "api refresh_token"
     # Name of this backend's own login app (the settings above) where people
     # choose their org.
     salesforce_app_label: str = Field(default="Default org", min_length=1, max_length=60)
@@ -420,6 +434,17 @@ class Settings(BaseSettings):
                 )
             if not self.demo_origins:
                 raise ValueError("Salesforce sign-in returns to the first AGENT_DEMO_ORIGINS entry")
+        if (self.auth_mode == "extension") != (self.salesforce_provider == "browser"):
+            raise ValueError(
+                "AGENT_AUTH_MODE=extension and AGENT_SALESFORCE_PROVIDER=browser go together"
+            )
+        if self.auth_mode == "extension":
+            # The extension reports which org and user it is; nothing here can verify
+            # that, so this mode serves one person's local backend, never a shared one.
+            if self.environment == "production":
+                raise ValueError("Extension sessions are for a local backend, not production")
+            if not self.extension_origins:
+                raise ValueError("Extension sessions need AGENT_EXTENSION_ORIGINS")
         if self.llm_provider != "disabled" and not self.llm_model:
             raise ValueError("Select an explicit model when enabling an LLM provider")
         if self.environment == "production" and self.connection_store_path is not None:

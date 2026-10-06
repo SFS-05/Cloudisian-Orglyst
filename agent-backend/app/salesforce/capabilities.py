@@ -119,6 +119,7 @@ class HostedMCPProvider:
         confirmations: ConfirmationLedger | None = None,
     ) -> None:
         self.settings, self.connections = settings, connections
+        # HostedMCPClient (opt-in MCP provider) or DirectSalesforceClient: the same interface.
         self.client = client or HostedMCPClient(settings, connections)
         self.metadata = metadata
         self.permission = permission or AgentPermissionPolicy.from_settings(settings)
@@ -131,6 +132,9 @@ class HostedMCPProvider:
         endpoints: list[tuple[str, str, ServerRole]] = [
             (primary_server, self.settings.mcp_server_url, "data")
         ]
+        if not getattr(self.client, "supports_platform", True):
+            # Direct REST access serves the record tools only; no MCP server is contacted.
+            return endpoints
         if self.settings.mcp_headless_url:
             endpoints.append((PLATFORM_SERVER, self.settings.mcp_headless_url, "platform"))
         for name, url in self.settings.mcp_additional_urls:

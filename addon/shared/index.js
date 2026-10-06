@@ -50,6 +50,7 @@ export * from "./change-tracking.js";
 export * from "./record-preview-service.js";
 export * from "./risk-overview-service.js";
 export * from "./agent-client.js";
+export * from "./browser-relay.js";
 export * from "./utility-catalog.js";
 export * from "./org-explorer-service.js";
 export * from "./investigation-service.js";

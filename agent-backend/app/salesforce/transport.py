@@ -44,6 +44,8 @@ from app.security.tenant import TenantContext
 # unknown sobject will fail identically on the second attempt; retrying them
 # wastes org API budget and delays a real error reaching the caller.
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+# Requests Salesforce rejected as written; a caller may opt in to receiving them.
+CLIENT_ERROR_CATEGORIES = frozenset({"queryError", "invalidRequest", "notFound"})
 MAX_RETRY_SLEEP_SECONDS = 8.0
 
 
@@ -235,11 +237,19 @@ class SalesforceTransport:
         content: bytes | None = None,
         accept: str = "application/json",
         max_bytes: int | None = None,
+        max_retries: int | None = None,
+        client_errors: bool = False,
     ) -> tuple[JsonValue | str, int]:
         """Execute one authorized Salesforce call.
 
         `path` is a rooted API path; the origin comes from the connection. There
         is deliberately no variant of this method that takes a full URL.
+
+        `max_retries` overrides the retry budget for this call (0 for a create,
+        where a resend after a lost response could duplicate the record).
+        `client_errors` returns Salesforce's answer to a request it rejected as
+        written (a malformed query, an unknown field, a missing record) instead
+        of raising, so the caller can report it; every other failure still raises.
         """
         context.require_tenant(connection.tenant_id)
         # Re-validate the connection object itself, including instances built by
@@ -251,10 +261,18 @@ class SalesforceTransport:
         started = datetime.now(UTC)
         attempts = 0
         last: SalesforceApiError | None = None
-        budget = self._settings.salesforce_max_retries
+        budget = self._settings.salesforce_max_retries if max_retries is None else max_retries
+        # Salesforce can end a token before its local expiry (session policy, admin action):
+        # refresh once and resend once, when the auth provider can.
+        refresh = getattr(self._auth, "refreshed_token", None)
+        force_refresh = False
 
         while True:
-            token = await self._auth.access_token(context, connection)
+            token = await (
+                refresh(context, connection)
+                if force_refresh and refresh is not None
+                else self._auth.access_token(context, connection)
+            )
             context.require_tenant(token.tenant_id)
             if token.connection_id != connection.connection_id or token.org_id != connection.org_id:
                 raise TenantIsolationError()
@@ -292,10 +310,27 @@ class SalesforceTransport:
                 self._observe(api, operation, "ok", status, started, attempts, None, connection)
                 return payload, status
 
+            if status == 401 and refresh is not None and not force_refresh:
+                force_refresh = True
+                continue
+            force_refresh = False
+
             if status:
                 last = classify(status, payload if isinstance(payload, list | dict) else None)
                 if retry_after is not None:
                     last = last.model_copy(update={"retry_after_seconds": retry_after})
+                if client_errors and last.category in CLIENT_ERROR_CATEGORIES:
+                    self._observe(
+                        api,
+                        operation,
+                        "error",
+                        status,
+                        started,
+                        attempts,
+                        last.category,
+                        connection,
+                    )
+                    return payload, status
 
             assert last is not None
             if not last.retryable or attempts >= budget:

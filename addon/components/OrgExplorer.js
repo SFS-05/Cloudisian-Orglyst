@@ -9,7 +9,7 @@
  * Analysis, User Access 360, Flow Intelligence, Likely Unused, Monitor), and
  * each tab links into the feature that goes deeper.
  */
-import {explorerFor} from "./popup-services.js";
+import {explorerFor, loadEngines} from "./popup-services.js";
 import {Icon, AgentOrb} from "./PopupIcons.js";
 
 const h = React.createElement;
@@ -43,6 +43,8 @@ export default class OrgExplorer extends React.Component {
       tab: null,
       tabs: {}};
     this.explorer = null;
+    // Components opened from one another (a field from its object, a flow from Used By): Back walks back through them.
+    this.history = [];
     this.timer = null;
     this.searchController = null;
     this.controller = null;
@@ -51,6 +53,7 @@ export default class OrgExplorer extends React.Component {
 
   componentDidMount() {
     this.mounted = true;
+    this.engines().then(() => this.mounted && this.forceUpdate());
     const {initial} = this.props;
     if (initial?.component) this.open(initial.component, initial.tab);
     else if (this.state.query) this.scheduleSearch(0);
@@ -73,8 +76,8 @@ export default class OrgExplorer extends React.Component {
   // --- search ------------------------------------------------------------------------
 
   onQuery = event => {
-    this.setState({query: event.target.value});
-    this.scheduleSearch(SEARCH_DELAY_MS);
+    // Scheduled once the new text is in state (setState is batched inside event handlers).
+    this.setState({query: event.target.value}, () => this.scheduleSearch(SEARCH_DELAY_MS));
   };
 
   onType = event => {
@@ -111,13 +114,16 @@ export default class OrgExplorer extends React.Component {
     this.controller?.abort();
     this.controller = new AbortController();
     const signal = this.controller.signal;
+    if (this.state.item) this.history.push(this.state.item);
     this.setState({resolving: true, resolveError: null, item: null});
     try {
       const item = await (await this.service()).resolve(component, {signal});
       if (!this.mounted || signal.aborted) return;
       if (!item) {
-        this.setState({resolving: false, resolveError: `No ${component.type === "CustomObject" ? "object" : "component"} matching ${component.q} was found.`,
-          query: this.state.query || String(component.q || ""), searchType: component.type || "All"});
+        this.setState({resolving: false,
+          resolveError: `No ${component.type === "CustomObject" ? "object" : "component"} matching ${component.q} was found.`,
+          query: this.state.query || String(component.q || ""),
+          searchType: component.type || "All"});
         return;
       }
       this.select(item, tab);
@@ -126,16 +132,26 @@ export default class OrgExplorer extends React.Component {
     }
   }
 
-  select = async (item, tab = null) => {
+  select = async (item, tab = null, {push = true} = {}) => {
+    const previous = this.state.item;
     this.controller?.abort();
     this.controller = new AbortController();
     const signal = this.controller.signal;
-    const explorer = await this.service();
-    const tabs = explorer.constructor && this.tabsFor(item);
-    this.setState({item, resolving: false, resolveError: null, profile: null, profileError: null, overview: null, overviewError: null,
-      tab: tab && tabs.includes(tab) ? tab : tabs[0], tabs: {}});
+    const [explorer, lib] = await Promise.all([this.service(), this.engines()]);
+    if (!this.mounted || signal.aborted) return;
+    const tabs = lib.explorerTabs(item.component.type);
+    if (push && previous && previous.component.key !== item.component.key) this.history.push(previous);
+    this.setState({item,
+      resolving: false,
+      resolveError: null,
+      profile: null,
+      profileError: null,
+      overview: null,
+      overviewError: null,
+      tab: tab && tabs.includes(tab) ? tab : tabs[0],
+      tabs: {},
+      fieldFilter: ""});
     this.props.onAnalyzed?.(item);
-    const engines = await this.engines();
     explorer.overview(item, {signal}).then(overview => {
       if (this.mounted && !signal.aborted) this.setState({overview});
     }, error => {
@@ -147,17 +163,11 @@ export default class OrgExplorer extends React.Component {
     } catch (error) {
       if (this.mounted && !signal.aborted) this.setState({profileError: error}, () => this.loadTab(this.state.tab));
     }
-    return engines;
   };
 
   async engines() {
-    const {loadEngines} = await import("./popup-services.js");
     this.lib = this.lib || await loadEngines();
     return this.lib;
-  }
-
-  tabsFor(item) {
-    return this.lib ? this.lib.explorerTabs(item.component.type) : ["Overview"];
   }
 
   showTab = tab => {
@@ -188,13 +198,22 @@ export default class OrgExplorer extends React.Component {
   }
 
   back = () => {
-    if (this.state.item && !this.props.initial?.component) {
+    if (this.history.length) {
+      this.select(this.history.pop(), null, {push: false});
+      return;
+    }
+    if ((this.state.item || this.state.resolveError) && !this.props.initial?.component) {
       this.controller?.abort();
-      this.setState({item: null});
+      this.setState({item: null, resolveError: null});
       return;
     }
     this.props.onBack();
   };
+
+  backLabel() {
+    if (this.history.length) return this.history[this.history.length - 1].component.label || "Back";
+    return (this.state.item || this.state.resolveError) && !this.props.initial?.component ? "Search" : "Command";
+  }
 
   explain = () => {
     const metrics = this.metrics();
@@ -204,7 +223,8 @@ export default class OrgExplorer extends React.Component {
   metrics() {
     const {overview, profile} = this.state;
     const fromProfile = profile && this.lib ? this.lib.dependencyMetrics(profile, {kinds: this.state.item?.component.type === "CustomField"}) : [];
-    return [...(overview?.metrics || []), ...fromProfile];
+    // A field leads with where it is used; an object with what it is made of.
+    return this.state.item?.component.type === "CustomField" ? [...fromProfile, ...(overview?.metrics || [])] : [...(overview?.metrics || []), ...fromProfile];
   }
 
   // --- render ------------------------------------------------------------------------
@@ -213,17 +233,16 @@ export default class OrgExplorer extends React.Component {
     const {item, resolving} = this.state;
     return h("section", {className: "sfi-workspace sfi-explorer", "aria-label": "Org Explorer 360"},
       h("div", {className: "sfi-workspace__bar"},
-        h("button", {type: "button", className: "sfi-back", onClick: this.back, "aria-label": item && !this.props.initial?.component ? "Back to search" : "Back to Command"},
-          h(Icon, {name: "back", size: 13}), item && !this.props.initial?.component ? "Search" : "Command"),
+        h("button", {type: "button", className: "sfi-back", onClick: this.back, "aria-label": `Back to ${this.backLabel()}`},
+          h(Icon, {name: "back", size: 13}), h("span", {className: "sfi-back__label"}, this.backLabel())),
         h("h2", {className: "sfi-workspace__title"}, h(Icon, {name: "orbit", size: 14}), "Org Explorer 360")),
       resolving ? h("p", {className: "sfi-loading", role: "status"}, "Opening…")
-        : (item ? this.renderComponent() : this.renderSearch()));
+      : (item ? this.renderComponent() : this.renderSearch()));
   }
 
   renderSearch() {
     const {query, searchType, searching, groups, searchError, resolveError} = this.state;
     const types = this.lib?.EXPLORER_SEARCH_TYPES || [{id: "All", label: "All"}];
-    if (!this.lib) this.engines().then(() => this.mounted && this.forceUpdate());
     return h("div", {className: "sfi-explorer__search-view"},
       h("p", {className: "sfi-workspace__lede"}, "Understand any Salesforce component from one place: what it is, what uses it, who can reach it, and what a change would affect."),
       h("div", {className: "sfi-explorer__search"},
@@ -249,12 +268,12 @@ export default class OrgExplorer extends React.Component {
               h("span", {className: "sfi-result__label"}, result.component.label || result.component.apiName),
               h("span", {className: "sfi-result__detail"}, [result.component.apiName, result.parentObject && !String(result.component.apiName).includes(".")
                 ? result.parentObject : null, result.status !== "Unavailable" ? result.status : null].filter(Boolean).join(" · ")))))))))
-        : (searching ? null : h("p", {className: "sfi-empty"}, "No components match. Try an API name or a label.")))
-        : h("div", {className: "sfi-chips", "aria-label": "Examples"},
-          EXAMPLES.map(example => h("button", {key: example,
-            type: "button",
-            className: "sfi-chip",
-            onClick: () => this.setState({query: example}, () => this.scheduleSearch(0))}, example))));
+      : (searching ? null : h("p", {className: "sfi-empty"}, "No components match. Try an API name or a label.")))
+      : h("div", {className: "sfi-chips", "aria-label": "Examples"},
+        EXAMPLES.map(example => h("button", {key: example,
+          type: "button",
+          className: "sfi-chip",
+          onClick: () => this.setState({query: example}, () => this.scheduleSearch(0))}, example))));
   }
 
   renderComponent() {
@@ -279,8 +298,8 @@ export default class OrgExplorer extends React.Component {
         h("span", {className: "sfi-x__metric-value"}, metric.state === "available" ? String(metric.value) : "—"),
         h("span", {className: "sfi-x__metric-label"}, metric.label),
         metric.detail || metric.state !== "available" ? h("span", {className: "sfi-x__metric-detail"}, metric.state === "available" ? metric.detail : "Unavailable")
-          : null))
-          : h("p", {className: "sfi-loading", role: "status"}, overviewError || profileError ? "Some numbers are unavailable." : "Loading evidence…")),
+        : null))
+        : h("p", {className: "sfi-loading", role: "status"}, overviewError || profileError ? "Some numbers are unavailable." : "Loading evidence…")),
       h("div", {className: "sfi-x__tabs", role: "tablist", "aria-label": "Org Explorer sections"},
         tabs.map(name => h("button", {key: name,
           type: "button",
@@ -329,9 +348,9 @@ export default class OrgExplorer extends React.Component {
     return h("div", {className: "sfi-x__overview"},
       profile?.overview?.description ? h("p", {className: "sfi-x__lede"}, profile.overview.description) : null,
       facts.length ? h("dl", {className: "sfi-x__facts"}, facts.flatMap(fact => [h("dt", {key: `${fact.label}-t`}, fact.label), h("dd", {key: `${fact.label}-d`}, fact.value)]))
-        : null,
+      : null,
       (profile?.risks || []).length ? h("ul", {className: "sfi-x__risks", "aria-label": "Signals"}, profile.risks.map(risk => h("li", {key: risk.title},
-        h("span", {className: `sfi-signal sfi-signal--${risk.level === "Critical" || risk.level === "High" ? "high" : "review"}`}, risk.level),
+        h("span", {className: `sfi-signal sfi-signal--${risk.level === "Critical" || risk.level === "High" ? "high-impact" : "review-recommended"}`}, risk.level),
         h("strong", null, risk.title), h("span", null, risk.reason)))) : null,
       (profile?.limitations || []).length ? h("p", {className: "sfi-x__note"}, profile.limitations[0]) : null);
   }
@@ -360,7 +379,7 @@ export default class OrgExplorer extends React.Component {
     return h("div", {className: "sfi-x__refs"}, groups.map(group => h("section", {key: group.type},
       h("h4", null, `${group.label} `, h("span", {className: "sfi-count"}, group.count)),
       h("ul", {className: "sfi-x__list"}, group.items.slice(0, 12).map(entry => h("li", {key: entry.key},
-        h("button", {type: "button", onClick: () => this.open({type: entry.type, q: entry.id || entry.apiName})}, h("span", null, entry.label)))),
+        h("button", {type: "button", onClick: () => this.open({type: entry.type, q: this.lib.explorerQuery(entry)})}, h("span", null, entry.label)))),
       group.items.length > 12 ? h("li", {className: "sfi-x__meta"}, `${group.items.length - 12} more in Metadata 360`) : null))),
     h("p", {className: "sfi-x__note"}, "From Salesforce's dependency index (MetadataComponentDependency); dynamic references are not recorded."));
   }
@@ -397,7 +416,7 @@ export default class OrgExplorer extends React.Component {
     if (value.kind === "object") {
       const list = (title, rows, reason, render) => h("section", null, h("h4", null, `${title} `, h("span", {className: "sfi-count"}, rows ? rows.length : "—")),
         rows ? (rows.length ? h("ul", {className: "sfi-x__list"}, rows.map(render)) : h("p", {className: "sfi-x__note"}, "None."))
-          : h("p", {className: "sfi-group__error"}, `Unavailable: ${reason}`));
+        : h("p", {className: "sfi-group__error"}, `Unavailable: ${reason}`));
       return h("div", {className: "sfi-x__refs"},
         list("Record-triggered flows", value.flows, value.flowsReason, flow => h("li", {key: flow.id},
           h("button", {type: "button", onClick: () => this.open({type: "Flow", q: flow.id})}, h("span", null, flow.label)),
@@ -411,9 +430,9 @@ export default class OrgExplorer extends React.Component {
       if (!value.findings) return h("p", {className: "sfi-x__note"}, value.reason);
       return h("div", null,
         value.findings.length ? h("ul", {className: "sfi-x__risks"}, value.findings.map(finding => h("li", {key: finding.title},
-          h("span", {className: `sfi-signal sfi-signal--${finding.severity === "high" ? "high" : "review"}`}, finding.severity), h("strong", null, finding.title),
+          h("span", {className: `sfi-signal sfi-signal--${finding.severity === "high" ? "high-impact" : "review-recommended"}`}, finding.severity), h("strong", null, finding.title),
           finding.detail ? h("span", null, finding.detail) : null)))
-          : h("p", {className: "sfi-x__note"}, "Flow Intelligence found no issues in this version."),
+        : h("p", {className: "sfi-x__note"}, "Flow Intelligence found no issues in this version."),
         h("p", {className: "sfi-x__note"}, `${value.source} of the ${value.version}.`));
     }
     if (!value.groups) return h("p", {className: "sfi-x__note"}, `Unavailable: ${value.reason}`);
@@ -437,9 +456,9 @@ export default class OrgExplorer extends React.Component {
       value.lastModified ? h("p", null, `Last modified ${new Date(value.lastModified).toLocaleString()}.`) : null,
       h("section", null, h("h4", null, "Changed in the last 7 days"),
         value.itemsReason ? h("p", {className: "sfi-group__error"}, `Unavailable: ${value.itemsReason}`)
-          : (value.items.length ? h("ul", {className: "sfi-x__list"}, value.items.map(change => h("li", {key: change.key},
-            h("span", null, change.name), h("span", {className: "sfi-x__meta"}, `${change.type} ${change.change.toLowerCase()}${change.by ? ` by ${change.by}` : ""} · ${timeAgo(change.at)}`))))
-            : h("p", {className: "sfi-x__note"}, "No change detected in the last 7 days."))),
+        : (value.items.length ? h("ul", {className: "sfi-x__list"}, value.items.map(change => h("li", {key: change.key},
+          h("span", null, change.name), h("span", {className: "sfi-x__meta"}, `${change.type} ${change.change.toLowerCase()}${change.by ? ` by ${change.by}` : ""} · ${timeAgo(change.at)}`))))
+        : h("p", {className: "sfi-x__note"}, "No change detected in the last 7 days."))),
       value.audit.length ? h("section", null, h("h4", null, "Setup Audit Trail mentions"),
         h("ul", {className: "sfi-x__list"}, value.audit.map(event => h("li", {key: event.id}, h("span", null, event.display),
           h("span", {className: "sfi-x__meta"}, `${event.by || ""} · ${timeAgo(event.at)}`))))) : null,

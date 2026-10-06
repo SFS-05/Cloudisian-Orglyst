@@ -208,3 +208,106 @@
   top: 50%;
   transform: translateY(-50%);
 }
+
+/* =============================================================================
+   Orglyst settings: a sidebar (search + sections grouped Orglyst / Utilities /
+   Advanced) and the open section. Sections remain tabs for assistive technology.
+   ========================================================================== */
+
+.sfir-options-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: calc(100vh - 150px);
+}
+
+.sfir-options-nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding: 12px 10px 16px;
+  border-right: 1px solid #dce8f0;
+  background: #f5fafd;
+}
+
+.sfir-options-search .slds-input { width: 100%; }
+
+/* The section list (was a horizontal tab bar). */
+.sfir-options-tab-container {
+  display: block;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  position: static;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sfir-options-group {
+  margin: 14px 10px 4px;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #647889;
+}
+
+.options-tab { min-width: 0; }
+
+.sfir-options-tab__link {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: #1f2d36;
+  font-size: .82rem;
+  text-decoration: none;
+}
+
+.sfir-options-tab__link:hover,
+.sfir-options-tab__link:focus { background: #e9f5fb; color: #11455f; text-decoration: none; }
+.sfir-options-tab__link:focus-visible { outline: 2px solid #42a7d8; outline-offset: 1px; }
+
+.options-tab.slds-is-active .sfir-options-tab__link {
+  background: #e1f0f8;
+  color: #176389;
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 #42a7d8;
+}
+
+.sfir-options-main { min-width: 0; padding: 0 4px 28px 14px; }
+
+.sfir-options-section-head { padding: 14px 12px 10px; border-bottom: 1px solid #dce8f0; }
+.sfir-options-section-title { margin: 0 0 2px; font-size: 1.15rem; font-weight: 700; color: #0b2c3d; }
+
+/* Search results: matching settings under their section. */
+.sfir-options-results { padding-top: 12px; }
+.sfir-options-results__section { margin-bottom: 16px; border: 1px solid #dce8f0; border-radius: 8px; background: #fff; overflow: hidden; }
+.sfir-options-results__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid #dce8f0; background: #f5fafd; }
+.sfir-options-results__head h2 { margin: 0; font-size: .95rem; font-weight: 700; color: #0b2c3d; }
+.sfir-options-results__group { margin-right: 8px; font-size: .66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #647889; }
+.sfir-options-empty { padding: 24px 12px; color: #647889; }
+
+/* New settings. */
+.sfir-option-row__control { display: flex; align-items: center; min-height: 36px; }
+.sfir-option-select { max-width: 380px; }
+.sfir-agent-check { display: grid; gap: 6px; justify-items: start; padding: 4px 0; }
+.sfir-agent-check__result { margin: 0; font-size: .82rem; }
+.sfir-agent-check__result.is-ok { color: #0b7a55; }
+.sfir-agent-check__result.is-error { color: #b4233b; }
+.sfir-agent-check__fix { font-size: .8rem; color: #4a5b6a; }
+.sfir-agent-check__fix p { margin: 0; }
+.sfir-agent-check__line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.sfir-agent-check__line code { padding: 4px 8px; border-radius: 4px; background: #eaf2f7; font-size: .78rem; overflow-wrap: anywhere; }
+.sfir-browser-data { padding: 12px; }
+.sfir-browser-data__table { margin-bottom: 10px; }
+.sfir-browser-data__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sfir-note { margin: 6px 0 0; font-size: .78rem; color: #647889; }
+.sfir-backup { display: flex; gap: 8px; }
+
+@media (max-width: 760px) {
+  .sfir-options-layout { grid-template-columns: 1fr; }
+  .sfir-options-nav { position: static; max-height: none; border-right: 0; border-bottom: 1px solid #dce8f0; }
+  .sfir-options-main { padding-left: 0; }
+}

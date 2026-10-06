@@ -76,11 +76,16 @@ class DevelopmentAuthenticator:
 
 
 class SalesforceSessionAuthenticator:
-    """Sign in with Salesforce: each session is one Salesforce user in their own org."""
+    """Backend sessions: each one is one Salesforce user in their own org.
+
+    "salesforce": issued after Sign in with Salesforce. "extension": issued to
+    the Orglyst extension for the org its browser is logged in to, whose
+    Salesforce requests the extension then makes itself.
+    """
 
     def __init__(self, settings: Settings, sessions: SessionStore) -> None:
-        if settings.auth_mode != "salesforce":
-            raise ValueError("Salesforce sign-in is not enabled")
+        if settings.auth_mode not in {"salesforce", "extension"}:
+            raise ValueError("Backend sessions are not enabled")
         self._sessions = sessions
         # Data access is the person's own: Salesforce enforces their profile,
         # permission sets, sharing and field-level security on every call.

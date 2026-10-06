@@ -1,4 +1,5 @@
 import asyncio
+import json
 from uuid import uuid4
 
 import httpx
@@ -596,3 +597,48 @@ def test_unclosed_thinking_content_is_rejected():
                 "message": {"role": "assistant", "content": "<think>private reasoning"},
             }
         )
+
+
+class ProseModel(MockOllama):
+    """A small model that answers in prose instead of the cited-answer format."""
+
+    def handle(self, request):
+        if request.url.path != "/api/chat":
+            return super().handle(request)
+        body = json.loads(request.content)
+        if body.get("tools") and self.index < len(self.calls):
+            return super().handle(request)
+        self.seen.append(body)
+        text = "Salesforce is a cloud CRM platform." if not body.get("tools") else "It is a CRM."
+        return httpx.Response(
+            200, json={"done": True, "message": {"role": "assistant", "content": text}}
+        )
+
+
+async def test_a_prose_answer_without_any_salesforce_read_becomes_a_labelled_general_answer():
+    settings, context, record, server, provider = await setup_mcp()
+    prepared = await provider.prepare(context, record)
+    mock = ProseModel([])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(mock.handle)) as http:
+        runtime = AgentRuntime(
+            mock.provider(http), prepared.executor, settings, ConversationStore()
+        )
+        answer = await runtime.run(context, record, "What is Salesforce?", None, uuid4(), uuid4())
+    assert answer.status == "complete"
+    assert answer.answer == "Salesforce is a cloud CRM platform."
+    assert any("Salesforce was not queried" in text for text in answer.limitations)
+    assert not answer.salesforce_queried and not answer.evidence and server.calls == []
+
+
+async def test_a_prose_answer_after_reading_salesforce_is_never_replaced_by_general_chat():
+    settings, context, record, server, provider = await setup_mcp()
+    prepared = await provider.prepare(context, record)
+    mock = ProseModel([("sf_schema", {"objects": "Account"})])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(mock.handle)) as http:
+        runtime = AgentRuntime(
+            mock.provider(http), prepared.executor, settings, ConversationStore()
+        )
+        answer = await runtime.run(context, record, "Show Accounts", None, uuid4(), uuid4())
+    assert len(server.calls) == 1 and answer.evidence
+    assert answer.status == "partial" and not answer.inferred
+    assert all(body.get("tools") for body in mock.seen), "no general-chat request was made"

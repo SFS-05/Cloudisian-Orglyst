@@ -61,13 +61,16 @@ class OrgChoice(StrictModel):
 
 
 class AuthModeResponse(StrictModel):
-    auth_mode: Literal["disabled", "development", "salesforce"]
+    auth_mode: Literal["disabled", "development", "salesforce", "extension"]
     # The orgs people can sign in to (names only), when there are several.
     orgs: tuple[OrgChoice, ...] = ()
 
 
 class SignInRequest(StrictModel):
     org: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{1,31}$")
+    # The My Domain host the extension is signed in to (e.g. acme.my.salesforce.com).
+    # A hint only: used solely when it is a Salesforce My Domain (see routes/auth.py).
+    login_host: str | None = Field(default=None, max_length=253, pattern=r"^[A-Za-z0-9.-]+$")
 
 
 class SignInStartResponse(StrictModel):

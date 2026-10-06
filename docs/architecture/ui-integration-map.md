@@ -38,7 +38,7 @@ Every feature page follows the same model:
 - `const h = React.createElement;`
 - `class Model { constructor(sfHost, args){ ...; this.spinFor = createSpinForMethod(this); this.userInfoModel = new UserInfoModel(...); } didUpdate(cb){...} }`
 - `initButton(sfHost, true); sfConn.getSession(sfHost).then(() => ReactDOM.render(h(App,...), document.getElementById("root")));`
-- `PageHeader` (pageTitle, orgName, sfLink, sfHost, spinnerCount, user props, utility items).
+- `PageHeader` (pageTitle, orgName, sfLink, sfHost, spinnerCount, user props, nav and utility items). It is the Orglyst brand bar: Cloudisian logo and wordmark, an org chip with the environment from `shared/org-environment.js` (Production / Sandbox / Developer / Trial / Scratch, shown only when the cached Organization record or the My Domain name says so), then the page title with the optional subtitle on a second line. Pages with header tabs (`navItems`, e.g. Inspect) get the `sfir-header_crowded` variant: the brand and the environment label give way first on narrower windows so the page controls keep their size. The bottom rail shows loading, production (rose) or the org's own header colour.
 - Feature components + shared `Toast`/`ConfirmModal`/`Spinner`/`Tooltip`/`ColorPicker`/`AgentforceModal`.
 
 ## Popup structure (main navigation)

@@ -379,3 +379,43 @@ def test_pending_logins_are_bounded():
     states.issue_login(login_base_url="https://login.salesforce.com")
     with pytest.raises(OAuthBusyError):
         states.issue_login(login_base_url="https://login.salesforce.com")
+
+
+def test_sign_in_starts_on_the_org_my_domain_the_extension_names(client, seen):
+    """A browser signed in to its org needs no password: Salesforce knows the session."""
+    started = client.post(
+        "/api/v1/auth/salesforce/login", json={"login_host": "Acme.my.salesforce.com"}
+    ).json()
+    assert started["authorization_url"].startswith(
+        "https://acme.my.salesforce.com/services/oauth2/authorize?"
+    )
+    login_window(client, started["state"], "code-ada")
+    finished = collect(client, started)
+    assert finished.json()["status"] == "signed_in"
+    token_requests = [r for r in seen if r.url.path.endswith("/services/oauth2/token")]
+    # The code is redeemed where it was issued: the same My Domain.
+    assert [r.url.host for r in token_requests] == ["acme.my.salesforce.com"]
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        "evil.example.com",
+        "acme.my.salesforce.com.evil.example.com",
+        "acme.lightning.force.com",
+        "login.salesforce.com",
+    ],
+)
+def test_anything_but_a_salesforce_my_domain_is_ignored(client, hint):
+    started = client.post("/api/v1/auth/salesforce/login", json={"login_host": hint})
+    assert started.status_code == 200
+    assert started.json()["authorization_url"].startswith(
+        "https://login.salesforce.com/services/oauth2/authorize?"
+    )
+
+
+def test_a_login_hint_that_is_not_a_host_is_rejected(client):
+    bad = client.post(
+        "/api/v1/auth/salesforce/login", json={"login_host": "https://acme.my.salesforce.com/x"}
+    )
+    assert bad.status_code == 422

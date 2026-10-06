@@ -393,8 +393,8 @@ def denied_message(
             return (
                 "The account you logged in with belongs to a Salesforce org that has not "
                 "installed this app. A Salesforce admin of that org can install it from "
-                f"{install_url}, then allow users in the app's policies and turn on MCP "
-                f"Servers in Setup. After that, connect again.{meanwhile}"
+                f"{install_url} and allow its users in the app's policies. After that, "
+                f"connect again.{meanwhile}"
             )
         who = f"log in as {known}" if known else "log in with a user of that org"
         return (

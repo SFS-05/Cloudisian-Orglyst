@@ -29,6 +29,50 @@ def test_general_questions_never_route_to_salesforce(question):
 
 
 @pytest.mark.parametrize(
+    "question",
+    [
+        "What is salesforce",
+        "What is Salesforce?",
+        "Tell me about Salesforce",
+        "Explain Agentforce",
+        "What is Service Cloud?",
+        "What are dashboards?",
+        "What is apex",
+        "How do flows work?",
+        "How does sharing work in Salesforce?",
+        "How do I create a validation rule on Account?",
+        "How do I export Accounts?",
+        "Why do we need permission sets?",
+        "What is the difference between a profile and a permission set?",
+        "How do triggers work in Apex?",
+    ],
+)
+def test_salesforce_knowledge_is_answered_by_the_model_not_the_org(question):
+    """Knowing what Salesforce or a feature is, or how to do something, needs no org data."""
+    routed = route(question)
+    assert routed.intent is Intent.GENERAL
+    assert not routed.requires_salesforce
+    assert routed.ambiguous_entity is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How does sharing work in my org?",
+        "Which flows are active in my org?",
+        "List the flows in this org",
+        "Show my flows",
+        "How are my Opportunities doing?",
+        "How can I see the fields on Account?",
+        "What permission sets does John have?",
+        "Who am I in Salesforce?",
+    ],
+)
+def test_questions_about_this_org_still_read_salesforce(question):
+    assert route(question).requires_salesforce
+
+
+@pytest.mark.parametrize(
     "question,intent,obj",
     [
         ("What fields does the Account object have?", Intent.SALESFORCE_SCHEMA, "Account"),

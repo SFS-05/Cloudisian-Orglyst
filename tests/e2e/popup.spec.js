@@ -372,6 +372,15 @@ test.describe("Popup", () => {
     if (tool) await openTool(page, tool);
   }
 
+  /** Command > Utilities: where the data, metadata, developer and org tools live now. */
+  async function openUtilities(page) {
+    const popup = page.frameLocator(".insext-popup");
+    await popup.getByRole("tab", {name: "Command", exact: true}).click();
+    const toggle = popup.getByRole("button", {name: /^Utilities/});
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    return popup.getByRole("region", {name: "Utilities"});
+  }
+
   async function waitForObjectsTabToLoad(page) {
     // Wait for objects and entity definitions to load (utils.js fetches sobjects, tooling/sobjects, and EntityDefinition via COUNT + batched queries)
     await Promise.all([
@@ -398,24 +407,20 @@ test.describe("Popup", () => {
 
     test("Verify Main Sections Exist", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-
-      // Verify Data & Metadata section
-      await expect(page.frameLocator(".insext-popup").locator("text=Data & Metadata")).toBeVisible();
-      await expect(page.frameLocator(".insext-popup").locator("a:has-text('Data Export')")).toBeVisible();
-      await expect(page.frameLocator(".insext-popup").locator("a:has-text('Data Import')")).toBeVisible();
-      await expect(page.frameLocator(".insext-popup").locator("a:has-text('Field Creator')")).toBeVisible();
-      await expect(page.frameLocator(".insext-popup").locator("a:has-text('Download Metadata')")).toBeVisible();
-
-      // Flow Intelligence is a global tool: it must not depend on selecting a
-      // Flow record in the Objects tab before the user can reach it.
-      // (The section heading in the tools list, not the Intelligence navigation tab.)
-      await expect(page.frameLocator(".insext-popup").locator("strong").getByText("Intelligence", {exact: true})).toBeVisible();
-      await expect(page.frameLocator(".insext-popup").locator("a:has-text('Flow Intelligence')")).toBeVisible();
-
-      // Verify Platform Tools section
-      await expect(page.frameLocator(".insext-popup").locator("text=Platform Tools")).toBeVisible();
-      await expect(page.frameLocator(".insext-popup").locator("a:has-text('REST Explorer')")).toBeVisible();
-      await expect(page.frameLocator(".insext-popup").locator("a:has-text('Event Monitor')")).toBeVisible();
+      const popup = page.frameLocator(".insext-popup");
+      // The original tool lists are no longer a section under every view: they are Command > Utilities.
+      for (const heading of ["Data & Metadata", "Platform Tools", "Management"]) {
+        await expect(popup.getByText(heading, {exact: true})).toHaveCount(0);
+      }
+      const utilities = await openUtilities(page);
+      for (const group of ["Data", "Metadata", "Developer", "Org"]) await expect(utilities.getByRole("heading", {name: group, exact: true})).toBeVisible();
+      for (const name of ["Data Export", "Data Import", "Field Creator", "Download Metadata", "Dependencies Explorer", "Logs Viewer",
+        "REST Explorer", "Event Monitor"]) {
+        await expect(utilities.getByRole("link", {name: new RegExp(name)})).toBeVisible();
+      }
+      // The intelligence features are their own section.
+      await popup.getByRole("tab", {name: "Intelligence", exact: true}).click();
+      await expect(popup.locator("a[href*='flow-intelligence.html']").first()).toBeVisible();
     });
 
     test("Change API Version", async ({page, extensionId}) => {
@@ -435,102 +440,58 @@ test.describe("Popup", () => {
 
     test("Click Data Export Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-
-      // Find Data Export link
-      const exportLink = page.frameLocator(".insext-popup").locator("a:has-text('Data Export')");
+      const exportLink = (await openUtilities(page)).getByRole("link", {name: /Data Export/});
       await expect(exportLink).toBeVisible();
-
-      // Verify href contains data-export.html
-      const href = await exportLink.getAttribute("href");
-      expect(href).toContain("data-export.html");
+      expect(await exportLink.getAttribute("href")).toContain("data-export.html");
     });
 
     test("Click Data Import Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-
-      // Find Data Import link
-      const importLink = page.frameLocator(".insext-popup").locator("a:has-text('Data Import')");
+      const importLink = (await openUtilities(page)).getByRole("link", {name: /Data Import/});
       await expect(importLink).toBeVisible();
-
-      // Verify href contains data-import.html
-      const href = await importLink.getAttribute("href");
-      expect(href).toContain("data-import.html");
+      expect(await importLink.getAttribute("href")).toContain("data-import.html");
     });
 
-    test("Flow Intelligence is visible and opens its dedicated page", async ({page, extensionId}) => {
-      await initPopupPage(page, extensionId);
-      const flowIntelligenceLink = page.frameLocator(".insext-popup").locator("a:has-text('Flow Intelligence')");
-      await expect(flowIntelligenceLink).toBeVisible();
-      await expect(flowIntelligenceLink).toHaveAttribute("href", /flow-intelligence\.html\?host=/);
-
+    test("The single-key shortcuts still open the utilities, from any section", async ({page, extensionId}) => {
+      await initPopupPage(page, extensionId, null);
+      const popup = page.frameLocator(".insext-popup");
+      await popup.getByRole("tab", {name: "Monitor", exact: true}).click();
+      await popup.locator("body").evaluate(() => document.activeElement?.blur());
       await Promise.all([
-        page.waitForURL(/flow-intelligence\.html\?host=/),
-        flowIntelligenceLink.click()
+        page.waitForURL(/data-export\.html\?host=/),
+        popup.locator("body").press("e")
       ]);
-      await expect(page.locator("text=Flow Intelligence").first()).toBeVisible();
     });
 
-    test("Metadata 360 is visible and opens its dedicated page", async ({page, extensionId}) => {
-      await initPopupPage(page, extensionId);
-      const metadataLink = page.frameLocator(".insext-popup").locator("a:has-text('Metadata 360')");
-      await expect(metadataLink).toBeVisible();
-      await expect(metadataLink).toHaveAttribute("href", /metadata-360\.html\?host=/);
-
-      await Promise.all([
-        page.waitForURL(/metadata-360\.html\?host=/),
-        metadataLink.click()
-      ]);
-      await expect(page.getByRole("heading", {name: "Metadata 360", exact: true}).first()).toBeVisible();
-    });
-
-    test("Likely Unused Metadata is visible and opens its dedicated page", async ({page, extensionId}) => {
-      await initPopupPage(page, extensionId);
-      const likelyUnusedLink = page.frameLocator(".insext-popup").locator("a:has-text('Likely Unused Metadata')");
-      await expect(likelyUnusedLink).toBeVisible();
-      await expect(likelyUnusedLink).toHaveAttribute("href", /likely-unused\.html\?host=/);
-
-      await Promise.all([
-        page.waitForURL(/likely-unused\.html\?host=/),
-        likelyUnusedLink.click()
-      ]);
-      await expect(page.getByRole("heading", {name: "Likely Unused Metadata", exact: true})).toBeVisible();
-    });
-
-    test("Permission Analysis is visible and opens its dedicated page", async ({page, extensionId}) => {
-      await initPopupPage(page, extensionId);
-      const permissionLink = page.frameLocator(".insext-popup").locator("a:has-text('Permission Analysis')");
-      await expect(permissionLink).toBeVisible();
-      await expect(permissionLink).toHaveAttribute("href", /permission-analysis\.html\?host=/);
-
-      await Promise.all([
-        page.waitForURL(/permission-analysis\.html\?host=/),
-        permissionLink.click()
-      ]);
-      await expect(page.getByRole("heading", {name: "Permission Analysis", exact: true})).toBeVisible();
-    });
+    for (const [name, pageName, heading] of [["Flow Intelligence", "flow-intelligence", null], ["Metadata 360", "metadata-360", "Metadata 360"],
+      ["Unused Metadata", "likely-unused", "Likely Unused Metadata"], ["Permission Analysis", "permission-analysis", "Permission Analysis"]]) {
+      test(`${name} is in Intelligence and opens its dedicated page`, async ({page, extensionId}) => {
+        await initPopupPage(page, extensionId, null);
+        const popup = page.frameLocator(".insext-popup");
+        await popup.getByRole("tab", {name: "Intelligence", exact: true}).click();
+        const link = popup.locator(`a[href^='${pageName}.html?host=']`).first();
+        await expect(link).toBeVisible();
+        await Promise.all([
+          page.waitForURL(new RegExp(`${pageName}\\.html\\?host=`)),
+          link.click()
+        ]);
+        if (heading) await expect(page.getByRole("heading", {name: heading, exact: true}).first()).toBeVisible();
+        else await expect(page.locator("text=Flow Intelligence").first()).toBeVisible();
+      });
+    }
 
     test("Click REST Explorer Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-
-      // Find REST Explorer link
-      const restLink = page.frameLocator(".insext-popup").locator("a:has-text('REST Explorer')");
+      const restLink = (await openUtilities(page)).getByRole("link", {name: /REST Explorer/});
       await expect(restLink).toBeVisible();
-
-      // Verify href contains rest-explore.html
-      const href = await restLink.getAttribute("href");
-      expect(href).toContain("rest-explore.html");
+      expect(await restLink.getAttribute("href")).toContain("rest-explore.html");
     });
 
     test("Click Event Monitor Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-
-      // Find Event Monitor link
-      const eventLink = page.frameLocator(".insext-popup").locator("a:has-text('Event Monitor')");
+      const eventLink = (await openUtilities(page)).getByRole("link", {name: /Event Monitor/});
       await expect(eventLink).toBeVisible();
-
-      // Verify href contains event-monitor.html
-      const href = await eventLink.getAttribute("href");
-      expect(href).toContain("event-monitor.html");
+      expect(await eventLink.getAttribute("href")).toContain("event-monitor.html");
     });
 
     test("Footer Links Exist", async ({page, extensionId}) => {

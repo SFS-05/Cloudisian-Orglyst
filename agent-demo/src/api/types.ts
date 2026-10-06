@@ -117,8 +117,10 @@ export interface ApiErrorBody {
 }
 
 // How people get into the backend. "salesforce": each person signs in with
-// their own Salesforce account and works in their own org.
-export type AuthMode = "disabled" | "development" | "salesforce";
+// their own Salesforce account and works in their own org. "extension": the
+// Orglyst extension popup is the Agent's only client; it makes the Salesforce
+// requests itself, with the browser's access, so this app has nothing to sign in to.
+export type AuthMode = "disabled" | "development" | "salesforce" | "extension";
 
 // An org people can sign in to (each org has its own login app on the backend).
 export interface OrgChoice {

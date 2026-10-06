@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import cast
 
 import httpx
 from fastapi import FastAPI
@@ -19,6 +20,7 @@ from app.agent.workflows import SchemaCache
 from app.api.errors import ERROR_HANDLERS
 from app.api.routes.agent import router as agent_router
 from app.api.routes.auth import router as salesforce_auth_router
+from app.api.routes.extension import router as extension_auth_router
 from app.api.routes.health import router as health_router
 from app.api.schemas import ErrorResponse
 from app.common.logging import configure_logging
@@ -31,8 +33,12 @@ from app.persistence.connections import (
     InMemoryConnectionStore,
 )
 from app.persistence.database import Database
+from app.salesforce.browser_connections import BrowserConnections
+from app.salesforce.browser_relay import BrowserSalesforceClient, BrowserTransport, RelayRuns
 from app.salesforce.capabilities import HostedMCPProvider, NativeApiProvider
 from app.salesforce.connections import SalesforceConnectionService
+from app.salesforce.direct_client import DirectSalesforceClient
+from app.salesforce.mcp_client import HostedMCPClient
 from app.salesforce.metadata import ReadOnlyMetadataClient
 from app.salesforce.oauth import SalesforceAuthService
 from app.salesforce.oauth_state import InMemoryStateStore
@@ -85,7 +91,15 @@ def create_app(
             # client credentials and a token-encryption key. Without them the
             # routes fail closed with 503 rather than running unencrypted.
             auth_service = SalesforceAuthService(client, settings)
-            if auth_service.configured() and settings.token_encryption_key:
+            browser = settings.salesforce_provider == "browser"
+            if browser:
+                # No OAuth at all: the extension makes every Salesforce request with
+                # its own session (app/salesforce/browser_relay.py).
+                browser_connections = BrowserConnections()
+                app.state.browser_connections = browser_connections
+                app.state.salesforce_connections = browser_connections
+                app.state.browser_runs = RelayRuns(settings)
+            elif auth_service.configured() and settings.token_encryption_key:
                 store = (
                     FileConnectionStore(settings.connection_store_path)
                     if settings.connection_store_path is not None
@@ -118,12 +132,30 @@ def create_app(
             app.state.capability_provider = (
                 HostedMCPProvider(
                     settings,
+                    # Same lookups the provider makes of a connection service: list and get.
+                    cast(SalesforceConnectionService, app.state.browser_connections),
+                    # Every client speaks the MCP manager's interface (discover, call, ...).
+                    client=cast(
+                        HostedMCPClient,
+                        BrowserSalesforceClient(BrowserTransport(settings), settings),
+                    ),
+                    permission=app.state.permission,
+                    confirmations=app.state.actions,
+                )
+                if browser
+                else HostedMCPProvider(
+                    settings,
                     app.state.salesforce_connections,
+                    # Direct: the Salesforce REST API on the org's My Domain, like the extension.
+                    client=cast(HostedMCPClient, DirectSalesforceClient(transport, settings))
+                    if settings.salesforce_provider == "direct"
+                    else None,
                     metadata=deps.metadata,
                     permission=app.state.permission,
                     confirmations=app.state.actions,
                 )
-                if settings.salesforce_provider == "mcp" and app.state.salesforce_connections
+                if settings.salesforce_provider in {"direct", "mcp"}
+                and app.state.salesforce_connections
                 else NativeApiProvider(app.state.tool_executor)
             )
             app.state.conversations = ConversationStore()
@@ -171,11 +203,13 @@ def create_app(
     app.state.salesforce_connections = None
     app.state.sessions = SessionStore(settings.session_ttl_seconds)
     app.state.sign_ins = SignInResults()
+    app.state.browser_connections = None
+    app.state.browser_runs = None
     app.state.authenticator = authenticator or (
         DevelopmentAuthenticator(settings)
         if settings.auth_mode == "development"
         else SalesforceSessionAuthenticator(settings, app.state.sessions)
-        if settings.auth_mode == "salesforce"
+        if settings.auth_mode in {"salesforce", "extension"}
         else DenyAuthenticator()
     )
     registry = ToolRegistry()
@@ -197,4 +231,5 @@ def create_app(
     app.include_router(health_router)
     app.include_router(agent_router)
     app.include_router(salesforce_auth_router)
+    app.include_router(extension_auth_router)
     return app

@@ -1,7 +1,26 @@
 # Salesforce AI Agent backend
 
-The Phase 1-4 foundation now includes a demo AgentRuntime using Ollama/Qwen, the official
-Salesforce Hosted MCP SDK, the existing ToolRegistry/ToolExecutor, and canonical evidence.
+The Phase 1-4 foundation now includes a demo AgentRuntime using Ollama/Qwen, the existing
+ToolRegistry/ToolExecutor, and canonical evidence. The Agent reaches Salesforce directly through
+the Salesforce REST API on the org's own My Domain, with the signed-in user's OAuth token
+(`AGENT_SALESFORCE_PROVIDER=direct`, the default; `app/salesforce/direct_client.py`): the same
+reviewed record tools, policies and confirmations as before, as fixed REST calls through the
+pinned `SalesforceTransport`. Salesforce Hosted MCP remains available as an opt-in provider
+(`AGENT_SALESFORCE_PROVIDER=mcp`).
+
+**Extension mode** (`AGENT_AUTH_MODE=extension` with `AGENT_SALESFORCE_PROVIDER=browser`) needs
+no sign-in, no External Client App and no client credentials. The Orglyst extension opens a
+session for the org its browser is logged in to (`POST /api/v1/auth/extension/session`, names and
+Ids only). When a question needs Salesforce, the same reviewed tools build their fixed REST
+requests here, but `app/salesforce/browser_relay.py` hands them to the extension instead of
+sending them: `/chat` (and confirm/cancel) answers `{"status": "salesforce_calls", ...}`, the
+extension checks each request against its own allowlist (`addon/shared/browser-relay.js`), makes
+it with the browser's own session, and posts Salesforce's answers to
+`/api/v1/agent/runs/{run_id}/results` until the answer comes back. The backend holds no
+Salesforce credential and never sees the browser's session. Requests that change data are
+marked, and both sides accept them only in a run the user started by confirming a change. The
+backend cannot verify which org the extension names, so this mode is for one person's local
+backend (it is refused when `AGENT_ENVIRONMENT=production`).
 The read-only demo setup is in [docs/agent-demo.md](../docs/agent-demo.md). The development connection
 store is in memory; a real org must be reauthorized after restart.
 

@@ -1,35 +1,78 @@
 /* global React */
 /* eslint-disable react/prop-types -- React 15 here ships without the PropTypes package (same as other components). */
 /**
- * Command: find anything, or do anything, from one search box.
+ * Command: find it, navigate to it, start on it.
  *
- * Empty, it is the product home: what is open, quick actions for it, pinned
- * and recent items, and the way into Intelligence, Monitor and the Agent.
- * Typing shows instant results (routing, tools, Setup pages), then Salesforce
- * groups as each one arrives. Every result opens an existing feature; records
- * also preview in place, with a confirmed quick edit.
+ * Empty, it is the product home, in this order: universal search, quick
+ * actions (eight, aimed at the open page), Explore (Org Explorer 360 and the
+ * Investigation Center), Recent (viewed, analyzed, changed) and, last and
+ * folded away, the Utilities (data, metadata, developer and org tools).
+ * Typing shows instant results (questions, workspaces, recent items, Setup
+ * pages), then Salesforce groups as each one arrives. Every result opens an
+ * existing feature; components also open in Org Explorer 360, records preview
+ * in place. Nothing that needs Salesforce loads until it is shown.
  */
 import {
-  RESULT_GROUPS, routeQuestion, quickActions, contextResults, localResults, rememberRecent, describeContext, isQuestion
+  RESULT_GROUPS, routeQuestion, quickActions, commandTiles, contextResults, localResults, recentResults, rememberRecent,
+  describeContext, isQuestion, MONITOR_FOCUS
 } from "../shared/command-catalog.js";
 import {PAGE_KINDS, detectPageContext} from "../shared/page-context.js";
-import {servicesFor, sessionState, localList} from "./popup-services.js";
+import {servicesFor, monitorFor, sessionState, localList} from "./popup-services.js";
 import {Icon, AgentOrb} from "./PopupIcons.js";
 import ThisPagePanel from "./ThisPagePanel.js";
 import RecordPreview from "./RecordPreview.js";
-
-
+import OrgExplorer from "./OrgExplorer.js";
+import InvestigationCenter from "./InvestigationCenter.js";
 
 const h = React.createElement;
 const SEARCH_DELAY_MS = 300;
 const IS_MAC = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
-const GROUP_ORDER = [RESULT_GROUPS.CONTEXT, RESULT_GROUPS.INTELLIGENCE, "Monitor", RESULT_GROUPS.RECORDS, RESULT_GROUPS.USERS,
-  RESULT_GROUPS.OBJECTS, RESULT_GROUPS.FIELDS, RESULT_GROUPS.FLOWS, RESULT_GROUPS.APEX, RESULT_GROUPS.PERMISSIONS, RESULT_GROUPS.METADATA,
-  RESULT_GROUPS.SETUP, RESULT_GROUPS.TOOLS, RESULT_GROUPS.AGENT];
+const FIELD_WORDS = /^(?:fields?|columns?)$/i;
+const AUTOMATION_WORDS = /^(?:flows?|automations?|triggers?|process(?:es)?)$/i;
+const ENTITY_GROUPS = [RESULT_GROUPS.RECORDS, RESULT_GROUPS.USERS, RESULT_GROUPS.OBJECTS, RESULT_GROUPS.FIELDS, RESULT_GROUPS.FLOWS,
+  RESULT_GROUPS.APEX, RESULT_GROUPS.PERMISSIONS, RESULT_GROUPS.METADATA];
+const QUESTION_ORDER = [RESULT_GROUPS.CONTEXT, RESULT_GROUPS.INTELLIGENCE, RESULT_GROUPS.EXPLORE, "Monitor", RESULT_GROUPS.RECENT,
+  ...ENTITY_GROUPS, RESULT_GROUPS.SETUP, RESULT_GROUPS.TOOLS, RESULT_GROUPS.AGENT];
+const NAME_ORDER = [RESULT_GROUPS.CONTEXT, RESULT_GROUPS.EXPLORE, RESULT_GROUPS.RECENT, ...ENTITY_GROUPS, RESULT_GROUPS.INTELLIGENCE,
+  "Monitor", RESULT_GROUPS.SETUP, RESULT_GROUPS.TOOLS, RESULT_GROUPS.AGENT];
+const ANALYZED_LIMIT = 10;
+const CONTEXT_OPEN_KEY = "commandContextOpen";
+/** Monitor's changed-metadata keys → the component type Org Explorer opens. */
+const CHANGE_TYPES = Object.freeze({ApexClass: "ApexClass",
+  ApexTrigger: "ApexTrigger",
+  CustomField: "CustomField",
+  ValidationRule: "ValidationRule",
+  PermissionSet: "PermissionSet"});
 
 /** Where a result link opens: the extension and the org in this tab (as configured), anything else in a new tab. */
 function linkTarget(href, sfHost, target) {
   return /^https?:/i.test(href) && !href.startsWith(`https://${sfHost}/`) ? "_blank" : target;
+}
+
+function timeAgo(value) {
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) return "";
+  const minutes = Math.round((Date.now() - at) / 60_000);
+  if (minutes < 60) return `${Math.max(minutes, 1)}m ago`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)}h ago`;
+  return `${Math.round(minutes / 1440)}d ago`;
+}
+
+function storedFlag(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+    return value == null ? fallback : value === "true";
+  } catch {
+    return fallback;
+  }
+}
+
+function storeFlag(key, value) {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Only a preference.
+  }
 }
 
 export default class CommandPanel extends React.PureComponent {
@@ -37,17 +80,28 @@ export default class CommandPanel extends React.PureComponent {
     super(props);
     this.recentKey = `${props.sfHost}_commandRecent`;
     this.pinsKey = `${props.sfHost}_commandPins`;
+    this.analyzedKey = `${props.sfHost}_commandAnalyzed`;
+    const recent = localList.get(this.recentKey);
+    const analyzed = localList.get(this.analyzedKey);
     this.state = {
       query: sessionState.get("commandQuery", ""),
       remote: {},
       active: -1,
-      recent: localList.get(this.recentKey),
+      recent,
+      analyzed,
       pins: localList.get(this.pinsKey),
       preview: null,
-      contextOpen: null
+      // An open workspace (Org Explorer 360 or the Investigation Center) survives switching sections in this tab.
+      view: sessionState.get("commandView", null),
+      // null: open on a Salesforce page, closed on Home, until the user chooses.
+      contextOpen: storedFlag(CONTEXT_OPEN_KEY, null),
+      recentTab: sessionState.get("commandRecentTab", recent.length || !analyzed.length ? "viewed" : "analyzed"),
+      changed: null,
+      utilitiesOpen: sessionState.get("commandUtilitiesOpen", false)
     };
     this.timer = null;
     this.controller = null;
+    this.changedController = null;
     this.mounted = false;
     this.input = null;
   }
@@ -56,17 +110,23 @@ export default class CommandPanel extends React.PureComponent {
     this.mounted = true;
     if (this.state.query) this.scheduleSearch(this.state.query, 0);
     if (this.props.focusToken) this.focus();
+    if (this.state.recentTab === "changed") this.loadChanged();
   }
 
   componentDidUpdate(prevProps) {
-    if (prevProps.focusToken !== this.props.focusToken) this.focus();
+    if (prevProps.focusToken !== this.props.focusToken) {
+      this.setView(null);
+      this.focus();
+    }
     if (prevProps.contextUrl !== this.props.contextUrl && this.state.query) this.scheduleSearch(this.state.query, 0);
+    if (!prevProps.isPopupExpanded && this.props.isPopupExpanded && this.state.recentTab === "changed" && !this.state.changed) this.loadChanged();
   }
 
   componentWillUnmount() {
     this.mounted = false;
     clearTimeout(this.timer);
     this.controller?.abort();
+    this.changedController?.abort();
   }
 
   focus() {
@@ -76,6 +136,11 @@ export default class CommandPanel extends React.PureComponent {
 
   pageContext() {
     return detectPageContext(this.props.contextUrl || "");
+  }
+
+  setView(view) {
+    sessionState.set("commandView", view);
+    this.setState({view});
   }
 
   // --- search ------------------------------------------------------------------------
@@ -117,21 +182,23 @@ export default class CommandPanel extends React.PureComponent {
     }
   }
 
-  /** Every result for the current query, grouped and ordered (questions put answers first). */
+  /** Every result for the current query, grouped and ordered (questions put answers first; "fields" or "flows" put this page's first). */
   groups() {
-    const {query, remote} = this.state;
+    const {query, remote, recent, analyzed} = this.state;
     const {sfHost, setupLinks, agentUrl} = this.props;
     const context = this.pageContext();
     const local = [...contextResults(query, {context, host: sfHost}), ...routeQuestion(query, {context, host: sfHost, agentUrl}),
-      ...localResults(query, {host: sfHost, setupLinks})];
+      ...localResults(query, {host: sfHost, setupLinks}), ...recentResults(query, [...recent, ...analyzed])];
     const byGroup = new Map();
     for (const item of local) byGroup.set(item.group, {items: [...(byGroup.get(item.group)?.items || []), item], loading: false, error: null});
     for (const [group, value] of Object.entries(remote)) {
       const existing = byGroup.get(group);
       byGroup.set(group, {items: [...(existing?.items || []), ...value.items], loading: value.loading, error: value.error});
     }
-    const order = isQuestion(query) ? GROUP_ORDER : GROUP_ORDER.filter(group => group !== RESULT_GROUPS.INTELLIGENCE)
-      .flatMap(group => (group === RESULT_GROUPS.SETUP ? [RESULT_GROUPS.INTELLIGENCE, group] : [group]));
+    let order = isQuestion(query) ? QUESTION_ORDER : NAME_ORDER;
+    const term = query.trim();
+    const focus = FIELD_WORDS.test(term) ? RESULT_GROUPS.FIELDS : (AUTOMATION_WORDS.test(term) ? RESULT_GROUPS.FLOWS : null);
+    if (focus && context.kind !== PAGE_KINDS.HOME) order = [RESULT_GROUPS.CONTEXT, focus, ...order.filter(group => group !== RESULT_GROUPS.CONTEXT && group !== focus)];
     return order.filter(group => byGroup.has(group)).map(group => ({group, ...byGroup.get(group)}))
       .filter(group => group.items.length || group.loading || group.error);
   }
@@ -158,10 +225,17 @@ export default class CommandPanel extends React.PureComponent {
     }
   };
 
-  /** Record previews open here; every other action goes to the popup's navigation. */
+  /** Previews, Org Explorer 360 and investigations open here; every other action goes to the popup's navigation. */
   act(action) {
-    if (action.type === "preview") this.setState({preview: {recordId: action.recordId, objectApiName: action.objectApiName || null}});
-    else this.props.onAction(action);
+    if (action.type === "preview") {
+      this.setState({preview: {recordId: action.recordId, objectApiName: action.objectApiName || null}});
+    } else if (action.type === "explore") {
+      this.setView({kind: "explore", initial: {component: action.component || null, tab: action.tab || null, searchType: action.searchType || "All"}});
+    } else if (action.type === "investigate") {
+      this.setView({kind: "investigate", initial: {question: action.question || "", open: action.open || null}});
+    } else {
+      this.props.onAction(action);
+    }
   }
 
   /** Opens a result from the keyboard (a click on a link opens it natively). */
@@ -180,10 +254,32 @@ export default class CommandPanel extends React.PureComponent {
   }
 
   remember(item) {
-    const recent = rememberRecent(this.state.recent, item);
+    // Workspaces and quick actions are not "viewed" items; what they open is.
+    if (item.group === RESULT_GROUPS.ACTIONS || item.group === RESULT_GROUPS.EXPLORE) return;
+    const recent = rememberRecent(this.state.recent, {...item, key: String(item.key).replace(/^recent:/, "")});
     localList.set(this.recentKey, recent);
     this.setState({recent});
   }
+
+  /** Analyzed: a component opened in Org Explorer 360, or an investigation that ran. */
+  rememberAnalyzed = entry => {
+    const analyzed = [entry, ...this.state.analyzed.filter(item => item.key !== entry.key)].slice(0, ANALYZED_LIMIT);
+    localList.set(this.analyzedKey, analyzed);
+    this.setState({analyzed});
+  };
+
+  analyzedComponent = item => {
+    const component = item.component;
+    const q = ["CustomObject", "CustomField"].includes(component.type) ? component.apiName : (component.id || component.apiName);
+    const typeLabel = {CustomObject: "Object", CustomField: "Field"}[component.type] || component.type;
+    this.rememberAnalyzed({key: `explore:${component.type}:${q}`,
+      group: "Org Explorer 360",
+      label: component.label || component.apiName,
+      detail: typeLabel,
+      action: {type: "explore", component: {type: component.type, q}}});
+    // Coming back to Command returns to this component.
+    if (this.state.view?.kind === "explore") sessionState.set("commandView", {kind: "explore", initial: {component: {type: component.type, q}}});
+  };
 
   isPinned(key) {
     return this.state.pins.some(pin => pin.key === key);
@@ -194,6 +290,51 @@ export default class CommandPanel extends React.PureComponent {
     const pins = pinned ? this.state.pins.filter(pin => pin.key !== item.key) : rememberRecent(this.state.pins, item);
     localList.set(this.pinsKey, pins);
     this.setState({pins});
+  };
+
+  // --- recently changed (Monitor's own sources, loaded only when shown) ----------------
+
+  async loadChanged() {
+    if (!this.props.isPopupExpanded) return;
+    const {sfHost, sfConn, apiVersion} = this.props;
+    this.changedController?.abort();
+    this.changedController = new AbortController();
+    const signal = this.changedController.signal;
+    this.setState({changed: {loading: true}});
+    try {
+      const monitor = await monitorFor(sfHost, sfConn, apiVersion);
+      const [metadata, security] = await Promise.allSettled([monitor.load("metadata", {signal}), monitor.load("security", {signal})]);
+      if (!this.mounted || signal.aborted) return;
+      const items = [];
+      for (const grant of security.status === "fulfilled" ? (security.value.recentGrants || []).slice(0, 3) : []) {
+        items.push({key: `grant:${grant.key}`,
+          label: `${grant.permissions.join(", ") || "High-impact access"}: ${grant.user}`,
+          detail: `High-impact permission granted · ${timeAgo(grant.at)}`,
+          signal: "High Impact",
+          href: grant.href,
+          openLabel: "User Access 360"});
+      }
+      for (const change of metadata.status === "fulfilled" ? metadata.value.items.slice(0, 6) : []) {
+        const [prefix, id] = String(change.key).split(":");
+        const type = CHANGE_TYPES[prefix];
+        items.push({key: `change:${change.key}`,
+          label: change.name,
+          detail: `${change.type} ${change.change.toLowerCase()}${change.by ? ` by ${change.by}` : ""} · ${timeAgo(change.at)}`,
+          action: type ? {type: "explore", component: {type, q: type === "CustomField" && change.name.includes(".") ? change.name : id}, tab: "Changes"} : null,
+          href: type ? null : change.href});
+      }
+      this.setState({changed: {items,
+        reasons: [metadata.status === "rejected" ? `Changed metadata: ${metadata.reason?.message}` : null,
+          security.status === "rejected" ? `Access grants: ${security.reason?.message}` : null].filter(Boolean)}});
+    } catch (error) {
+      if (this.mounted && !signal.aborted) this.setState({changed: {items: [], reasons: [error.message]}});
+    }
+  }
+
+  showRecentTab = tab => {
+    sessionState.set("commandRecentTab", tab);
+    this.setState({recentTab: tab});
+    if (tab === "changed" && !this.state.changed?.items) this.loadChanged();
   };
 
   // --- render ------------------------------------------------------------------------
@@ -211,8 +352,9 @@ export default class CommandPanel extends React.PureComponent {
         rel: "noopener",
         onClick: () => this.remember(item)}, ...body,
       /^https?:/i.test(item.href || "") ? h(Icon, {key: "ext", name: "external", size: 11, className: "sfi-result__ext"}) : null);
-    const alts = [].concat(item.alt || []);
-    const pinnable = Boolean(item.href || item.action?.type === "tool" || item.action?.type === "preview");
+    // Components open in Org Explorer 360 first; then preview, tools or another feature on the same subject.
+    const alts = [...(item.explore ? [{label: "Explore", action: {type: "explore", component: item.explore}}] : []), ...[].concat(item.alt || [])];
+    const pinnable = Boolean(item.href || item.action?.type === "tool" || item.action?.type === "preview" || item.action?.type === "explore");
     const pinned = this.isPinned(item.key);
     return h("li", {key: item.key,
       className: `sfi-result${active ? " is-active" : ""}`,
@@ -220,17 +362,16 @@ export default class CommandPanel extends React.PureComponent {
       role: "option",
       "aria-selected": active ? "true" : "false"},
     main,
-    pinnable && item.group !== RESULT_GROUPS.AGENT ? h("button", {type: "button",
+    pinnable && ![RESULT_GROUPS.AGENT, RESULT_GROUPS.EXPLORE].includes(item.group) ? h("button", {type: "button",
       className: `sfi-pin${pinned ? " is-pinned" : ""}`,
       "aria-pressed": pinned ? "true" : "false",
       title: pinned ? "Unpin" : "Pin to Command",
       "aria-label": `${pinned ? "Unpin" : "Pin"} ${item.label}`,
       onClick: () => this.togglePin(item)}, pinned ? "★" : "☆") : null,
-    // Secondary links: preview, a tools view (record / user tools) or another feature on the same subject.
     alts.length ? h("div", {className: "sfi-result__alts"}, alts.map(alt => (alt.action
       ? h("button", {key: alt.label,
         type: "button",
-        className: "sfi-result__alt",
+        className: `sfi-result__alt${alt.label === "Explore" ? " sfi-result__alt--explore" : ""}`,
         title: `${alt.label}: ${item.label}`,
         onClick: () => {
           this.remember(item);
@@ -259,29 +400,50 @@ export default class CommandPanel extends React.PureComponent {
         group.items.length ? h("ul", {className: "sfi-group__list"}, group.items.map(item => this.renderItem(item, index++))) : null)));
   }
 
-  renderHome() {
-    const {sfHost, sfConn, apiVersion, linkTarget: target, contextUrl, isPopupExpanded, agentUrl} = this.props;
-    const context = this.pageContext();
+  /** An entry in a short list: a link or an action button. */
+  entry(item) {
+    const {sfHost, linkTarget: target} = this.props;
+    return item.action ? h("button", {type: "button", onClick: () => this.open(item)}, item.label)
+      : h("a", {href: item.href, rel: "noopener", target: linkTarget(item.href, sfHost, target), onClick: () => this.remember(item)}, item.label);
+  }
+
+  renderContext(context) {
+    const {sfHost, sfConn, apiVersion, linkTarget: target, contextUrl, isPopupExpanded} = this.props;
     const onPage = context.kind !== PAGE_KINDS.HOME;
-    const contextOpen = this.state.contextOpen ?? onPage;
-    const actions = quickActions(context, {host: sfHost, agentUrl});
-    const recent = this.state.recent.filter(item => !this.isPinned(item.key)).slice(0, 5);
-    const pins = this.state.pins;
-    const entry = item => (item.action ? h("button", {type: "button", onClick: () => this.open(item)}, item.label)
-      : h("a", {href: item.href, rel: "noopener", target: linkTarget(item.href, sfHost, target), onClick: () => this.remember(item)}, item.label));
-    return h("div", {className: "sfi-home"},
-      h("section", {className: "sfi-card sfi-context"},
-        h("button", {type: "button",
-          className: "sfi-disclosure",
-          "aria-expanded": contextOpen ? "true" : "false",
-          onClick: () => this.setState({contextOpen: !contextOpen})},
-        h(Icon, {name: "chevron", size: 12, className: `sfi-disclosure__chevron${contextOpen ? " is-open" : ""}`}),
-        h("span", {className: "sfi-disclosure__title"}, onPage ? "On this page" : "Your access"),
-        h("span", {className: "sfi-disclosure__meta"}, onPage ? describeContext(context) : "Permissions and records you own")),
-        contextOpen && isPopupExpanded ? h(ThisPagePanel, {sfHost, sfConn, apiVersion, linkTarget: target, contextUrl: contextUrl || ""}) : null),
-      actions.length ? h("section", {className: "sfi-section", "aria-label": "Quick actions"},
-        h("h3", {className: "sfi-section__title"}, "Quick actions"),
-        h("div", {className: "sfi-actions"}, actions.map(action => (action.action
+    const open = this.state.contextOpen ?? onPage;
+    return h("section", {className: `sfi-card sfi-context${open ? " is-open" : ""}`},
+      h("button", {type: "button",
+        className: "sfi-disclosure",
+        "aria-expanded": open ? "true" : "false",
+        onClick: () => {
+          storeFlag(CONTEXT_OPEN_KEY, !open);
+          this.setState({contextOpen: !open});
+        }},
+      h(Icon, {name: "chevron", size: 12, className: `sfi-disclosure__chevron${open ? " is-open" : ""}`}),
+      h("span", {className: "sfi-disclosure__title"}, onPage ? "On this page" : "Your access"),
+      h("span", {className: "sfi-disclosure__meta"}, onPage ? describeContext(context) : "Permissions and records you own")),
+      open && isPopupExpanded ? h(ThisPagePanel, {sfHost, sfConn, apiVersion, linkTarget: target, contextUrl: contextUrl || ""}) : null);
+  }
+
+  renderQuickActions(context) {
+    const {sfHost, linkTarget: target, agentUrl} = this.props;
+    const tiles = commandTiles(context, {host: sfHost});
+    // The page's own extras (record tools, quick edit, user tools...); what a tile already does is not repeated.
+    const covered = new Set(["action:explain", "action:dependencies", "action:impact", "action:metadata", "action:inspect-record", "action:used-by"]);
+    const extras = quickActions(context, {host: sfHost, agentUrl}).filter(action => !covered.has(action.key));
+    const describe = describeContext(context);
+    return h("section", {className: "sfi-section", "aria-label": "Quick actions"},
+      h("h3", {className: "sfi-section__title"}, "Quick actions"),
+      h("div", {className: "sfi-tiles-grid"}, tiles.map(tile => {
+        const content = [h("span", {key: "icon", className: "sfi-tile-action__icon"}, tile.icon === "agent" ? h(AgentOrb, {size: "xs"}) : h(Icon, {name: tile.icon, size: 16})),
+          h("span", {key: "label", className: "sfi-tile-action__label"}, tile.label)];
+        return tile.action
+          ? h("button", {key: tile.key, type: "button", className: "sfi-tile-action", title: tile.detail, onClick: () => this.act(tile.action)}, ...content)
+          : h("a", {key: tile.key, className: "sfi-tile-action", title: tile.detail, href: tile.href, rel: "noopener", target: linkTarget(tile.href, sfHost, target)}, ...content);
+      })),
+      extras.length ? h("div", {className: "sfi-extras"},
+        h("span", {className: "sfi-extras__label"}, describe ? `For this ${describe}` : "Also"),
+        h("div", {className: "sfi-actions"}, extras.map(action => (action.action
           ? h("button", {key: action.key, type: "button", className: "sfi-action", title: action.detail, onClick: () => this.open(action)}, action.label)
           : h("a", {key: action.key,
             className: "sfi-action",
@@ -289,37 +451,146 @@ export default class CommandPanel extends React.PureComponent {
             href: action.href,
             rel: "noopener",
             target: linkTarget(action.href, sfHost, target),
-            onClick: () => this.remember(action)}, action.label))))) : null,
-      pins.length ? h("section", {className: "sfi-section", "aria-label": "Pinned"},
-        h("h3", {className: "sfi-section__title"}, "Pinned"),
-        h("ul", {className: "sfi-recent"}, pins.map(item => h("li", {key: item.key}, entry(item), item.group ? h("span", null, item.group) : null,
-          h("button", {type: "button",
-            className: "sfi-pin is-pinned",
-            "aria-label": `Unpin ${item.label}`,
-            title: "Unpin",
-            onClick: () => this.togglePin(item)}, "★"))))) : null,
-      recent.length ? h("section", {className: "sfi-section", "aria-label": "Recent"},
+            onClick: () => this.remember(action)}, action.label))))) : null);
+  }
+
+  renderExplore() {
+    const saved = localList.get(`${this.props.sfHost}_investigationsSaved`).length;
+    const lastInvestigation = localList.get(`${this.props.sfHost}_investigations`)[0];
+    const card = (id, icon, title, lede, meta, action) => h("button", {key: id, type: "button", className: `sfi-explore-card sfi-explore-card--${id}`, onClick: () => this.act(action)},
+      h("span", {className: "sfi-explore-card__icon"}, h(Icon, {name: icon, size: 18})),
+      h("span", {className: "sfi-explore-card__body"},
+        h("span", {className: "sfi-explore-card__title"}, title),
+        h("span", {className: "sfi-explore-card__lede"}, lede),
+        meta ? h("span", {className: "sfi-explore-card__meta"}, meta) : null),
+      h(Icon, {name: "chevron", size: 12, className: "sfi-explore-card__go"}));
+    return h("section", {className: "sfi-section", "aria-label": "Explore"},
+      h("h3", {className: "sfi-section__title"}, "Explore"),
+      h("div", {className: "sfi-explore"},
+        card("explorer", "orbit", "Org Explorer 360", "Understand any component from one place",
+          "Objects · Fields · Flows · Apex · Permissions · Users", {type: "explore"}),
+        card("investigations", "investigate", "Investigation Center", "Ask a question; get evidence, analysis and a result",
+          lastInvestigation ? `Last: ${lastInvestigation.title}${saved ? ` · ${saved} saved` : ""}` : (saved ? `${saved} saved` : "Why can't…? Where is…? What depends on…?"),
+          {type: "investigate"})));
+  }
+
+  renderRecent() {
+    const {recentTab, recent, analyzed, pins, changed} = this.state;
+    const tabs = [["viewed", "Viewed"], ["analyzed", "Analyzed"], ["changed", "Changed"], ...(pins.length ? [["pinned", "Pinned"]] : [])];
+    const tab = tabs.some(([id]) => id === recentTab) ? recentTab : "viewed";
+    const viewed = recent.filter(item => !this.isPinned(item.key)).slice(0, 6);
+    let body;
+    if (tab === "changed") {
+      body = !changed || changed.loading ? h("p", {className: "sfi-loading", role: "status"}, "Loading recent changes…")
+        : h("div", null,
+          changed.items.length ? h("ul", {className: "sfi-recent sfi-recent--changed"}, changed.items.map(item => h("li", {key: item.key},
+            item.action ? h("button", {type: "button", onClick: () => this.act(item.action)}, item.label)
+            : h("a", {href: item.href, rel: "noopener", target: linkTarget(item.href || "", this.props.sfHost, this.props.linkTarget)}, item.label),
+            h("span", null, item.signal ? h("span", {className: "sfi-signal sfi-signal--high-impact"}, item.signal) : null, item.detail))))
+          : h("p", {className: "sfi-empty"}, "No high-impact grant or metadata change in the last 7 days."),
+          (changed.reasons || []).map(reason => h("p", {key: reason, className: "sfi-group__error"}, `Unavailable: ${reason}`)),
+          h("button", {type: "button", className: "sfi-link-button", onClick: () => this.props.onAction({type: "monitor", focus: MONITOR_FOCUS.TIMELINE})},
+            "Open Monitor"));
+    } else {
+      const items = tab === "analyzed" ? analyzed.slice(0, 6) : (tab === "pinned" ? pins : viewed);
+      const empty = {viewed: "Items you open from Command appear here.",
+        analyzed: "Components you explore and questions you investigate appear here.",
+        pinned: ""}[tab];
+      body = items.length ? h("ul", {className: "sfi-recent"}, items.map(item => h("li", {key: item.key}, this.entry(item),
+        h("span", null, item.detail && tab === "analyzed" ? item.detail : (item.group || "")),
+        tab === "pinned" ? h("button", {type: "button",
+          className: "sfi-pin is-pinned",
+          "aria-label": `Unpin ${item.label}`,
+          title: "Unpin",
+          onClick: () => this.togglePin(item)}, "★") : null)))
+        : h("p", {className: "sfi-empty"}, empty);
+    }
+    return h("section", {className: "sfi-section", "aria-label": "Recent"},
+      h("div", {className: "sfi-section__head"},
         h("h3", {className: "sfi-section__title"}, "Recent"),
-        h("ul", {className: "sfi-recent"}, recent.map(item => h("li", {key: item.key}, entry(item), item.group ? h("span", null, item.group) : null)))) : null,
-      h("section", {className: "sfi-jump", "aria-label": "Sections"},
-        h("button", {type: "button", onClick: () => this.props.onSection("intelligence")}, h(Icon, {name: "intelligence", size: 14}),
-          h("span", null, "Intelligence")),
-        h("button", {type: "button", onClick: () => this.props.onSection("monitor")}, h(Icon, {name: "monitor", size: 14}),
-          h("span", null, this.props.monitorSummary || "What changed")),
-        h("button", {type: "button", className: "sfi-jump__agent", onClick: () => this.props.onSection("agent")}, h(AgentOrb, {size: "xs"}),
-          h("span", null, "Ask the Agent"))));
+        h("div", {className: "sfi-seg", role: "tablist", "aria-label": "Recent"}, tabs.map(([id, label]) => h("button", {key: id,
+          type: "button",
+          role: "tab",
+          className: `sfi-seg__item${tab === id ? " is-active" : ""}`,
+          "aria-selected": tab === id ? "true" : "false",
+          onClick: () => this.showRecentTab(id)}, label)))),
+      h("div", {role: "tabpanel", "aria-label": tabs.find(([id]) => id === tab)[1]}, body));
+  }
+
+  renderUtilities() {
+    const {utilities = [], linkTarget: target, onUtility} = this.props;
+    const open = this.state.utilitiesOpen;
+    const count = utilities.reduce((sum, group) => sum + group.items.length, 0);
+    if (!count) return null;
+    return h("section", {className: `sfi-utilities${open ? " is-open" : ""}`, "aria-label": "Utilities"},
+      h("button", {type: "button",
+        className: "sfi-disclosure sfi-utilities__toggle",
+        "aria-expanded": open ? "true" : "false",
+        "aria-controls": "sfi-utilities-list",
+        onClick: () => {
+          sessionState.set("commandUtilitiesOpen", !open);
+          this.setState({utilitiesOpen: !open});
+        }},
+      h(Icon, {name: "chevron", size: 12, className: `sfi-disclosure__chevron${open ? " is-open" : ""}`}),
+      h(Icon, {name: "wrench", size: 13, className: "sfi-utilities__icon"}),
+      h("span", {className: "sfi-disclosure__title"}, "Utilities"),
+      h("span", {className: "sfi-disclosure__meta"}, open ? `${count} tools` : "Data Export, Import, Logs, Metadata…")),
+      open ? h("div", {id: "sfi-utilities-list", className: "sfi-utilities__groups"}, utilities.map(group => h("div", {key: group.id, className: "sfi-utilities__group"},
+        h("h4", null, group.label),
+        h("ul", null, group.items.map(item => h("li", {key: item.id},
+          h("a", {href: item.href,
+            target: item.external ? linkTarget(item.href, this.props.sfHost, target) : target,
+            rel: "noopener",
+            title: item.detail,
+            onClick: item.action ? event => onUtility?.(item, event) : undefined},
+          h("span", null, item.label),
+          item.shortcut ? h("kbd", {title: `Shortcut: ${item.shortcut}`}, item.shortcut) : null))))))) : null);
+  }
+
+  renderHome() {
+    const context = this.pageContext();
+    return h("div", {className: "sfi-home"},
+      this.renderQuickActions(context),
+      this.renderExplore(),
+      this.renderContext(context),
+      this.renderRecent(),
+      this.renderUtilities());
+  }
+
+  renderView() {
+    const {view} = this.state;
+    const shared = {sfHost: this.props.sfHost,
+      sfConn: this.props.sfConn,
+      apiVersion: this.props.apiVersion,
+      linkTarget: this.props.linkTarget,
+      contextUrl: this.props.contextUrl,
+      onBack: () => this.setView(null),
+      onAction: action => this.act(action)};
+    if (view.kind === "explore") {
+      return h(OrgExplorer, {...shared,
+        key: JSON.stringify(view.initial || {}),
+        initial: view.initial,
+        onAnalyzed: this.analyzedComponent});
+    }
+    return h(InvestigationCenter, {...shared,
+      key: JSON.stringify(view.initial || {}),
+      initial: view.initial,
+      onAnalyzed: this.rememberAnalyzed,
+      onExplore: component => this.act({type: "explore", component})});
   }
 
   render() {
-    const {query, active} = this.state;
+    const {query, active, view, preview} = this.state;
+    if (view && this.props.isPopupExpanded !== false) return h("div", {className: "sfi-command"}, this.renderView());
     return h("div", {className: "sfi-command"},
       h("div", {className: "sfi-search"},
         h(Icon, {name: "command", size: 15, className: "sfi-search__icon"}),
         h("input", {ref: element => { this.input = element; },
           type: "search",
           className: "sfi-search__input",
-          placeholder: "Search or ask a question",
+          placeholder: "Search Salesforce...",
           "aria-label": "Search Salesforce or ask a question",
+          title: "Records, users, objects, fields, flows, Apex, permissions, metadata, or a question",
           role: "combobox",
           "aria-expanded": query.trim() ? "true" : "false",
           "aria-controls": "sfi-command-results",
@@ -330,12 +601,12 @@ export default class CommandPanel extends React.PureComponent {
           onChange: this.onQuery,
           onKeyDown: this.onKeyDown}),
         h("kbd", {className: "sfi-search__kbd", title: "Focus search from anywhere in the popup"}, IS_MAC ? "⌘K" : "Ctrl K")),
-      this.state.preview ? h(RecordPreview, {sfHost: this.props.sfHost,
+      preview ? h(RecordPreview, {sfHost: this.props.sfHost,
         sfConn: this.props.sfConn,
         apiVersion: this.props.apiVersion,
         linkTarget: this.props.linkTarget,
-        subject: this.state.preview,
-        pinned: this.isPinned(`record:${this.state.preview.recordId}`),
+        subject: preview,
+        pinned: this.isPinned(`record:${preview.recordId}`),
         onTogglePin: this.togglePin,
         onAction: action => this.act(action),
         onClose: () => this.setState({preview: null})})

@@ -427,6 +427,8 @@ class AgentRuntime:
         used = False
         draft: DraftAnswer | None = None
         clarified = False
+        # The model replied in prose instead of the evidence-cited answer format.
+        unstructured = False
         budget = ExecutionBudget(self.settings.max_agent_iterations, self.settings.max_tool_calls)
         tools = self.tools(context, question)
         active_tools = tools
@@ -470,6 +472,7 @@ class AgentRuntime:
                             try:
                                 draft = DraftAnswer.model_validate_json(response.text)
                             except ValidationError:
+                                unstructured = True
                                 limitations.append(
                                     "Model answer failed the structured answer contract."
                                 )
@@ -679,6 +682,31 @@ class AgentRuntime:
         finally:
             conversation.questions = [*conversation.questions[-1:], redact_text(question)]
             conversation.busy = False
+
+        if unstructured and not traces and not evidence:
+            # The model answered without reading Salesforce at all: the question did not
+            # need the org. Answer it from general knowledge instead of failing; that path
+            # never presents org facts and says Salesforce was not queried.
+            general = await generate_general_answer(
+                self.provider,
+                self.settings,
+                self.inference_slots,
+                question,
+                request_id,
+                trace_id,
+                conversation_id=identifier,
+                prior_questions=tuple(conversation.questions[:-1]),
+            )
+            return general.model_copy(
+                update={
+                    "timing": general.timing.model_copy(
+                        update={
+                            "backend_ms": (perf_counter() - started) * 1000,
+                            "model_ms": general.timing.model_ms + model_ms,
+                        }
+                    )
+                }
+            )
 
         claims = tuple(
             AnswerClaim(

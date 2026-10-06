@@ -10,6 +10,7 @@ No response on this router contains token material.
 """
 
 import json
+import re
 import secrets
 from html import escape
 from typing import Annotated, cast
@@ -292,6 +293,45 @@ async def auth_mode(request: Request) -> AuthModeResponse:
     return AuthModeResponse(auth_mode=settings.auth_mode, orgs=orgs)
 
 
+# Salesforce's shared login hosts: an app configured with one may start on the org's My Domain.
+GENERIC_LOGIN_HOSTS = frozenset(
+    {"login.salesforce.com", "test.salesforce.com", "login.salesforce.mil", "test.salesforce.mil"}
+)
+_MY_DOMAIN = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.my\.salesforce\.(?:com|mil)"
+)
+
+
+def my_domain_origin(host: str | None) -> str | None:
+    """The https origin of a Salesforce My Domain host, or None for anything else."""
+    value = (host or "").strip().lower()
+    return f"https://{value}" if len(value) <= 253 and _MY_DOMAIN.fullmatch(value) else None
+
+
+def _sign_in_app(settings: Settings, body: SignInRequest | None) -> tuple[SalesforceOrgApp, str]:
+    """The login app, and the host the sign-in starts on.
+
+    Each org's users log in through that org's own app. When the page says
+    which My Domain the browser is signed in to, an app configured with the
+    shared login host starts there instead: Salesforce then recognizes the
+    browser's existing session, so nobody types a password again. Only a
+    Salesforce My Domain is ever used; anything else is ignored.
+    """
+    hint = my_domain_origin(body.login_host if body else None)
+    if body and body.org:
+        app = settings.salesforce_app(body.org)
+    else:
+        app = next(
+            (item for item in settings.salesforce_apps if hint and item.login_base_url == hint),
+            None,
+        ) or settings.salesforce_app("default")
+    if app is None:
+        raise SignInOrgError()
+    if hint and urlsplit(app.login_base_url).hostname in GENERIC_LOGIN_HOSTS:
+        return app, hint
+    return app, app.login_base_url
+
+
 @router.post("/login", response_model=SignInStartResponse)
 async def sign_in(request: Request, body: SignInRequest | None = None) -> SignInStartResponse:
     """Start signing in with Salesforce.
@@ -306,16 +346,13 @@ async def sign_in(request: Request, body: SignInRequest | None = None) -> SignIn
     auth, _, states, settings = _services(request)
     if not auth.configured():
         raise OAuthConfigurationError()
-    # Each org's users log in through that org's own app.
-    app = settings.salesforce_app((body.org if body else None) or "default")
-    if app is None:
-        raise SignInOrgError()
-    issued, nonce = states.issue_login(login_base_url=app.login_base_url, oauth_app=app.key)
+    app, login_base_url = _sign_in_app(settings, body)
+    issued, nonce = states.issue_login(login_base_url=login_base_url, oauth_app=app.key)
     return SignInStartResponse(
         authorization_url=auth.authorization_url(
             state=issued.state,
             code_verifier=issued.code_verifier,
-            login_base_url=app.login_base_url,
+            login_base_url=login_base_url,
             app=app,
         ),
         state=issued.state,

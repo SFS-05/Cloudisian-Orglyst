@@ -98,8 +98,10 @@ export function componentStates(status: AgentStatus | null): Array<[string, Tone
     degraded: ["warn", "Degraded"] as [Tone, string],
     error: ["error", "Error"] as [Tone, string],
   }[agent];
+  // Direct access reaches the Salesforce REST API itself; MCP is the opt-in provider.
+  const dataLabel = status?.provider === "direct" ? "Salesforce API" : "MCP Data";
   if (!status) {
-    return [["Salesforce", "off", "Checking…"], ["MCP Data", "off", "Checking…"], ["Ollama", "off", "Checking…"], ["Agent", "off", "Checking…"]];
+    return [["Salesforce", "off", "Checking…"], [dataLabel, "off", "Checking…"], ["Ollama", "off", "Checking…"], ["Agent", "off", "Checking…"]];
   }
   // Secondary servers cannot connect without Salesforce: say so, not "Connecting".
   const salesforceUp = salesforce === "connected" || salesforce === "refreshing";
@@ -113,7 +115,7 @@ export function componentStates(status: AgentStatus | null): Array<[string, Tone
   const platformRow: [Tone, string] = !salesforceUp ? waiting : platformStates[platform] ?? ["off", platform];
   return [
     ["Salesforce", ...salesforceRow],
-    ["MCP Data", ...(salesforce === "error" && mcp !== "unavailable" ? waiting : mcpRow)],
+    [dataLabel, ...(salesforce === "error" && mcp !== "unavailable" ? waiting : mcpRow)],
     ...(platform === "not_configured" ? [] : [["MCP Platform", ...platformRow] as [string, Tone, string]]),
     // Further Hosted MCP servers (metadata / API context), when configured.
     ...(status.mcp_servers ?? [])
@@ -136,6 +138,7 @@ export function componentStates(status: AgentStatus | null): Array<[string, Tone
 const ROW_ICONS: Record<string, IconName> = {
   Salesforce: "cloud",
   "MCP Data": "database",
+  "Salesforce API": "database",
   "MCP Platform": "layers",
   "MCP Metadata": "layers",
   "MCP API Context": "search",
@@ -158,7 +161,7 @@ function StatusPanel({ status }: { status: AgentStatus | null }) {
         {status?.agent_mode && <div className="status-item"><span className="status-label"><span className="status-icon"><Icon name="shield" size={14} /></span>Mode</span><strong className={`mode-chip mode-${status.agent_mode}`}>{status.agent_mode.replace("_", " ")}</strong></div>}
       </div>
       <div className="mcp-summary">
-        <span>{status?.mcp_server ?? "Salesforce Hosted MCP"}</span>
+        <span>{status?.mcp_server ?? "Salesforce"}</span>
         <span>{status ? `${status.discovered_count} discovered · ${status.allowed_count} allowed · ${status.blocked_count} blocked` : "Waiting for status"}</span>
       </div>
     </section>
@@ -717,7 +720,9 @@ export function App() {
         <button className="new-chat" onClick={clear}><Icon name="plus" size={15} />New conversation</button>
         <StatusPanel status={status} />
         <section className="panel connection-card"><h2><Icon name="link" size={14} />Connection</h2>
-          {connected
+          {authMode === "extension"
+            ? <p>This backend runs the Agent from the Orglyst extension: it makes the Salesforce requests in your browser, with your access there. Open the Orglyst popup on a Salesforce tab and use its Agent tab.</p>
+            : connected
             ? <>
                 <strong className="conn-user">{connected.username}</strong>
                 <span className="conn-org">{connected.org_id}</span>
@@ -730,7 +735,8 @@ export function App() {
               </>
             : <><p>{authMode === "salesforce" ? "Log in with your own Salesforce account. The agent then works in your org, with your Salesforce permissions." : "Connect one Salesforce org through the backend OAuth flow."}</p>{authMode === "salesforce" && orgs.length > 1 && <><label htmlFor="org">Your Salesforce org</label><select id="org" value={orgKey} onChange={(e) => { setOrgKey(e.target.value); writeOrg(e.target.value); }}>{orgs.map((org) => <option key={org.key} value={org.key}>{org.label}</option>)}</select></>}<button className="primary" onClick={() => void connect()} disabled={connectDisabled}>{connectLabel}</button></>}
         </section>
-        {authMode === "salesforce"
+        {authMode === "extension" ? null
+          : authMode === "salesforce"
           ? <section className="panel access-card"><h2><Icon name="key" size={14} />Account</h2>
               {signedIn
                 ? <><div className="access-authorized"><Dot active />Signed in with Salesforce</div><small>{connected?.username ?? "Your own Salesforce account, in your own org."}</small><button className="ghost" onClick={() => void signOut()}>Sign out</button></>

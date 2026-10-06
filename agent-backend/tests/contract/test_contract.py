@@ -36,6 +36,10 @@ def test_openapi_version_and_strict_request(settings):
             "/api/v1/auth/salesforce/login",
             "/api/v1/auth/salesforce/session",
             "/api/v1/auth/salesforce/logout",
+            # Extension mode: sessions for the extension, and Salesforce's answers it relays.
+            "/api/v1/auth/extension/session",
+            "/api/v1/auth/extension/logout",
+            "/api/v1/agent/runs/{run_id}/results",
         }
         request = schema["components"]["schemas"]["ChatRequest"]
         assert request["additionalProperties"] is False

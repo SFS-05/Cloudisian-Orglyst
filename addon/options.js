@@ -8,6 +8,10 @@ import Toast from "./components/Toast.js";
 import Tooltip from "./components/Tooltip.js";
 import ColorPicker from "./components/ColorPicker.js";
 import {PageHeader} from "./components/PageHeader.js";
+import {AgentClient, AgentConnectionError, BACKEND_URL_KEY} from "./shared/agent-client.js";
+import {summarizeBrowserData, clearBrowserData, snapshotSummary, clearSnapshots, settingsForExport, settingsForImport} from "./shared/browser-data.js";
+import {NativeIDBStore} from "./shared/idb.js";
+import {SNAPSHOT_DB} from "./shared/change-tracking.js";
 
 class Model {
 
@@ -55,44 +59,68 @@ class OptionsTabSelector extends React.Component {
     this.appRef = props.appRef;
     this.sfHost = this.model.sfHost;
 
-    // Get the tab from the URL or default to "user-experience"
+    // Get the section from the URL (older ids are aliases) or default to General ("user-experience")
     const urlParams = new URLSearchParams(window.location.search);
-    const initialTabId = urlParams.get("selectedTab") || "user-experience";
+    this.requestedTabId = urlParams.get("selectedTab") || "user-experience";
 
     this.state = {
-      selectedTabId: initialTabId
+      selectedTabId: this.requestedTabId,
+      query: "",
+      generation: 0
     };
+    // This key never worked (a typo); the setting is now stored under the key the popup reads.
+    localStorage.removeItem("useSObjectContextOnDataImpoltrink");
 
     const flowScannerVersion = window.lightningflowscanner?.version || "";
     const flowScannerTitle = flowScannerVersion ? `Enabled Rules (v${flowScannerVersion})` : "Enabled Rules";
 
+    // Sections, in the sidebar's order. Ids are stable: other pages link here with ?selectedTab=<id>
+    // (and the aliases below keep older links working).
     this.tabs = [
+      // --- Orglyst -------------------------------------------------------------------------
       {
         id: "user-experience",
-        tabTitle: "User Experience",
+        group: "Orglyst",
+        tabTitle: "General",
+        title: "General",
+        description: "How the popup opens and looks, and how links open.",
         content: [
-          {option: ArrowButtonOption, props: {key: 1}},
-          {option: Option, props: {type: "toggle", title: "Inspect page - Show table borders", key: "displayInspectTableBorders"}},
-          {option: Option, props: {type: "toggle", title: "Always open links in a new tab", key: "openLinksInNewTab", tooltip: "Enabling this option will prevent Lightning Navigation (faster loading) to be used"}},
-          {option: Option, props: {type: "toggle", title: "Open Permission Set / Permission Set Group summary from shortcuts", key: "enablePermSetSummary"}},
           {option: MultiCheckboxButtonGroup,
-            props: {title: "Searchable metadata from Shortcut tab",
-              key: "metadataShortcutSearchOptions",
+            props: {title: "Open the popup on",
+              key: "defaultPopupTab",
+              unique: true,
+              search: "default popup tab section start",
               checkboxes: [
-                {label: "Flows", name: "flows", checked: true},
-                {label: "Profiles", name: "profiles", checked: true},
-                {label: "PermissionSets", name: "permissionSets", checked: true},
-                {label: "Apex Classes", name: "classes", checked: false}
+                {label: "Command", name: "command", checked: true},
+                {label: "Intelligence", name: "intelligence"},
+                {label: "Monitor", name: "monitor"},
+                {label: "Agent", name: "agent"}
               ]}
           },
-          {option: Option, props: {type: "toggle", title: "Popup Dark theme", key: "popupDarkTheme"}},
+          {option: ArrowButtonOption, props: {key: "popupArrow", search: "popup button arrow tab orientation position vertical horizontal"}},
+          {option: Option, props: {type: "toggle", title: "Popup height follows the window", key: "popupHeighDynamictMode", default: false, tooltip: "When enabled, the popup uses the window's height instead of its fixed height."}},
+          {option: Option, props: {type: "toggle", title: "Dark popup header", key: "popupDarkTheme", tooltip: "A dark brand bar at the top of the popup instead of the light one."}},
+          {option: Option, props: {type: "toggle", title: "Always open links in a new tab", key: "openLinksInNewTab", tooltip: "Enabling this option will prevent Lightning Navigation (faster loading) to be used"}},
+          {option: Option, props: {type: "toggle", title: "Enable Lightning Navigation", key: "lightningNavigation", default: true, tooltip: "Enable faster navigation by using standard e.force:navigateToURL method"}}
+        ]
+      },
+      {
+        id: "command",
+        group: "Orglyst",
+        tabTitle: "Command",
+        title: "Command",
+        description: "Search, quick actions, the page card, and the record, user and shortcut tools views.",
+        content: [
+          {option: CommandContextOption, props: {key: "commandContextOpen", search: "on this page card context record dashboard you"}},
+          {option: Option, props: {type: "toggle", title: "Recently viewed records in record tools", key: Constants.ENABLE_RECENTLY_VIEWED_RECORDS, default: true, tooltip: "When enabled, queries and displays recently viewed records when focusing the record search in the record tools view (O)."}},
           {option: MultiCheckboxButtonGroup,
-            props: {title: "Show buttons",
+            props: {title: "Popup buttons",
               key: "hideButtonsOption",
               length: 8,
+              search: "show buttons hide new api explorer org limits options generate access token copy user id reset password utilities",
               checkboxes: [
                 {label: "New", name: "new", checked: true},
-                {label: "Explore API", name: "explore-api", checked: true},
+                {label: "API Explorer", name: "explore-api", checked: true},
                 {label: "Org Limits", name: "org-limits", checked: true},
                 {label: "Options", name: "options", checked: true},
                 {label: "Generate Access Token", name: "generate-token", checked: true},
@@ -100,19 +128,10 @@ class OptionsTabSelector extends React.Component {
                 {label: "Reset Password", name: "reset-password", checked: true}
               ]}
           },
-          {option: FaviconOption, props: {key: this.sfHost + FaviconOption.CUSTOM_FAVICON_KEY, tooltip: "You may need to add this domain to CSP trusted domains to see the favicon in Salesforce."}},
-          {option: Option, props: {type: "toggle", title: "Use favicon color on sandbox banner", key: "colorizeSandboxBanner"}},
-          {option: Option, props: {type: "toggle", title: "Highlight PROD (color from favicon)", key: "colorizeProdBanner", tooltip: "Top border in extension pages and banner on Salesforce"}},
-          {option: Option, props: {type: "text", title: "Banner text", inputSize: "6", key: this.sfHost + "_prodBannerText", tooltip: "Text that will be displayed in the banner (if enabled)", placeholder: "WARNING: THIS IS PRODUCTION"}},
-          {option: Option, props: {type: "toggle", title: "Enable Lightning Navigation", key: "lightningNavigation", default: true, tooltip: "Enable faster navigation by using standard e.force:navigateToURL method"}},
           {option: MultiCheckboxButtonGroup,
-            props: {title: "Exclude users from search (org specific)",
-              key: this.sfHost + Constants.USER_SEARCH_EXCLUSIONS_KEY,
-              checkboxes: Constants.USER_SEARCH_EXCLUSIONS_CHECKBOXES.map(({label, name}) => ({label, name, checked: false}))}
-          },
-          {option: MultiCheckboxButtonGroup,
-            props: {title: "User Default Search Fields",
+            props: {title: "User search fields",
               key: "userDefaultSearchFieldsOptions",
+              search: "user default search fields username email alias name profile",
               checkboxes: [
                 {label: "Username", name: "username", checked: true},
                 {label: "Email", name: "email", checked: true},
@@ -122,25 +141,294 @@ class OptionsTabSelector extends React.Component {
               ]}
           },
           {option: MultiCheckboxButtonGroup,
-            props: {title: "Default Popup Tab",
-              key: "defaultPopupTab",
-              unique: true,
+            props: {title: "Exclude users from search (this org)",
+              key: this.sfHost + Constants.USER_SEARCH_EXCLUSIONS_KEY,
+              search: "exclude users portal inactive",
+              checkboxes: Constants.USER_SEARCH_EXCLUSIONS_CHECKBOXES.map(({label, name}) => ({label, name, checked: false}))}
+          },
+          {option: MultiCheckboxButtonGroup,
+            props: {title: "Searchable metadata in Shortcuts",
+              key: "metadataShortcutSearchOptions",
+              search: "shortcut tab metadata flows profiles permission sets apex classes",
               checkboxes: [
-                {label: "Command", name: "command", checked: true},
-                {label: "Intelligence", name: "intelligence"},
-                {label: "Monitor", name: "monitor"},
-                {label: "Agent", name: "agent"}
+                {label: "Flows", name: "flows", checked: true},
+                {label: "Profiles", name: "profiles", checked: true},
+                {label: "PermissionSets", name: "permissionSets", checked: true},
+                {label: "Apex Classes", name: "classes", checked: false}
               ]}
           },
-          {option: Option, props: {type: "toggle", title: "Enable Dynamic Popup Height", key: "popupHeighDynamictMode", default: false, tooltip: "When enabled, the popup height will be dynamically adjusted based on the content."}},
-          {option: Option, props: {type: "toggle", title: "Show recently viewed records in popup", key: Constants.ENABLE_RECENTLY_VIEWED_RECORDS, default: true, tooltip: "When enabled, queries and displays recently viewed records when focusing the Object search field in the popup."}},
+          {option: Option, props: {type: "toggle", title: "Open permission set summary from Shortcuts", key: "enablePermSetSummary", tooltip: "Permission sets and permission set groups found in Shortcuts open on their summary page."}}
         ]
       },
       {
-        id: "api",
-        tabTitle: "API",
+        id: "org-identity",
+        group: "Orglyst",
+        tabTitle: "Org safety",
+        title: "Org safety",
+        description: "Tell orgs apart at a glance, and never mistake production for a sandbox.",
         content: [
-          {option: APIVersionOption, props: {key: 1}},
+          {option: FaviconOption, props: {key: this.sfHost + FaviconOption.CUSTOM_FAVICON_KEY, search: "favicon color org identity", tooltip: "You may need to add this domain to CSP trusted domains to see the favicon in Salesforce."}},
+          {option: Option, props: {type: "toggle", title: "Use favicon color on sandbox banner", key: "colorizeSandboxBanner"}},
+          {option: Option, props: {type: "toggle", title: "Highlight production (color from favicon)", key: "colorizeProdBanner", tooltip: "Top border in extension pages and banner on Salesforce"}},
+          {option: Option, props: {type: "text", title: "Production banner text", inputSize: "6", key: this.sfHost + "_prodBannerText", tooltip: "Text that will be displayed in the banner (if enabled)", placeholder: "WARNING: THIS IS PRODUCTION"}}
+        ]
+      },
+      {
+        id: "agent",
+        aliases: ["contextual-ai"],
+        group: "Orglyst",
+        tabTitle: "AI & Agent",
+        title: "AI & Agent",
+        description: "The Orglyst Agent, and the Salesforce Prompt Templates the AI features use in this org. Every non-AI feature works without them.",
+        descriptionTooltip: "The Agent signs in to Salesforce itself; this browser's Salesforce session is never sent to it. Prompt templates run in your org (Agentforce / Einstein) on bounded, verified evidence.",
+        content: [
+          {option: AgentConnectionOption, props: {key: "agentConnection", search: "agent connection test backend cors extension origins chat"}},
+          {option: Option,
+            props: {type: "text",
+              title: "Agent backend URL",
+              key: "agentBackendUrl",
+              placeholder: "http://localhost:8000",
+              inputSize: "6",
+              tooltip: "Where the popup chats with the Agent. Allow this extension there with AGENT_EXTENSION_ORIGINS in agent-backend/.env."}},
+          {option: Option,
+            props: {type: "text",
+              title: "Agent app URL",
+              key: "agentAppUrl",
+              placeholder: "http://localhost:5173/",
+              inputSize: "6",
+              tooltip: "http or https only. Your question is passed in the URL fragment, which the browser never sends to a server."}},
+          {option: Option,
+            props: {type: "text",
+              title: "Contextual AI Explain template",
+              key: this.sfHost + "_contextualAiPrompt",
+              default: Constants.PromptTemplateContextualAI,
+              search: "contextual ai explain prompt template",
+              tooltip: "Developer name of a published Flex Prompt Template with Instructions, EvidenceContext, and UserQuestion free-text inputs."}},
+          {option: Option, props: {type: "text", title: "SOQL builder template (Data Export)", key: this.sfHost + "_exportAgentForcePrompt", default: Constants.PromptTemplateSOQL, search: "agentforce prompt template data export query", tooltip: "Developer name of the prompt template to use for SOQL query builder"}},
+          {option: Option, props: {type: "text", title: "Flow review template (Flow Scanner)", key: this.sfHost + "_flowScannerAgentForcePrompt", default: Constants.PromptTemplateFlow, search: "agentforce prompt template flow scanner", tooltip: "Developer name of the prompt template to use for Flow Scanner"}},
+          {option: Option, props: {type: "text", title: "Debug log analysis template (Logs)", key: this.sfHost + "_debugLogAgentForcePrompt", default: Constants.PromptTemplateDebugLog, search: "agentforce prompt template debug log", tooltip: "Developer name of the prompt template to use for Debug Log Analysis"}},
+          {option: Option, props: {type: "text", title: "Formula helper template (Inspect)", key: this.sfHost + "_formulaAgentForcePrompt", default: "FormulaHelper", search: "agentforce prompt template formula", tooltip: "Developer name of the prompt template to use for Formula Field Analysis in the Inspect page"}},
+          {option: Option, props: {type: "toggle", title: "Agentforce Helper on formula fields (Inspect)", key: "showAgentforceHelperInspect", default: true, tooltip: "When enabled, shows the 'Agentforce Helper' link in the field actions menu for calculated/formula fields."}}
+        ]
+      },
+      {
+        id: "privacy",
+        group: "Orglyst",
+        tabTitle: "Data in this browser",
+        title: "Data in this browser",
+        description: "What Orglyst keeps in this browser for this org, and a way to clear it. Never record data; credentials never leave the browser.",
+        content: [
+          {option: BrowserDataOption, props: {key: "browserData", search: "privacy clear history recent pinned investigations snapshots change tracking storage"}}
+        ]
+      },
+      // --- Utilities ------------------------------------------------------------------------
+      {
+        id: "data-export",
+        group: "Utilities",
+        tabTitle: "Data Export",
+        title: "Data Export",
+        description: "SOQL queries and exports.",
+        content: [
+          {option: CSVSeparatorOption, props: {key: "csvSeparator", search: "csv separator"}},
+          {option: Option, props: {type: "toggle", title: "Display Query Execution Time", key: "displayQueryPerformance", default: true}},
+          {option: Option, props: {type: "toggle", title: "Show Local Time", key: "showLocalTime", default: false}},
+          {option: Option, props: {type: "toggle", title: "Start from the open object", key: "useSObjectContextOnDataImportLink", default: true, tooltip: "Data Export opens with a query on the object (and record) of the page you are on; Data Import opens on that object."}},
+          {option: Option, props: {type: "toggle", title: "Enable List View Export", key: "enableListViewExport", default: false, tooltip: "If enabled, Data Export link will be automatically populated with current ListView"}},
+          {option: MultiCheckboxButtonGroup,
+            props: {title: "Show buttons",
+              key: "hideExportButtonsOption",
+              checkboxes: [
+                {label: "Delete Records", name: "delete", checked: true},
+                {label: "Export Query", name: "export-query", checked: false},
+                {label: "Agentforce", name: "export-agentforce", checked: false}
+              ]}
+          },
+          {option: Option, props: {type: "toggle", title: "Hide Object columns by default on Data Export", key: "hideObjectNameColumnsDataExport", default: false}},
+          {option: Option, props: {type: "toggle", title: "Prevent line wrap in Data Export table cells", key: "preventLineWrapDataExport", default: true, tooltip: "When enabled, prevents text from wrapping in table cells (matches v1.27 behavior)"}},
+          {option: Option, props: {type: "toggle", title: "Include formula fields from suggestion", key: "includeFormulaFieldsFromExportAutocomplete", default: true}},
+          {option: Option, props: {type: "toggle", title: "Disable query input autofocus", key: "disableQueryInputAutoFocus"}},
+          {option: Option, props: {type: "number", title: "Number of queries stored in the history", key: "numberOfQueriesInHistory", default: 100, inputSize: "1"}},
+          {option: Option, props: {type: "number", title: "Number of saved queries", key: "numberOfQueriesSaved", default: 50, inputSize: "1"}},
+          {option: Option, props: {type: "textarea", title: "Query Templates", key: "queryTemplates", inputSize: "6", placeholder: "SELECT Id FROM// SELECT Id FROM WHERE//SELECT Id FROM WHERE IN//SELECT Id FROM WHERE LIKE//SELECT Id FROM ORDER BY//SELECT ID FROM MYTEST__c//SELECT ID WHERE"}},
+          {option: Option, props: {type: "toggle", title: "Enable Query Typo Fix", key: "enableQueryTypoFix", default: false, tooltip: "Enable automation that removes typos from query input"}},
+          {option: Option, props: {type: "toggle", default: true, title: "Use BOM for CSV export", key: "useBomForCsvExport", tooltip: "Add UTF-8 BOM (Byte Order Mark) for Excel compatibility with non-Latin characters."}}
+        ]
+      },
+      {
+        id: "data-import",
+        group: "Utilities",
+        tabTitle: "Data Import",
+        title: "Data Import",
+        description: "Inserts, updates, upserts and deletes.",
+        content: [
+          {option: Option, props: {type: "text", title: "Default batch size", key: "defaultBatchSize", placeholder: "200", inputSize: "1"}},
+          {option: Option, props: {type: "text", title: "Default thread size", key: "defaultThreadSize", placeholder: "6", inputSize: "1"}},
+          {option: Option, props: {type: "toggle", title: "Grey Out Skipped Columns in Data Import", key: "greyOutSkippedColumns", tooltip: "Control if skipped columns are greyed out or not in data import"}}
+        ]
+      },
+      {
+        id: "field-creator",
+        group: "Utilities",
+        tabTitle: "Field Creator",
+        title: "Field Creator",
+        description: "Creating fields in bulk.",
+        content: [
+          {option: Option,
+            props: {
+              type: "select",
+              title: "Field Naming Convention",
+              key: "fieldNamingConvention",
+              default: "pascal",
+              tooltip: "Controls how API names are auto-generated from field labels. PascalCase: 'My Field' -> 'MyField'. Underscores: 'My Field' -> 'My_Field'",
+              options: [
+                {label: "PascalCase", value: "pascal"},
+                {label: "Underscores", value: "underscore"}
+              ]
+            }},
+          {option: Option, props: {type: "toggle", title: "Include managed packages objects", key: "fieldCreatorIncludeManaged", default: false, tooltip: "Show objects from managed packages in the object selector"}}
+        ]
+      },
+      {
+        id: "metadata",
+        group: "Utilities",
+        tabTitle: "Download Metadata",
+        title: "Download Metadata",
+        description: "Retrieving metadata as a package.",
+        content: [
+          {option: Option, props: {type: "toggle", title: "Include managed packages metadata", key: "includeManagedMetadata"}},
+          {option: Option,
+            props: {type: "select",
+              title: "Sort metadata components",
+              key: "sortMetadataBy",
+              default: "fullName",
+              options: [
+                {label: "A-Z", value: "fullName"},
+                {label: "Last Modified Date DESC", value: "lastModifiedDate"}
+              ]
+            }
+          },
+          {option: Option, props: {type: "toggle", title: "Use legacy version", key: "useLegacyDlMetadata", default: false}}
+        ]
+      },
+      {
+        id: "flow-scanner",
+        group: "Utilities",
+        tabTitle: "Flow Scanner",
+        title: flowScannerTitle,
+        description: "Configure which Flow Scanner rules are enabled and their settings. Only enabled rules will be used when scanning flows.",
+        descriptionTooltip: "Flow Scanner rules help identify potential issues, best practices violations, and improvements opportunities in your Salesforce Flows. Each rule can be individually enabled or disabled, and some rules have configurable parameters like thresholds or expressions.",
+        actionButtons: [
+          {
+            type: "brand",
+            label: "Check All",
+            title: "Enable all Flow Scanner rules",
+            method: this.handleCheckAll.bind(this)
+          },
+          {
+            type: "neutral",
+            label: "Uncheck All",
+            title: "Disable all Flow Scanner rules",
+            method: this.handleUncheckAll.bind(this)
+          },
+          {
+            type: "neutral",
+            label: "Reset to Defaults",
+            title: "Reset all rules to their default settings",
+            method: this.handleResetToDefaults.bind(this)
+          },
+          {
+            type: "icon",
+            icon: "download",
+            title: "Export Flow Scanner rules configuration to file",
+            method: this.handleExportRules.bind(this)
+          },
+          {
+            type: "icon",
+            icon: "upload",
+            title: "Import Flow Scanner rules configuration from file",
+            method: this.handleImportRules.bind(this)
+          }
+        ],
+        content: [
+          {option: Option, props: {type: "number", title: "Flow History Size", key: "flowScannerHistorySize", default: 5, tooltip: "Number of old flow versions to keep when purging (in addition to the latest version)."}},
+          {option: MultiCheckboxButtonGroup,
+            props: {title: "Show buttons",
+              key: "hideFlowScannerButtonsOption",
+              checkboxes: [
+                {label: "Agentforce", name: "flow-agentforce", checked: false},
+                {label: "Settings", name: "flow-settings", checked: true}
+              ]}
+          },
+          {option: FlowScannerRules, props: {model: this.model, search: "flow scanner rules"}}
+        ]
+      },
+      {
+        id: "logs-viewer",
+        aliases: ["enable-logs"],
+        group: "Utilities",
+        tabTitle: "Debug Logs",
+        title: "Debug Logs",
+        description: "Enabling debug logs for a user (User tools) and reading them (Logs Viewer).",
+        content: [
+          {option: enableLogsOption, props: {key: "enableLogs", search: "enable logs debug level developer name time minutes"}},
+          {option: Option, props: {type: "toggle", title: "Fetch log bodies for action details", key: "debugLogFetchBodies", default: true, tooltip: "When enabled, fetches log bodies to derive detailed action information. Disable to reduce API calls and improve performance."}},
+          {option: Option, props: {type: "toggle", title: "Show profile names as suffix in user filter", key: "debugLogShowProfileNames", default: false, tooltip: "When enabled, displays user profile names as a suffix in the format 'Name (ProfileName)' in the user filter picklist and logs table."}},
+          {option: MultiCheckboxButtonGroup,
+            props: {title: "Show buttons",
+              key: "hideDebugLogButtonsOption",
+              checkboxes: [
+                {label: "Share Logs", name: "share-logs", checked: true},
+                {label: "Agentforce", name: "logs-agentforce", checked: false}
+              ]}
+          }
+        ]
+      },
+      {
+        id: "rest-explore",
+        group: "Utilities",
+        tabTitle: "REST Explorer",
+        title: "REST Explorer",
+        description: "Sending REST requests.",
+        content: [
+          {option: MultiCheckboxButtonGroup,
+            props: {title: "Display response information",
+              key: "restExploreDisplayOptions",
+              checkboxes: [
+                {label: "Response Size", name: "responseSize", checked: true},
+                {label: "Response Duration", name: "responseDuration", checked: true}
+              ]}
+          }
+        ]
+      },
+      {
+        id: "show-all",
+        group: "Utilities",
+        tabTitle: "Inspect",
+        title: "Inspect (Show all data)",
+        description: "Every field and value of one record.",
+        content: [
+          {option: Option, props: {type: "toggle", title: "Show table borders", key: "displayInspectTableBorders", search: "inspect page table borders"}}
+        ]
+      },
+      {
+        id: "custom-shortcuts",
+        group: "Utilities",
+        tabTitle: "Custom Shortcuts",
+        title: "Custom Shortcuts",
+        description: "Your own links in Shortcuts (S), next to the Setup pages.",
+        content: [
+          {option: CustomShortcuts, props: {key: "customShortcuts", search: "custom shortcuts links setup"}}
+        ]
+      },
+      // --- Advanced ---------------------------------------------------------------------------
+      {
+        id: "api",
+        group: "Advanced",
+        tabTitle: "API",
+        title: "API",
+        description: "The Salesforce API version and connection details the extension uses.",
+        content: [
+          {option: APIVersionOption, props: {key: "apiVersion", search: "api version"}},
           {option: Option,
             props: {type: "text",
               title: "API Consumer Key",
@@ -156,15 +444,17 @@ class OptionsTabSelector extends React.Component {
                   e.target.disabled = true;
                 }
               }}},
-          {option: Option, props: {type: "text", title: "Rest Header", placeholder: "Rest Header", key: "createUpdateRestCalloutHeaders", inputSize: "6"}},
+          {option: Option, props: {type: "text", title: "Rest Header", placeholder: "Rest Header", key: "createUpdateRestCalloutHeaders", inputSize: "6", tooltip: "Optional headers (JSON) sent with record creates and updates, including the popup's quick edit."}},
           {option: Option, props: {type: "toggle", title: "Enable API Stats Debug Mode", key: Constants.API_DEBUG_STATISTICS_MODE, default: false, tooltip: "When enabled, tracks API call statistics (REST and SOAP) to help monitor API usage. Statistics can be viewed on the API Debug Statistics page."}},
-          {option: Option, props: {type: "toggle", title: "Preload SObjects before popup opens", key: Constants.PRELOAD_SOBJECTS_BEFORE_POPUP, default: true, tooltip: "When enabled, loads the SObjects list from cache before the popup is opened for faster context detection. Disable to reduce initial load time and only load when the Objects tab is accessed."}},
-          {option: Option, props: {type: "toggle", title: "QA Internal", key: Constants.QA_INTERNAL_MODE, default: false, tooltip: "When enabled, prefixes the API client id sent with internal QA."}},
+          {option: Option, props: {type: "toggle", title: "Preload SObjects before popup opens", key: Constants.PRELOAD_SOBJECTS_BEFORE_POPUP, default: true, tooltip: "When enabled, loads the SObjects list from cache before the popup is opened for faster context detection. Disable to reduce initial load time and only load when the Objects tab is accessed."}}
         ]
       },
       {
         id: "cache",
+        group: "Advanced",
         tabTitle: "Cache",
+        title: "Cache",
+        description: "Metadata the extension caches to stay fast. Clearing it is safe; it reloads on demand.",
         content: [
           {option: Option,
             props: {
@@ -218,231 +508,42 @@ class OptionsTabSelector extends React.Component {
               }
             }
           },
-          {option: SObjectsCacheOptions, props: {key: "sobjectsCacheOptions"}}
+          {option: SObjectsCacheOptions, props: {key: "sobjectsCacheOptions", search: "sobjects list cache duration enable"}}
         ]
       },
       {
-        id: "data-export",
-        tabTitle: "Data Export",
+        id: "backup",
+        group: "Advanced",
+        tabTitle: "Backup",
+        title: "Backup",
+        description: "Move your settings to another browser, or keep a copy.",
         content: [
-          {option: CSVSeparatorOption, props: {key: 1}},
-          {option: Option, props: {type: "toggle", title: "Display Query Execution Time", key: "displayQueryPerformance", default: true}},
-          {option: Option, props: {type: "toggle", title: "Show Local Time", key: "showLocalTime", default: false}},
-          {option: Option, props: {type: "toggle", title: "Use SObject context on Data Export ", key: "useSObjectContextOnDataImpoltrink", default: true}},
-          {option: Option, props: {type: "toggle", title: "Enable List View Export", key: "enableListViewExport", default: false, tooltip: "If enabled, Data Export link will be automatically populated with current ListView"}},
-          {option: MultiCheckboxButtonGroup,
-            props: {title: "Show buttons",
-              key: "hideExportButtonsOption",
-              checkboxes: [
-                {label: "Delete Records", name: "delete", checked: true},
-                {label: "Export Query", name: "export-query", checked: false},
-                {label: "Agentforce", name: "export-agentforce", checked: false}
-              ]}
-          },
-          {option: Option, props: {type: "toggle", title: "Hide Object columns by default on Data Export", key: "hideObjectNameColumnsDataExport", default: false}},
-          {option: Option, props: {type: "toggle", title: "Prevent line wrap in Data Export table cells", key: "preventLineWrapDataExport", default: true, tooltip: "When enabled, prevents text from wrapping in table cells (matches v1.27 behavior)"}},
-          {option: Option, props: {type: "toggle", title: "Include formula fields from suggestion", key: "includeFormulaFieldsFromExportAutocomplete", default: true}},
-          {option: Option, props: {type: "toggle", title: "Disable query input autofocus", key: "disableQueryInputAutoFocus"}},
-          {option: Option, props: {type: "number", title: "Number of queries stored in the history", key: "numberOfQueriesInHistory", default: 100, inputSize: "1"}},
-          {option: Option, props: {type: "number", title: "Number of saved queries", key: "numberOfQueriesSaved", default: 50, inputSize: "1"}},
-          {option: Option, props: {type: "textarea", title: "Query Templates", key: "queryTemplates", inputSize: "6", placeholder: "SELECT Id FROM// SELECT Id FROM WHERE//SELECT Id FROM WHERE IN//SELECT Id FROM WHERE LIKE//SELECT Id FROM ORDER BY//SELECT ID FROM MYTEST__c//SELECT ID WHERE"}},
-          {option: Option, props: {type: "toggle", title: "Enable Query Typo Fix", key: "enableQueryTypoFix", default: false, tooltip: "Enable automation that removes typos from query input"}},
-          {option: Option, props: {type: "text", title: "Prompt Template Name", key: this.sfHost + "_exportAgentForcePrompt", default: Constants.PromptTemplateSOQL, tooltip: "Developer name of the prompt template to use for SOQL query builder"}},
-          //This option is created to disable BOM for CSV in case of errors appearing during export, created in v2.0.0, can be deleted in two releases if no issues are reported
-          {option: Option, props: {type: "toggle", default: true, title: "Use BOM for CSV export", key: "useBomForCsvExport", tooltip: "Add UTF-8 BOM (Byte Order Mark) for Excel compatibility with non-Latin characters."}}
-        ]
-      },
-      {
-        id: "data-import",
-        tabTitle: "Data Import",
-        content: [
-          {option: Option, props: {type: "text", title: "Default batch size", key: "defaultBatchSize", placeholder: "200", inputSize: "1"}},
-          {option: Option, props: {type: "text", title: "Default thread size", key: "defaultThreadSize", placeholder: "6", inputSize: "1"}},
-          {option: Option, props: {type: "toggle", title: "Grey Out Skipped Columns in Data Import", key: "greyOutSkippedColumns", tooltip: "Control if skipped columns are greyed out or not in data import"}}
-        ]
-      },
-      {
-        id: "field-creator",
-        tabTitle: "Field Creator",
-        content: [
-          {option: Option,
-            props: {
-              type: "select",
-              title: "Field Naming Convention",
-              key: "fieldNamingConvention",
-              default: "pascal",
-              tooltip: "Controls how API names are auto-generated from field labels. PascalCase: 'My Field' -> 'MyField'. Underscores: 'My Field' -> 'My_Field'",
-              options: [
-                {label: "PascalCase", value: "pascal"},
-                {label: "Underscores", value: "underscore"}
-              ]
-            }},
-          {option: Option, props: {type: "toggle", title: "Include managed packages objects", key: "fieldCreatorIncludeManaged", default: false, tooltip: "Show objects from managed packages in the object selector"}}
-        ]
-      },
-      {
-        id: "enable-logs",
-        tabTitle: "Enable Logs",
-        content: [
-          {option: enableLogsOption, props: {key: 1}}
-        ]
-      },
-      {
-        id: "metadata",
-        tabTitle: "Metadata",
-        content: [
-          {option: Option, props: {type: "toggle", title: "Include managed packages metadata", key: "includeManagedMetadata"}},
-          {option: Option,
-            props: {type: "select",
-              title: "Sort metadata components",
-              key: "sortMetadataBy",
-              default: "fullName",
-              options: [
-                {label: "A-Z", value: "fullName"},
-                {label: "Last Modified Date DESC", value: "lastModifiedDate"}
-              ]
-            }
-          },
-          {option: Option, props: {type: "toggle", title: "Use legacy version", key: "useLegacyDlMetadata", default: false}},
-        ]
-      },
-      {
-        id: "flow-scanner",
-        tabTitle: "Flow Scanner",
-        title: flowScannerTitle,
-        description: "Configure which Flow Scanner rules are enabled and their settings. Only enabled rules will be used when scanning flows.",
-        descriptionTooltip: "Flow Scanner rules help identify potential issues, best practices violations, and improvements opportunities in your Salesforce Flows. Each rule can be individually enabled or disabled, and some rules have configurable parameters like thresholds or expressions.",
-        actionButtons: [
-          {
-            type: "brand",
-            label: "Check All",
-            title: "Enable all Flow Scanner rules",
-            method: this.handleCheckAll.bind(this)
-          },
-          {
-            type: "neutral",
-            label: "Uncheck All",
-            title: "Disable all Flow Scanner rules",
-            method: this.handleUncheckAll.bind(this)
-          },
-          {
-            type: "neutral",
-            label: "Reset to Defaults",
-            title: "Reset all rules to their default settings",
-            method: this.handleResetToDefaults.bind(this)
-          },
-          {
-            type: "icon",
-            icon: "download",
-            title: "Export Flow Scanner rules configuration to file",
-            method: this.handleExportRules.bind(this)
-          },
-          {
-            type: "icon",
-            icon: "upload",
-            title: "Import Flow Scanner rules configuration from file",
-            method: this.handleImportRules.bind(this)
-          }
-        ],
-        content: [
-          {option: Option, props: {type: "number", title: "Flow History Size", key: "flowScannerHistorySize", default: 5, tooltip: "Number of old flow versions to keep when purging (in addition to the latest version)."}},
-          {option: MultiCheckboxButtonGroup,
-            props: {title: "Show buttons",
-              key: "hideFlowScannerButtonsOption",
-              checkboxes: [
-                {label: "Agentforce", name: "flow-agentforce", checked: false},
-                {label: "Settings", name: "flow-settings", checked: true}
-              ]}
-          },
-          {option: Option, props: {type: "text", title: "Prompt Template Name", key: this.sfHost + "_flowScannerAgentForcePrompt", default: Constants.PromptTemplateFlow, tooltip: "Developer name of the prompt template to use for Flow Scanner"}},
-          {option: FlowScannerRules, props: {model: this.model}}
-        ]
-      },
-      {
-        id: "logs-viewer",
-        tabTitle: "Log Viewer",
-        content: [
-          {option: Option, props: {type: "text", title: "Prompt Template Name", key: this.sfHost + "_debugLogAgentForcePrompt", default: Constants.PromptTemplateDebugLog, tooltip: "Developer name of the prompt template to use for Debug Log Analysis"}},
-          {option: Option, props: {type: "toggle", title: "Fetch log bodies for action details", key: "debugLogFetchBodies", default: true, tooltip: "When enabled, fetches log bodies to derive detailed action information. Disable to reduce API calls and improve performance."}},
-          {option: Option, props: {type: "toggle", title: "Show profile names as suffix in user filter", key: "debugLogShowProfileNames", default: false, tooltip: "When enabled, displays user profile names as a suffix in the format 'Name (ProfileName)' in the user filter picklist and logs table."}},
-          {option: MultiCheckboxButtonGroup,
-            props: {title: "Show buttons",
-              key: "hideDebugLogButtonsOption",
-              checkboxes: [
-                {label: "Share Logs", name: "share-logs", checked: true},
-                {label: "Agentforce", name: "logs-agentforce", checked: false}
-              ]}
-          },
-        ]
-      },
-      {
-        id: "contextual-ai",
-        tabTitle: "Contextual AI",
-        title: "Contextual AI Explain",
-        description: "Use the authenticated org's Salesforce Agentforce/Einstein Prompt Template to explain bounded, verified evidence.",
-        descriptionTooltip: "Salesforce AI is optional. Deterministic intelligence remains available when AI is unavailable.",
-        content: [
-          {option: Option,
-            props: {type: "text",
-              title: "Prompt Template Name",
-              key: this.sfHost + "_contextualAiPrompt",
-              default: Constants.PromptTemplateContextualAI,
-              tooltip: "Developer name of a published Flex Prompt Template with Instructions, EvidenceContext, and UserQuestion free-text inputs."}}
-        ]
-      },
-      {
-        id: "agent",
-        tabTitle: "Agent",
-        title: "Orglyst Agent",
-        description: "Where the popup's Agent section opens the Agent app. The Agent signs in to Salesforce itself; this browser's Salesforce session is never sent to it.",
-        content: [
-          {option: Option,
-            props: {type: "text",
-              title: "Agent app URL",
-              key: "agentAppUrl",
-              placeholder: "http://localhost:5173/",
-              inputSize: "6",
-              tooltip: "http or https only. Your question is passed in the URL fragment, which the browser never sends to a server."}},
-          {option: Option,
-            props: {type: "text",
-              title: "Agent backend URL",
-              key: "agentBackendUrl",
-              placeholder: "http://localhost:8000",
-              inputSize: "6",
-              tooltip: "Where the popup chats with the Agent. Allow this extension there with AGENT_EXTENSION_ORIGINS in agent-backend/.env."}}
-        ]
-      },
-      {
-        id: "custom-shortcuts",
-        tabTitle: "Custom Shortcuts",
-        content: [
-          {option: CustomShortcuts, props: {}}
-        ]
-      },
-      {
-        id: "rest-explore",
-        tabTitle: "REST Explorer",
-        content: [
-          {option: MultiCheckboxButtonGroup,
-            props: {title: "Display response information",
-              key: "restExploreDisplayOptions",
-              checkboxes: [
-                {label: "Response Size", name: "responseSize", checked: true},
-                {label: "Response Duration", name: "responseDuration", checked: true}
-              ]}
-          }
-        ]
-      },
-      {
-        id: "show-all",
-        tabTitle: "Show All",
-        content: [
-          {option: Option, props: {type: "toggle", title: "Enable Agentforce Helper for formula fields", key: "showAgentforceHelperInspect", default: true, tooltip: "When enabled, shows the 'Agentforce Helper' link in the field actions menu for calculated/formula fields."}},
-          {option: Option, props: {type: "text", title: "Formula Helper Prompt Template Name", key: this.sfHost + "_formulaAgentForcePrompt", default: "FormulaHelper", tooltip: "Developer name of the prompt template to use for Formula Field Analysis in the Inspect page"}},
+          {option: BackupOption, props: {key: "backup", search: "export import settings backup restore file"}}
         ]
       }
     ];
     this.onTabSelect = this.onTabSelect.bind(this);
+    this.onSearch = this.onSearch.bind(this);
+    this.openSection = this.openSection.bind(this);
+    this.state.selectedTabId = this.resolveTab(this.requestedTabId);
+  }
+
+  /** A section id, or an older id that now lives in another section (contextual-ai, enable-logs). */
+  resolveTab(id) {
+    return (this.tabs.find(tab => tab.id === id || (tab.aliases || []).includes(id)) || this.tabs[0]).id;
+  }
+
+  onSearch(e) {
+    const query = e.target.value;
+    // Leaving a search remounts the sections, so they show what was just changed in the results.
+    this.setState(state => ({query, generation: query ? state.generation : state.generation + 1}));
+  }
+
+  openSection(selectedTabId) {
+    const url = new URL(window.location);
+    url.searchParams.set("selectedTab", selectedTabId);
+    window.history.pushState({}, "", url);
+    this.setState(state => ({selectedTabId, query: "", generation: state.generation + 1}));
   }
 
   handleCheckAll() {
@@ -484,46 +585,58 @@ class OptionsTabSelector extends React.Component {
 
   onTabSelect(e) {
     e.preventDefault();
-    const selectedTabId = e.currentTarget.dataset.tabId;
-
-    // Update the URL with the selected tab
-    const url = new URL(window.location);
-    url.searchParams.set("selectedTab", selectedTabId);
-    window.history.pushState({}, "", url);
-
-    this.setState({selectedTabId});
+    this.openSection(e.currentTarget.dataset.tabId);
   }
 
   render() {
-    return h("div", {className: "slds-tabs_default"},
-      h("ul", {className: "sfir-options-tab-container slds-tabs_default__nav", role: "tablist"},
-        this.tabs.map((tab) => h(OptionsTab, {key: tab.id, title: tab.tabTitle || tab.title, id: tab.id, selectedTabId: this.state.selectedTabId, onTabSelect: this.onTabSelect}))
-      ),
-      this.tabs.map((tab) => h(OptionsContainer, {
-        key: tab.id,
-        id: tab.id,
-        title: tab.title,
-        description: tab.description,
-        descriptionTooltip: tab.descriptionTooltip,
-        actionButtons: tab.actionButtons,
-        content: tab.content,
-        selectedTabId: this.state.selectedTabId,
-        model: this.model,
-        appRef: this.appRef
-      }))
-    );
+    const {query, selectedTabId, generation} = this.state;
+    const groups = [...new Set(this.tabs.map(tab => tab.group))];
+    return h("div", {className: "sfir-options-layout"},
+      h("nav", {className: "sfir-options-nav", "aria-label": "Settings"},
+        h("div", {className: "sfir-options-search"},
+          h("input", {type: "search",
+            className: "slds-input",
+            placeholder: "Search settings",
+            "aria-label": "Search settings",
+            value: query,
+            onChange: this.onSearch})),
+        h("ul", {className: "sfir-options-tab-container", role: "tablist", "aria-orientation": "vertical"},
+          groups.map(group => [
+            h("li", {key: `group-${group}`, className: "sfir-options-group", role: "presentation"}, group),
+            ...this.tabs.filter(tab => tab.group === group).map(tab => h(OptionsTab, {key: tab.id,
+              title: tab.tabTitle || tab.title,
+              id: tab.id,
+              selectedTabId: query ? null : selectedTabId,
+              onTabSelect: this.onTabSelect}))
+          ]))),
+      h("div", {className: "sfir-options-main"},
+        query ? h(OptionsSearchResults, {tabs: this.tabs, query, model: this.model, appRef: this.appRef, onOpen: this.openSection})
+        // Only the open section is mounted: one copy of each setting on the page, nothing hidden.
+        : this.tabs.filter((tab) => tab.id === selectedTabId).map((tab) => h(OptionsContainer, {
+          key: `${tab.id}-${generation}`,
+          id: tab.id,
+          title: tab.title,
+          description: tab.description,
+          descriptionTooltip: tab.descriptionTooltip,
+          actionButtons: tab.actionButtons,
+          content: tab.content,
+          selectedTabId,
+          model: this.model,
+          appRef: this.appRef
+        }))));
   }
 }
 
 class OptionsTab extends React.Component {
 
   getClass() {
-    return "options-tab slds-text-align_center slds-tabs_default__item" + (this.props.selectedTabId === this.props.id ? " slds-is-active" : "");
+    return "options-tab" + (this.props.selectedTabId === this.props.id ? " slds-is-active" : "");
   }
 
   render() {
+    const active = this.props.selectedTabId === this.props.id;
     return h("li", {key: this.props.id, className: this.getClass(), title: this.props.title, "data-tab-id": this.props.id, role: "presentation", onClick: this.props.onTabSelect},
-      h("a", {className: "slds-tabs_default__link", href: "#", role: "tab", tabIndex: "0", id: "tab-default-" + this.props.id + "__item"},
+      h("a", {className: "sfir-options-tab__link", href: "#", role: "tab", tabIndex: "0", "aria-selected": active ? "true" : "false", id: "tab-default-" + this.props.id + "__item"},
         this.props.title)
     );
   }
@@ -548,9 +661,9 @@ class OptionsContainer extends React.Component {
       return null;
     }
 
-    return h("div", {className: "slds-p-horizontal_medium slds-p-top_small slds-p-bottom_x-small slds-border_bottom"},
-      (title || (actionButtons && actionButtons.length > 0)) && h("div", {className: "slds-grid"},
-        title && h("div", {className: "slds-col"}, h("h2", {className: "slds-text-heading_large slds-text-title_bold"}, title)),
+    return h("div", {className: "sfir-options-section-head"},
+      (title || (actionButtons && actionButtons.length > 0)) && h("div", {className: "slds-grid slds-grid_vertical-align-center"},
+        title && h("div", {className: "slds-col"}, h("h2", {className: "sfir-options-section-title"}, title)),
         actionButtons && actionButtons.length > 0 && h("div", {className: "slds-col_bump-left"},
           h("div", {className: "slds-button-group", role: "group"},
             actionButtons.map((button, index) => {
@@ -1284,7 +1397,7 @@ class MultiCheckboxButtonGroup extends React.Component {
     const sameOptions = storedCheckboxes.length === props.checkboxes.length
       && props.checkboxes.every((checkbox) => storedCheckboxes.some((item) => item.name === checkbox.name));
     const mergedCheckboxes = sameOptions
-      ? storedCheckboxes
+      ? props.checkboxes.map((checkbox) => ({...checkbox, checked: storedCheckboxes.find((item) => item.name === checkbox.name).checked}))
       : this.mergeCheckboxes(storedCheckboxes, props.checkboxes);
 
     this.state = {checkboxes: mergedCheckboxes};
@@ -2106,6 +2219,248 @@ class FlowScannerRules extends React.Component {
   }
 }
 
+/** One settings row, laid out like Option: the label (with its tooltip) on the left, the control on the right. */
+function OptionRow({title, tooltip, idKey, children}) {
+  return h("div", {className: "slds-grid slds-border_bottom slds-p-horizontal_small slds-p-vertical_xx-small sfir-option-row"},
+    h("div", {className: "slds-col slds-size_3-of-12 text-align-middle"},
+      h("span", {}, title, tooltip ? h(Tooltip, {tooltip, idKey}) : null)),
+    h("div", {className: "slds-col slds-size_9-of-12 sfir-option-row__control"}, children));
+}
+
+/** Command's "On this page" card: open on Salesforce pages (the default), always open, or always closed. */
+class CommandContextOption extends React.Component {
+  static STORAGE_KEY = "commandContextOpen";
+
+  constructor(props) {
+    super(props);
+    const stored = localStorage.getItem(CommandContextOption.STORAGE_KEY);
+    this.state = {value: stored === "true" ? "open" : (stored === "false" ? "closed" : "auto")};
+    this.onChange = this.onChange.bind(this);
+  }
+
+  onChange(e) {
+    const value = e.target.value;
+    if (value === "auto") localStorage.removeItem(CommandContextOption.STORAGE_KEY);
+    else localStorage.setItem(CommandContextOption.STORAGE_KEY, value === "open" ? "true" : "false");
+    this.setState({value});
+  }
+
+  render() {
+    return h(OptionRow, {title: "\"On this page\" card",
+      idKey: "commandContextOpen",
+      tooltip: "The card in Command that shows the open record, object, flow or user, and your access to it. Opening or closing it in the popup also changes this."},
+    h("select", {className: "slds-select sfir-option-select", id: "commandContextOpen", value: this.state.value, onChange: this.onChange},
+      h("option", {value: "auto"}, "Open on Salesforce pages, closed on Home"),
+      h("option", {value: "open"}, "Always open"),
+      h("option", {value: "closed"}, "Always closed")));
+  }
+}
+
+/** Checks that the Agent backend answers this extension, and says exactly what to change when it does not. */
+class AgentConnectionOption extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = {checking: false, result: null, copied: false};
+    this.test = this.test.bind(this);
+    this.copy = this.copy.bind(this);
+  }
+
+  originLine() {
+    return `AGENT_EXTENSION_ORIGINS=${location.origin}`;
+  }
+
+  async test() {
+    this.setState({checking: true, result: null, copied: false});
+    const client = new AgentClient({baseUrl: localStorage.getItem(BACKEND_URL_KEY)});
+    try {
+      const mode = await client.authMode();
+      this.setState({checking: false,
+        result: {ok: true, text: `Connected to ${client.baseUrl}. Sign-in: ${mode?.auth_mode === "salesforce" ? "Sign in with Salesforce" : (mode?.auth_mode || "unknown")}.`}});
+    } catch (error) {
+      this.setState({checking: false,
+        result: {ok: false,
+          unreachable: error instanceof AgentConnectionError && error.kind === "unreachable",
+          text: error.message}});
+    }
+  }
+
+  async copy() {
+    try {
+      await navigator.clipboard.writeText(this.originLine());
+      this.setState({copied: true});
+    } catch {
+      this.setState({copied: false});
+    }
+  }
+
+  render() {
+    const {checking, result, copied} = this.state;
+    return h(OptionRow, {title: "Agent connection",
+      idKey: "agentConnection",
+      tooltip: "Asks the Agent backend which sign-in it uses. Nothing from Salesforce is sent."},
+    h("div", {className: "sfir-agent-check"},
+      h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.test, disabled: checking}, checking ? "Testing…" : "Test connection"),
+      result ? h("p", {className: `sfir-agent-check__result ${result.ok ? "is-ok" : "is-error"}`, role: "status"}, result.text) : null,
+      result && result.unreachable ? h("div", {className: "sfir-agent-check__fix"},
+        h("p", {}, "If the backend is running, it does not allow this extension yet. Add this line to agent-backend/.env and restart it:"),
+        h("div", {className: "sfir-agent-check__line"},
+          h("code", {}, this.originLine()),
+          h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copy}, copied ? "Copied" : "Copy"))) : null));
+  }
+}
+
+/** What Orglyst keeps in this browser for this org, with a way to clear each part. */
+class BrowserDataOption extends React.Component {
+  constructor(props) {
+    super(props);
+    this.sfHost = props.model.sfHost;
+    this.state = {items: summarizeBrowserData(this.sfHost, localStorage), snapshots: null, snapshotsError: null, confirmAll: false, message: null};
+    this.store = null;
+    this.clearAll = this.clearAll.bind(this);
+  }
+
+  componentDidMount() {
+    this.mounted = true;
+    this.loadSnapshots();
+  }
+
+  componentWillUnmount() {
+    this.mounted = false;
+  }
+
+  async openStore() {
+    this.store = this.store || await new NativeIDBStore(SNAPSHOT_DB).open();
+    return this.store;
+  }
+
+  async loadSnapshots() {
+    try {
+      const snapshots = await snapshotSummary(await this.openStore(), this.sfHost);
+      if (this.mounted) this.setState({snapshots, snapshotsError: null});
+    } catch (error) {
+      if (this.mounted) this.setState({snapshotsError: error.message || "This browser's storage is not available."});
+    }
+  }
+
+  refresh(message) {
+    this.setState({items: summarizeBrowserData(this.sfHost, localStorage), confirmAll: false, message});
+  }
+
+  clear(item) {
+    clearBrowserData(this.sfHost, localStorage, [item.id]);
+    this.refresh(`${item.label} cleared.`);
+  }
+
+  async clearTracking() {
+    try {
+      const count = await clearSnapshots(await this.openStore(), this.sfHost);
+      await this.loadSnapshots();
+      this.refresh(`${count} change-tracking snapshot${count === 1 ? "" : "s"} deleted.`);
+    } catch (error) {
+      this.setState({message: `Could not delete the snapshots: ${error.message}`});
+    }
+  }
+
+  async clearAll() {
+    if (!this.state.confirmAll) {
+      this.setState({confirmAll: true});
+      return;
+    }
+    clearBrowserData(this.sfHost, localStorage);
+    try {
+      await clearSnapshots(await this.openStore(), this.sfHost);
+    } catch {
+      // The lists are cleared; the snapshot store reports its own state below.
+    }
+    await this.loadSnapshots();
+    this.refresh("Everything Orglyst kept for this org in this browser was cleared.");
+  }
+
+  render() {
+    const {items, snapshots, snapshotsError, confirmAll, message} = this.state;
+    const size = bytes => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
+    return h("div", {className: "sfir-browser-data"},
+      h("table", {className: "slds-table slds-table_cell-buffer slds-table_bordered sfir-browser-data__table"},
+        h("thead", {}, h("tr", {}, ["Where", "What", "Entries", "Size", ""].map(label => h("th", {key: label, scope: "col"}, label)))),
+        h("tbody", {},
+          items.map(item => h("tr", {key: item.id},
+            h("td", {}, item.area),
+            h("td", {}, item.label),
+            h("td", {}, String(item.count)),
+            h("td", {}, item.count ? size(item.bytes) : "—"),
+            h("td", {className: "slds-text-align_right"},
+              h("button", {type: "button",
+                className: "slds-button slds-button_neutral",
+                disabled: !item.count,
+                onClick: () => this.clear(item),
+                "aria-label": `Clear ${item.label}`}, "Clear")))),
+          h("tr", {key: "snapshots"},
+            h("td", {}, "Monitor"),
+            h("td", {}, "Change-tracking snapshots (one a day, used to show what changed)"),
+            h("td", {}, snapshotsError ? "Unavailable" : (snapshots ? String(snapshots.count) : "…")),
+            h("td", {}, snapshots?.count ? `${snapshots.oldest} – ${snapshots.newest}` : "—"),
+            h("td", {className: "slds-text-align_right"},
+              h("button", {type: "button",
+                className: "slds-button slds-button_neutral",
+                disabled: !snapshots?.count,
+                onClick: () => this.clearTracking(),
+                "aria-label": "Clear change-tracking snapshots"}, "Clear"))))),
+      snapshotsError ? h("p", {className: "sfir-note"}, `Snapshots: ${snapshotsError}`) : null,
+      h("div", {className: "sfir-browser-data__actions"},
+        h("button", {type: "button", className: `slds-button ${confirmAll ? "slds-button_destructive" : "slds-button_neutral"}`, onClick: this.clearAll},
+          confirmAll ? "Confirm: clear everything for this org" : "Clear everything for this org"),
+        confirmAll ? h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.setState({confirmAll: false})}, "Cancel") : null,
+        message ? h("span", {className: "sfir-note", role: "status"}, message) : null),
+      h("p", {className: "sfir-note"}, "Other orgs keep their own lists. The extension's metadata cache is under Advanced > Cache."));
+  }
+}
+
+/** Settings to a file and back. Credentials (access tokens, PKCE verifiers) are never written to the file or read from it. */
+class BackupOption extends React.Component {
+  render() {
+    const {appRef} = this.props;
+    return h(OptionRow, {title: "Settings file",
+      idKey: "backup",
+      tooltip: "Every setting, and your Command lists and saved investigations. Access tokens are never included."},
+    h("div", {className: "sfir-backup"},
+      h("button", {type: "button", className: "slds-button slds-button_brand", onClick: () => appRef?.exportOptions()}, "Export settings"),
+      h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => appRef?.refs.fileInput.click()}, "Import settings")));
+  }
+}
+
+/** True when every word of the query appears in the setting's title, keywords, tooltip, choices or section. */
+function settingMatches(tab, entry, tokens) {
+  const props = entry.props || {};
+  const text = [tab.tabTitle, tab.title, props.title, props.search, props.tooltip, ...(props.checkboxes || []).map(checkbox => checkbox.label)]
+    .filter(Boolean).join(" ").toLowerCase();
+  return tokens.every(token => text.includes(token));
+}
+
+/** Search across every section: matching settings, under their section, editable in place. */
+class OptionsSearchResults extends React.Component {
+  render() {
+    const {tabs, query, model, appRef, onOpen} = this.props;
+    const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const sections = tabs.map(tab => ({tab, entries: tab.content.filter(entry => settingMatches(tab, entry, tokens))}))
+      .filter(section => section.entries.length);
+    if (!sections.length) {
+      return h("div", {className: "sfir-options-results"}, h("p", {className: "sfir-options-empty"}, `No setting matches "${query}".`));
+    }
+    return h("div", {className: "sfir-options-results", role: "region", "aria-label": "Search results"},
+      sections.map(({tab, entries}) => h("section", {key: tab.id, className: "sfir-options-results__section"},
+        h("div", {className: "sfir-options-results__head"},
+          h("h2", {}, h("span", {className: "sfir-options-results__group"}, tab.group), tab.tabTitle),
+          h("button", {type: "button", className: "slds-button", onClick: () => onOpen(tab.id)}, "Open section")),
+        entries.map((c, index) => h(c.option, {
+          key: c.props?.key || `option-${index}`,
+          storageKey: c.props?.key,
+          ...c.props,
+          model,
+          appRef
+        })))));
+  }
+}
+
 let h = React.createElement;
 
 class App extends React.Component {
@@ -2122,21 +2477,12 @@ class App extends React.Component {
 
   exportOptions(filterKeys = null) {
     let localStorageData;
-    let filename = "reloadedConfiguration.json";
+    let filename = "orglyst-settings.json";
 
+    // Every stored setting except credentials (access tokens, PKCE verifiers).
+    localStorageData = settingsForExport({...localStorage}, {filterKeys});
     if (filterKeys) {
-      // Filter only the specified keys
-      localStorageData = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && filterKeys.some(filter => key.startsWith(filter))) {
-          localStorageData[key] = localStorage.getItem(key);
-        }
-      }
       filename = `${FLOW_SCANNER_RULES_STORAGE_KEY}.json`;
-    } else {
-      // Export all localStorage
-      localStorageData = {...localStorage};
     }
 
     const jsonData = JSON.stringify(localStorageData, null, 2);
@@ -2170,17 +2516,10 @@ class App extends React.Component {
     reader.onload = (event) => {
       try {
         const importedData = JSON.parse(event.target.result);
-
-        for (const [key, value] of Object.entries(importedData)) {
-          if (filterKeys && Array.isArray(filterKeys)) {
-            // Only import keys that match the filter
-            if (filterKeys.some(filter => key.startsWith(filter))) {
-              localStorage.setItem(key, value);
-            }
-          } else {
-            // Import all keys
-            localStorage.setItem(key, value);
-          }
+        // A settings file never sets credentials, whatever it contains.
+        const {accepted} = settingsForImport(importedData, {filterKeys: Array.isArray(filterKeys) ? filterKeys : null});
+        for (const [key, value] of Object.entries(accepted)) {
+          localStorage.setItem(key, value);
         }
 
         // Force refresh of Flow Scanner rules if they exist

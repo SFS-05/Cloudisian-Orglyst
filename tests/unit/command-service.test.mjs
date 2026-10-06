@@ -110,7 +110,10 @@ describe("Command: links, context and quick actions", () => {
   test("one-word searches read the open page: permissions, fields, flows", () => {
     assert.deepEqual(contextResults("permissions", {host, context: record}).map(item => item.label),
       ["Your access to this record", "Who can access Account"]);
-    assert.equal(contextResults("fields", {host, context: record})[0].label, "All Account fields");
+    // "fields" on an Account record: Account's fields first, in Org Explorer 360, then Inspect.
+    const fields = contextResults("fields", {host, context: record});
+    assert.deepEqual(fields.map(item => item.label), ["Explore Account fields", "All Account fields"]);
+    assert.deepEqual(fields[0].action, {type: "explore", component: {type: "CustomObject", q: "Account"}, tab: "Fields"});
     assert.deepEqual(contextResults("permissions", {host, context: {kind: PAGE_KINDS.HOME}}), []);
   });
 

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import Field, JsonValue
 
 from app.agent.answers import AgentAnswer
-from app.agent.assistant import Assistant
+from app.agent.assistant import _CONFIRM, Assistant
 from app.agent.guardrails import ExecutionBudget
 from app.agent.orchestrator import FoundationOrchestrator
 from app.agent.platform_actions import _candidates, executable_steps
@@ -20,6 +20,13 @@ from app.common.models import StrictModel
 from app.config.settings import Settings
 from app.llm.base import LLMProvider
 from app.llm.models import ChatMessage, ModelStatus, ToolSpec
+from app.salesforce.browser_relay import (
+    BrowserCallsResponse,
+    BrowserResults,
+    BrowserRunNotFoundError,
+    RelayRun,
+    RelayRuns,
+)
 from app.salesforce.capabilities import HostedMCPProvider, SalesforceCapabilityProvider
 from app.salesforce.connection_models import ConnectionRecord, ConnectionStatus
 from app.salesforce.connections import SalesforceConnectionService
@@ -110,7 +117,13 @@ async def status(
     result = AgentStatus(
         provider=settings.salesforce_provider,
         model=model,
-        mcp_server="Salesforce " + settings.mcp_server_url.rsplit("/", 1)[-1],
+        mcp_server=(
+            "Salesforce REST API (direct)"
+            if settings.salesforce_provider == "direct"
+            else "Salesforce REST API (in your browser)"
+            if settings.salesforce_provider == "browser"
+            else "Salesforce " + settings.mcp_server_url.rsplit("/", 1)[-1]
+        ),
         ollama_state=ollama,
         agent_mode=cast(AgentPermissionPolicy, request.app.state.permission).mode.value,
     )
@@ -135,7 +148,8 @@ async def status(
     capabilities = cast(SalesforceCapabilityProvider, request.app.state.capability_provider)
     view = await capabilities.status(context, record)
     mcp: MCPStateName
-    if settings.salesforce_provider != "mcp":
+    # "direct" and "browser" report their REST access through the same state as an MCP session.
+    if settings.salesforce_provider not in {"direct", "mcp", "browser"}:
         mcp = "unavailable"
     elif view.state is MCPState.IDLE:
         mcp = "connecting"
@@ -148,7 +162,8 @@ async def status(
     expired = record.status is ConnectionStatus.EXPIRED and not refreshing
     if expired:
         salesforce = "error"
-    if mcp == "connected" and settings.salesforce_provider == "mcp":
+    # In the browser, Salesforce is reached only while a question runs: it loads then.
+    if mcp == "connected" and settings.salesforce_provider in {"direct", "mcp"}:
         # Custom objects become routable words ("Projects") before the first question.
         cast(Assistant, request.app.state.assistant).warm_vocabulary(context, record, capabilities)
     platform_view = next((item for item in view.servers if item.role == "platform"), None)
@@ -439,40 +454,87 @@ async def metadata_lookup(
 
 async def _decide(
     request: Request, context: TenantContext, action_id: UUID, decision: str
-) -> AgentAnswer:
+) -> AgentAnswer | BrowserCallsResponse:
     require_permission(context, "agent:chat")
     assistant = cast(Assistant, request.app.state.assistant)
-    return await assistant.resolve_action(
-        context=context,
-        action_id=action_id,
-        decision=decision,
-        record=await connection_for(request, context),
-        capabilities=cast(
-            SalesforceCapabilityProvider | None,
-            getattr(request.app.state, "capability_provider", None),
-        ),
-        request_id=request.state.request_id,
-        trace_id=request.state.trace_id,
+    record = await connection_for(request, context)
+
+    async def run() -> AgentAnswer:
+        return await assistant.resolve_action(
+            context=context,
+            action_id=action_id,
+            decision=decision,
+            record=record,
+            capabilities=cast(
+                SalesforceCapabilityProvider | None,
+                getattr(request.app.state, "capability_provider", None),
+            ),
+            request_id=request.state.request_id,
+            trace_id=request.state.trace_id,
+        )
+
+    runs = cast(RelayRuns | None, request.app.state.browser_runs)
+    if runs is None or record is None:
+        return await run()
+    # The confirmed change is made by the extension; only a confirmation may change data.
+    return await _advance(
+        request, runs, runs.open(context, record, run, allow_writes=decision == "confirm")
     )
 
 
-@router.post("/actions/{action_id}/confirm", response_model=AgentAnswer)
+@router.post("/actions/{action_id}/confirm", response_model=AgentAnswer | BrowserCallsResponse)
 async def confirm_action(
     action_id: UUID,
     request: Request,
     context: Annotated[TenantContext, Depends(tenant_context)],
-) -> AgentAnswer:
+) -> AgentAnswer | BrowserCallsResponse:
     """Execute exactly the previewed change; a repeat returns the stored result."""
     return await _decide(request, context, action_id, "confirm")
 
 
-@router.post("/actions/{action_id}/cancel", response_model=AgentAnswer)
+@router.post("/actions/{action_id}/cancel", response_model=AgentAnswer | BrowserCallsResponse)
 async def cancel_action(
     action_id: UUID,
     request: Request,
     context: Annotated[TenantContext, Depends(tenant_context)],
-) -> AgentAnswer:
+) -> AgentAnswer | BrowserCallsResponse:
     return await _decide(request, context, action_id, "cancel")
+
+
+@router.post("/runs/{run_id}/results", response_model=AgentAnswer | BrowserCallsResponse)
+async def browser_results(
+    run_id: UUID,
+    body: BrowserResults,
+    request: Request,
+    context: Annotated[TenantContext, Depends(tenant_context)],
+) -> AgentAnswer | BrowserCallsResponse:
+    """Salesforce's answers to a run's requests, made by the extension; then its next step."""
+    require_permission(context, "agent:chat")
+    runs = cast(RelayRuns | None, request.app.state.browser_runs)
+    if runs is None:
+        raise BrowserRunNotFoundError()
+    run = runs.find(context, run_id)
+    run.relay.deliver(body.results)
+    return await _advance(request, runs, run)
+
+
+async def _advance(
+    request: Request, runs: RelayRuns, run: RelayRun
+) -> AgentAnswer | BrowserCallsResponse:
+    """The run's next step; a caller that goes away ends the run."""
+    step = asyncio.create_task(runs.step(run))
+    try:
+        while not step.done():
+            if await request.is_disconnected():
+                runs.cancel(run)
+                raise asyncio.CancelledError()
+            await asyncio.wait({step}, timeout=0.1)
+        return cast(AgentAnswer | BrowserCallsResponse, await step)
+    finally:
+        if not step.done():
+            step.cancel()
+            with suppress(asyncio.CancelledError):
+                await step
 
 
 @router.post("/model-check", response_model=ModelStatus)
@@ -519,12 +581,12 @@ async def model_check(
             return model.model_copy(update={"tool_calling": "failed"})
 
 
-@router.post("/chat", response_model=AgentAnswer | ChatResponse)
+@router.post("/chat", response_model=AgentAnswer | ChatResponse | BrowserCallsResponse)
 async def chat(
     body: ChatRequest,
     request: Request,
     context: Annotated[TenantContext, Depends(tenant_context)],
-) -> AgentAnswer | ChatResponse:
+) -> AgentAnswer | ChatResponse | BrowserCallsResponse:
     require_permission(context, "agent:chat")
     settings = cast(Settings, request.app.state.settings)
     if settings.llm_provider == "disabled":
@@ -547,6 +609,13 @@ async def chat(
             trace_id=request.state.trace_id,
         )
 
+    runs = cast(RelayRuns | None, request.app.state.browser_runs)
+    if runs is not None and record is not None:
+        # Salesforce requests go to the extension; a typed "yes" may confirm a pending change.
+        allow_writes = bool(_CONFIRM.match(body.message))
+        return await _advance(
+            request, runs, runs.open(context, record, run, allow_writes=allow_writes)
+        )
     task = asyncio.create_task(run())
     try:
         while not task.done():
