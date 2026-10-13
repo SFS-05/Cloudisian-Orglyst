@@ -98,7 +98,9 @@ async def test_flow_tool_resolves_a_label_through_bounded_mcp_query():
     assert isinstance(query, str)
     assert "FROM FlowDefinitionView" in query
     assert "Label = 'Add Case Comment'" in query
-    assert "ApiName = 'AddCaseComment'" in query
+    # FlowDefinitionView refuses OR ("Disjunctions not supported"); found by label, so
+    # the API-name lookup is not needed.
+    assert " OR " not in query and len(server.calls) == 1
     assert query.endswith("LIMIT 5")
     assert result.status == ToolStatus.PARTIAL
     assert "active AutoLaunchedFlow" in (result.evidence[0].claim or "")
@@ -531,6 +533,21 @@ def test_conversation_is_bound_to_tenant_user_and_connection():
         store.acquire(context.model_copy(update={"user_id": uuid4()}), connection_id, identifier)
     with pytest.raises(AuthorizationError):
         store.acquire(context, uuid4(), identifier)
+
+
+def test_an_expired_or_unknown_conversation_starts_a_new_one():
+    """After a restart or a long pause the client's conversation id is gone: ask anyway."""
+    from app.security.tenant import TenantContext
+
+    context = TenantContext(tenant_id=uuid4(), user_id=uuid4(), permissions=frozenset())
+    store, connection_id = ConversationStore(ttl_seconds=0), uuid4()
+    forgotten = uuid4()
+    identifier, entry = store.acquire(context, connection_id, forgotten)
+    assert identifier != forgotten and entry.tenant_id == context.tenant_id
+    entry.busy = False
+    # ttl 0: the conversation has expired by the next question; a new one starts.
+    again, _ = store.acquire(context, connection_id, identifier)
+    assert again != identifier
 
 
 async def test_top_accounts_without_ranking_asks_before_salesforce_read():

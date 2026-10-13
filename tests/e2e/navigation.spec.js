@@ -695,6 +695,8 @@ test.describe("Popup navigation", () => {
     const reply = (route, body) => route.fulfill({status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(body)});
     const backend = [];
     const salesforce = [];
+    let sessions = 0;
+    let validToken = null;
     const base = "/services/data/v66.0";
     const batch = (runId, calls) => ({status: "salesforce_calls", run_id: runId, instance_url: `https://${mockHost}`, org_id: "00D000000000001AAA", calls});
     const read = {id: "a".repeat(32), operation: "direct.query", method: "GET", path: `${base}/query?q=SELECT%20COUNT%28%29%20FROM%20Account`, body: null, write: false};
@@ -722,7 +724,15 @@ test.describe("Popup navigation", () => {
       backend.push({path, body, headers: request.headers()});
       if (path.endsWith("/auth/salesforce/mode")) return reply(route, {auth_mode: "extension", orgs: []});
       if (path.endsWith("/auth/extension/session")) {
-        return reply(route, {status: "signed_in", session_token: "ext-session", expires_at: "2026-10-05T20:00:00Z", username: body.username});
+        validToken = `ext-session-${++sessions}`;
+        return reply(route, {status: "signed_in", session_token: validToken, expires_at: "2026-10-05T20:00:00Z", username: body.username});
+      }
+      // A restarted backend no longer knows the session it issued before.
+      if (path.includes("/agent/") && request.headers().authorization !== `Bearer ${validToken}`) {
+        return route.fulfill({status: 401,
+          headers: cors,
+          contentType: "application/json",
+          body: JSON.stringify({error: {code: "authentication_required", message: "Valid backend authentication is required."}})});
       }
       if (path.endsWith("/agent/chat")) {
         if (/How many Accounts/.test(body.message)) return reply(route, batch("run-1", [read]));
@@ -795,7 +805,19 @@ test.describe("Popup navigation", () => {
     expect(salesforce.every(item => item.authorization === `Bearer ${mockToken}`)).toBe(true);
     const sentToBackend = JSON.stringify(backend);
     expect(sentToBackend).not.toContain(mockToken);
-    expect(backend.filter(item => item.path.includes("/agent/")).every(item => item.headers.authorization === "Bearer ext-session" && !item.headers.cookie)).toBe(true);
+    expect(backend.filter(item => item.path.includes("/agent/")).every(item => /^Bearer ext-session-\d$/.test(item.headers.authorization) && !item.headers.cookie)).toBe(true);
+
+    // The backend restarts: the next question reconnects and is asked again by itself,
+    // as a new conversation (the old one is gone with the old session).
+    validToken = "restarted";
+    await box.fill("How many Accounts are there?");
+    await popup.getByRole("button", {name: "Send"}).click();
+    await expect(conversation.locator(".sfi-chat__item--agent")).toHaveCount(5);
+    await expect(conversation.locator(".sfi-chat__item--agent").last()).toContainText("There are 2 Accounts.");
+    const retried = backend.filter(item => item.path.endsWith("/agent/chat")).at(-1);
+    expect(retried.headers.authorization).toBe("Bearer ext-session-2");
+    expect(retried.body.conversation_id).toBeUndefined();
+    await expect(popup.locator(".sfi-agent .sfi-unavailable")).toHaveCount(0);
     expect(windows).toBe(0);
     expect(errors).toEqual([]);
   });

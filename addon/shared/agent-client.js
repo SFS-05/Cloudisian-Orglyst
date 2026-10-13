@@ -150,15 +150,17 @@ export async function waitForSignIn(client, {state, loginNonce}, {intervalMs = 1
 }
 
 /**
- * Splits light markdown (paragraphs, "- " lists, **bold**) into plain parts the
- * UI renders as text nodes: answers never become HTML.
+ * Splits light markdown (paragraphs, "- " lists, **bold**, `code`) into plain parts
+ * the UI renders as text nodes: answers never become HTML.
  */
 export function markdownBlocks(text) {
   const blocks = [];
   for (const line of String(text || "").split(/\r?\n/)) {
     const item = line.match(/^\s*[-*]\s+(.*)$/);
-    const parts = (item ? item[1] : line).split(/(\*\*[^*]+\*\*)/).filter(Boolean)
-      .map(part => (/^\*\*[^*]+\*\*$/.test(part) ? {strong: part.slice(2, -2)} : {text: part.replace(/`/g, "")}));
+    const parts = (item ? item[1] : line).split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean)
+      .map(part => (/^\*\*[^*]+\*\*$/.test(part) ? {strong: part.slice(2, -2)}
+      : /^`[^`]+`$/.test(part) ? {code: part.slice(1, -1)}
+      : {text: part.replace(/`/g, "")}));
     if (item) {
       const last = blocks[blocks.length - 1];
       if (last?.type === "list") last.items.push(parts);

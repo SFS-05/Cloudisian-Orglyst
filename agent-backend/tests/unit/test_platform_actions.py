@@ -78,9 +78,8 @@ async def test_guidance_only_recipes_are_reported_as_unavailable_with_the_manual
     outcome = result.outcome
     assert outcome.failure is FailureKind.PLATFORM_ACTION_UNAVAILABLE
     assert outcome.lead == (
-        "I can manage Salesforce records through the active SObject MCP server, but "
-        "validation rule creation is not currently exposed by the connected "
-        "Salesforce MCP capabilities."
+        "I can't do validation rule creation from here yet. The Agent reads your org and can "
+        "create, update or delete records with your confirmation, but not this Setup change."
     )
     assert f"`{GUIDANCE_RECIPE}`" in outcome.body
     assert "no executable steps" in outcome.body and "Nothing was changed." in outcome.body
@@ -130,8 +129,9 @@ async def test_without_the_platform_server_the_answer_says_so_and_records_still_
     ask, prepared, _, remote, provider, _ = await platform(headless=False)
     outcome = (await ask("Assign the Sales permission set to Jane.")).outcome
     assert outcome.failure is FailureKind.PLATFORM_ACTION_UNAVAILABLE
-    assert "permission set assignment is not currently exposed" in outcome.lead
-    assert "not connected" in outcome.body
+    assert "I can't do permission set assignment from here yet" in outcome.lead
+    assert "MCP" not in outcome.lead + outcome.body
+    assert "Permission Set Assignments" in outcome.body and "Nothing was changed." in outcome.body
     assert remote.calls == []
     assert prepared.executor.registry.has("sf_create")
     await provider.client.close()

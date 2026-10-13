@@ -6,9 +6,11 @@
  * instantly; Salesforce-backed results come from CommandSearchService.
  *
  * Routing is deterministic: a question is sent to the feature whose evidence
- * answers it. Anything else goes to the Agent, which asks before any change.
+ * answers it. Anything else goes to the Agent (when the build includes it),
+ * which asks before any change.
  */
 import {PAGE_KINDS} from "./page-context.js";
+import {AGENT_ENABLED} from "./features.js";
 
 const API_NAME = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 const QUALIFIED_NAME = /^[A-Za-z][A-Za-z0-9_]{0,79}(?:\.[A-Za-z][A-Za-z0-9_]{0,79})?$/;
@@ -194,11 +196,11 @@ export function contextComponent(context) {
 }
 
 /**
- * Command's quick actions: the same eight every time, each aimed at the open
- * page when there is one (otherwise it opens the place to choose a subject).
- * Every one routes to an existing feature or section.
+ * Command's quick actions: the same eight every time (six without the Agent), each
+ * aimed at the open page when there is one (otherwise it opens the place to choose
+ * a subject). Every one routes to an existing feature or section.
  */
-export function commandTiles(context, {host = null} = {}) {
+export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {}) {
   const {objectApiName, qualifiedField} = contextSubjects(context);
   const component = contextComponent(context);
   const onRecord = context?.kind === PAGE_KINDS.RECORD;
@@ -236,15 +238,18 @@ export function commandTiles(context, {host = null} = {}) {
       {href: component && component.type !== "User" ? extensionLink("metadata-360", {type: component.type, q: component.q}, host)
       : extensionLink("metadata-360", {}, host)}),
     tile("ask-agent", "Ask Agent", "agent", "Ask, explain and act, with evidence", {action: {type: "agent"}})
-  ];
+  ].filter(item => agent || !AGENT_TILES.has(item.id));
 }
 
+/** The quick actions that open the Agent. */
+const AGENT_TILES = new Set(["explain-ai", "ask-agent"]);
+
 /** Quick actions for the page that is open. Each opens an existing feature. */
-export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL} = {}) {
+export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL, agent = AGENT_ENABLED} = {}) {
   const {objectApiName, qualifiedField} = contextSubjects(context);
   const actions = [];
   const add = (key, label, detail, target) => actions.push({key: `action:${key}`, group: RESULT_GROUPS.ACTIONS, label, detail, ...target});
-  const explain = question => add("explain", "Explain with AI", "Opens the Agent with this question", {href: agentLink(question, agentUrl), external: true});
+  const explain = question => agent && add("explain", "Explain with AI", "Opens the Agent with this question", {href: agentLink(question, agentUrl), external: true});
   // Tools views: the original record / user boxes (Show all data, New, Login As, debug logs...).
   const tool = (key, label, detail, subject) => add(key, label, detail, {action: {type: "tool", ...subject}});
   switch (context?.kind) {
@@ -350,10 +355,11 @@ export function isQuestion(text) {
 
 /**
  * Routes a question to the features that answer it with evidence.
- * Returns [{key, group, label, detail, href|action}], best first. Always ends
- * with "Ask the Agent" for questions, since the Agent can do what routing cannot.
+ * Returns [{key, group, label, detail, href|action}], best first. Ends with
+ * "Ask the Agent" for questions when the build includes the Agent, since it can
+ * do what routing cannot.
  */
-export function routeQuestion(text, {context = null, host = null, agentUrl = DEFAULT_AGENT_URL} = {}) {
+export function routeQuestion(text, {context = null, host = null, agentUrl = DEFAULT_AGENT_URL, agent = AGENT_ENABLED} = {}) {
   // Sentence punctuation is not part of a name ("...about this object.").
   const original = String(text || "").trim();
   const query = original.replace(/[.!]+$/, "").trim();
@@ -470,7 +476,7 @@ export function routeQuestion(text, {context = null, host = null, agentUrl = DEF
     const subject = fields[1] && API_NAME.test(fields[1]) && !/^(does|on|of|in)$/i.test(fields[1]) ? fields[1] : objectApiName;
     if (subject) add("fields", `Fields of ${subject}`, "Inspect: every field with its type and your access", {href: extensionLink("inspect", {objectType: subject}, host)});
   }
-  if (isQuestion(query) || routes.length) {
+  if (agent && (isQuestion(query) || routes.length)) {
     const writes = /^(?:create|add|insert|new|update|change|set|delete|remove|deploy)\b/i.test(query);
     routes.push({key: "route:agent",
       group: RESULT_GROUPS.AGENT,

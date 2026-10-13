@@ -1,7 +1,7 @@
 /* eslint-disable camelcase -- the Agent backend API speaks snake_case JSON. */
 import {describe, test} from "node:test";
 import assert from "node:assert/strict";
-import {checkCall, identityFrom, orgOrigin, runBrowserCalls, MAX_CALLS_PER_BATCH} from "../../addon/shared/browser-relay.js";
+import {checkCall, compactForAgent, identityFrom, orgOrigin, runBrowserCalls, MAX_CALLS_PER_BATCH} from "../../addon/shared/browser-relay.js";
 import {AgentClient, AgentConnectionError, followBrowserCalls} from "../../addon/shared/agent-client.js";
 
 const HOST = "acme.my.salesforce.com";
@@ -66,6 +66,34 @@ describe("Agent requests made in this browser (extension mode)", () => {
 
     const many = {...batch, calls: Array.from({length: MAX_CALLS_PER_BATCH + 5}, () => call("GET", `${BASE}/sobjects`))};
     assert.equal((await runBrowserCalls(many, {execute: async () => ({status: 200, body: {}}), hostname: HOST})).length, MAX_CALLS_PER_BATCH);
+  });
+
+  test("object lists and describes are trimmed to what the Agent reads, so a large org stays small", async () => {
+    const list = {encoding: "UTF-8",
+      maxBatchSize: 200,
+      sobjects: [{name: "Account", label: "Account", custom: false, queryable: true, urls: {sobject: "/x"}, layoutable: true}]};
+    const describe = {name: "Account",
+      label: "Account",
+      queryable: true,
+      urls: {x: 1},
+      supportedScopes: [{label: "All"}],
+      fields: [{name: "Industry", type: "picklist", label: "Industry", inlineHelpText: "x", picklistValues: [{value: "Tech", label: "Tech", active: true, validFor: "AA"}]}],
+      childRelationships: [{childSObject: "Contact", field: "AccountId", relationshipName: "Contacts", cascadeDelete: false}]};
+    assert.deepEqual(compactForAgent(`${BASE}/sobjects`, list), {sobjects: [{name: "Account", label: "Account", custom: false, queryable: true}]});
+    assert.deepEqual(compactForAgent(`${BASE}/sobjects/Account/describe`, describe), {name: "Account",
+      label: "Account",
+      queryable: true,
+      fields: [{name: "Industry", label: "Industry", type: "picklist", picklistValues: [{value: "Tech", label: "Tech", active: true}]}],
+      childRelationships: [{childSObject: "Contact", field: "AccountId", relationshipName: "Contacts"}]});
+    const rows = {totalSize: 1, done: true, records: [{Id: "001000000000001AAA", Name: "Acme"}]};
+    assert.equal(compactForAgent(`${BASE}/query?q=x`, rows), rows, "query results pass as they are");
+    // Applied to successful answers in a batch; errors pass as Salesforce sent them.
+    const errors = [{errorCode: "NOT_FOUND", message: "x"}];
+    const [ok, failed] = await runBrowserCalls({instance_url: `https://${HOST}`,
+      calls: [call("GET", `${BASE}/sobjects`), call("GET", `${BASE}/sobjects/Nope/describe`)]}, {hostname: HOST,
+      execute: async request => (request.path.endsWith("/describe") ? {status: 404, body: errors} : {status: 200, body: list})});
+    assert.deepEqual(ok.body, {sobjects: [{name: "Account", label: "Account", custom: false, queryable: true}]});
+    assert.deepEqual(failed, {id: failed.id, status: 404, body: errors});
   });
 
   test("the session is opened with names and Ids only, from Salesforce's userinfo", () => {

@@ -185,9 +185,9 @@ export default class CommandPanel extends React.PureComponent {
   /** Every result for the current query, grouped and ordered (questions put answers first; "fields" or "flows" put this page's first). */
   groups() {
     const {query, remote, recent, analyzed} = this.state;
-    const {sfHost, setupLinks, agentUrl} = this.props;
+    const {sfHost, setupLinks, agentUrl, agent} = this.props;
     const context = this.pageContext();
-    const local = [...contextResults(query, {context, host: sfHost}), ...routeQuestion(query, {context, host: sfHost, agentUrl}),
+    const local = [...contextResults(query, {context, host: sfHost}), ...routeQuestion(query, {context, host: sfHost, agentUrl, agent}),
       ...localResults(query, {host: sfHost, setupLinks}), ...recentResults(query, [...recent, ...analyzed])];
     const byGroup = new Map();
     for (const item of local) byGroup.set(item.group, {items: [...(byGroup.get(item.group)?.items || []), item], loading: false, error: null});
@@ -426,15 +426,15 @@ export default class CommandPanel extends React.PureComponent {
   }
 
   renderQuickActions(context) {
-    const {sfHost, linkTarget: target, agentUrl} = this.props;
-    const tiles = commandTiles(context, {host: sfHost});
+    const {sfHost, linkTarget: target, agentUrl, agent} = this.props;
+    const tiles = commandTiles(context, {host: sfHost, agent});
     // The page's own extras (record tools, quick edit, user tools...); what a tile already does is not repeated.
     const covered = new Set(["action:explain", "action:dependencies", "action:impact", "action:metadata", "action:inspect-record", "action:used-by"]);
-    const extras = quickActions(context, {host: sfHost, agentUrl}).filter(action => !covered.has(action.key));
+    const extras = quickActions(context, {host: sfHost, agentUrl, agent}).filter(action => !covered.has(action.key));
     const describe = describeContext(context);
     return h("section", {className: "sfi-section", "aria-label": "Quick actions"},
       h("h3", {className: "sfi-section__title"}, "Quick actions"),
-      h("div", {className: "sfi-tiles-grid"}, tiles.map(tile => {
+      h("div", {className: `sfi-tiles-grid${tiles.length % 4 ? " sfi-tiles-grid--3" : ""}`}, tiles.map(tile => {
         const content = [h("span", {key: "icon", className: "sfi-tile-action__icon"}, tile.icon === "agent" ? h(AgentOrb, {size: "xs"}) : h(Icon, {name: tile.icon, size: 16})),
           h("span", {key: "label", className: "sfi-tile-action__label"}, tile.label)];
         return tile.action

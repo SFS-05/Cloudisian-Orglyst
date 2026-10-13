@@ -24,6 +24,8 @@ class ConversationStore:
 
     A conversation may start before Salesforce is connected (general chat) and
     continue after; it is then bound to that connection and cannot move again.
+    Someone else's conversation is refused; one that no longer exists (expired,
+    or from before a restart) is replaced by a new one.
     """
 
     def __init__(self, max_entries: int = 128, ttl_seconds: float = 900) -> None:
@@ -42,9 +44,13 @@ class ConversationStore:
             for key, value in self.entries.items()
             if value.busy or now - value.touched < self.ttl_seconds
         }
+        if conversation_id is not None and conversation_id not in self.entries:
+            # Expired, or from before a restart: nothing of it is left to protect or
+            # continue, so the question starts a new conversation (its id is returned).
+            conversation_id = None
         if conversation_id is not None:
-            value = self.entries.get(conversation_id)
-            if value is None or (
+            value = self.entries[conversation_id]
+            if (
                 value.tenant_id != context.tenant_id
                 or value.user_id != context.user_id
                 or (

@@ -90,7 +90,9 @@ export function withContext(question, context, include) {
 }
 
 function Markdown({text}) {
-  const parts = items => items.map((part, index) => (part.strong ? h("strong", {key: index}, part.strong) : part.text));
+  const parts = items => items.map((part, index) => (part.strong ? h("strong", {key: index}, part.strong)
+    : part.code ? h("code", {key: index, className: "sfi-md__code"}, part.code)
+    : part.text));
   return h("div", {className: "sfi-md"}, markdownBlocks(text).map((block, index) => (block.type === "list"
     ? h("ul", {key: index}, block.items.map((item, itemIndex) => h("li", {key: itemIndex}, ...parts(item))))
     : h("p", {key: index}, ...parts(block.parts)))));
@@ -223,6 +225,9 @@ export default class AgentPanel extends React.PureComponent {
       const result = await this.client().openExtensionSession(identity);
       sessionState.set("agentSession", {token: result.session_token, expiresAt: result.expires_at, username: result.username, mode: EXTENSION_MODE, host});
       sessionState.set(AUTO_SIGN_IN_KEY, true);
+      // A new session is a new identity on the backend: the conversation starts over there
+      // (the messages stay on screen).
+      this.remember(this.state.messages, null);
       this.set({phase: "ready", busy: false});
       return true;
     } catch (error) {
@@ -337,12 +342,31 @@ export default class AgentPanel extends React.PureComponent {
     this.setDraft("");
     this.set({busy: true, error: null});
     try {
-      const client = this.client();
-      const answer = await this.complete(client, await client.chat(question, this.state.conversationId), {allowWrites});
+      const answer = await this.ask(question, allowWrites);
+      if (!answer) return;
       this.remember([...messages, {role: "agent", answer: compact(answer)}], answer?.conversation_id || this.state.conversationId);
       this.set({busy: false});
     } catch (error) {
       this.failed(error);
+    }
+  }
+
+  /**
+   * One question to the Agent. In extension mode a session the backend no longer knows (it
+   * restarted, or the session expired) is reopened and the same question asked again, once,
+   * so the user never has to ask twice. Null: reopening failed and was already reported.
+   */
+  async ask(question, allowWrites) {
+    try {
+      const client = this.client();
+      return await this.complete(client, await client.chat(question, this.state.conversationId), {allowWrites});
+    } catch (error) {
+      const ended = error instanceof AgentConnectionError && error.kind === "signed_out";
+      if (!ended || this.state.authMode !== EXTENSION_MODE) throw error;
+      if (!(await this.openExtensionSession())) return null;
+      this.set({busy: true});
+      const client = this.client();
+      return this.complete(client, await client.chat(question, null), {allowWrites});
     }
   }
 

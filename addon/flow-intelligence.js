@@ -857,8 +857,8 @@ class App extends React.Component {
       h("p", {className: "flow-intelligence__diagnostic-help"}, diagnostics.rawEvidenceState === "cache"
         ? "This list came from cache. Raw identifiers are intentionally not cached; click Refresh Flows to collect live raw evidence."
         : "Raw diagnostics contain only lightweight Flow identifiers. Credentials and Flow bodies are never included."),
-      discoveryDebugEnabled ? h("p", {className: "flow-intelligence__diagnostic-help"},
-        "The same safe raw-to-normalized trace is also logged in this page's developer console.") : null
+      h("p", {className: "flow-intelligence__diagnostic-help"},
+        "The same safe raw-to-normalized trace is also logged in this page's developer console.")
     );
   }
 
@@ -1008,7 +1008,8 @@ class App extends React.Component {
         h("span", null, `${flows.length} Flows retrieved ${relativeAge(listRetrievedAt)}`),
         h("span", {className: "flow-intelligence__freshness-source"},
           listContext?.cacheState === "fresh" ? "Fresh cache" : "Live Salesforce")) : null,
-      this.renderDiscoveryDiagnostics(),
+      // The discovery report is for troubleshooting only: shown with ?debug=1 in the page address.
+      discoveryDebugEnabled ? this.renderDiscoveryDiagnostics() : null,
       !listLoading && !listError && listContext?.limitations ? h("div", {className: "flow-intelligence__notice"},
         h("strong", null, "Some fields are unavailable. "), listContext.limitations) : null,
       !listLoading && !listError && listContext?.truncated ? h("div", {className: "flow-intelligence__notice"},

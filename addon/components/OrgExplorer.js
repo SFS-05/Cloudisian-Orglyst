@@ -11,6 +11,7 @@
  */
 import {explorerFor, loadEngines} from "./popup-services.js";
 import {Icon, AgentOrb} from "./PopupIcons.js";
+import {AGENT_ENABLED} from "../shared/features.js";
 
 const h = React.createElement;
 const SEARCH_DELAY_MS = 450;
@@ -288,8 +289,8 @@ export default class OrgExplorer extends React.Component {
         h("span", {className: "sfi-x__type"}, lib.explorerTypeLabel(component.type)),
         h("h3", {className: "sfi-x__name"}, component.label || component.apiName),
         h("p", {className: "sfi-x__api"}, component.apiName + (item.parentObject && !String(component.apiName).includes(".") ? ` · ${item.parentObject}` : "")),
-        h("button", {type: "button", className: "sfi-x__explain", onClick: this.explain, title: "The Agent explains it from this evidence"},
-          h(AgentOrb, {size: "xs"}), "Explain with AI")),
+        AGENT_ENABLED ? h("button", {type: "button", className: "sfi-x__explain", onClick: this.explain, title: "The Agent explains it from this evidence"},
+          h(AgentOrb, {size: "xs"}), "Explain with AI") : null),
       h("div", {className: "sfi-x__metrics", role: "list", "aria-label": "Key numbers"},
         metrics.length ? metrics.map(metric => h("div", {key: metric.key,
           role: "listitem",

@@ -1,7 +1,8 @@
 /* eslint-env node */
-// This script makes Release builds of Salesforce Inspector Reloaded.
-// Dev builds use a different method.
+// This script makes Release builds of Orglyst (the package uploaded to the browser stores).
+// Dev builds use a different method: the addon/ folder is loaded unpacked.
 // This script must be run through "npm run" so the PATH includes NPM dependencies.
+// ORGLYST_AGENT=on keeps the Agent in the build (only once its backend is hosted for users).
 
 (function() {
   "use strict";
@@ -21,12 +22,17 @@
 
   fs.copySync("addon", target, {
     filter(path) {
-      let file = path.replace("\\", "/");
+      let file = path.replace(/\\/g, "/");
       return !file.startsWith("addon/test-") // Skip the test framework
         && !file.endsWith("-test.js") // Skip individual tests
         // Skip files in .gitignore
         && !file.endsWith(".zip")
         && !file.endsWith(".xpi")
+        // Skip developer notes and the Node test setup of the shared modules
+        && !file.endsWith(".md")
+        && file != "addon/shared/package.json"
+        // Each store gets only its own manifest
+        && (browserType == "firefox" || file != "addon/manifest-firefox.json")
         // Skip files where the release version will use minified versions instead
         && file != "addon/react.js"
         && file != "addon/react-dom.js";
@@ -39,6 +45,10 @@
       fs.unlinkSync(`${target}/manifest-firefox.json`);
     }
   }
+
+  // The MIT license asks for its notice in every copy.
+  fs.copySync("LICENSE", `${target}/LICENSE`);
+  fs.copySync("THIRD_PARTY_NOTICES.md", `${target}/THIRD_PARTY_NOTICES.md`);
 
   // Use minified versions of React. The development versions contain extra checks and validations, which gives better error messages when developing, but are slower.
   replaceInFileSync({
@@ -53,11 +63,23 @@
     ]
   });
 
+  // The Agent needs its backend, which store users do not have: switch it off unless asked to keep it.
+  if (process.env.ORGLYST_AGENT !== "on") {
+    const agentOff = replaceInFileSync({
+      files: `${target}/shared/features.js`,
+      from: "export const AGENT_ENABLED = true;",
+      to: "export const AGENT_ENABLED = false;"
+    });
+    if (!agentOff.some(result => result.hasChanged)) {
+      throw new Error("Could not switch the Agent off in shared/features.js; the release build stops here.");
+    }
+  }
+
   if (process.env.ENVIRONMENT_TYPE == "BETA") {
     replaceInFileSync({
       files: target + "/manifest.json",
-      from: '"name": "Salesforce Inspector Reloaded",',
-      to: '"name": "Salesforce Inspector Reloaded BETA",'
+      from: '"name": "Orglyst",',
+      to: '"name": "Orglyst BETA",'
     });
   }
 
@@ -69,7 +91,8 @@
   const betaSuffix = process.env.ENVIRONMENT_TYPE == "BETA" ? "-beta" : "";
   const defaultZipName = `target/${browserType}/${browserType}-release-build-v${version}${betaSuffix}.zip`;
 
-  zipdir(`target/${browserType}/dist`, {saveTo: process.env.ZIP_FILE_NAME || defaultZipName}, err => {
+  // The stores want manifest.json at the root of the zip, so the zip holds the package folder's contents.
+  zipdir(target, {saveTo: process.env.ZIP_FILE_NAME || defaultZipName}, err => {
     if (err) {
       process.exitCode = 1;
       console.error(err);

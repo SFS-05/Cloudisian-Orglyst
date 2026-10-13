@@ -105,7 +105,13 @@ function agentAuthorizeUrl(value) {
     return null;
   }
 }
-chrome.action.onClicked.addListener(() => {
+chrome.action.onClicked.addListener(tab => {
+  // Orglyst only reads Salesforce tabs (host permissions), so a tab without a URL is some other
+  // site: show how to get started instead of doing nothing.
+  if (!tab?.url) {
+    chrome.tabs.create({url: chrome.runtime.getURL("welcome.html")});
+    return;
+  }
   chrome.runtime.sendMessage({
     msg: "shortcut_pressed", sfHost, command: "open-popup"
   });
@@ -141,9 +147,7 @@ chrome.commands?.onCommand.addListener((command) => {
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === "install") {
-    chrome.tabs.create({
-      url: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/welcome/"
-    });
+    chrome.tabs.create({url: chrome.runtime.getURL("welcome.html")});
   } else if (details.reason === "update" && details.previousVersion?.startsWith("2.0")) {
     //TODO delete clearSobjectsListCache after 2.0.1 release, only for upgrade from 2.0.0 to 2.0.1
     await clearSobjectsListCache();
@@ -165,4 +169,4 @@ async function clearSobjectsListCache() {
     console.error("Error clearing sobjectsList cache on update:", e);
   }
 }
-chrome.runtime.setUninstallURL("https://forms.gle/y7LbTNsFqEqSrtyc6");
+

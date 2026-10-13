@@ -56,6 +56,7 @@ test.describe("Options", () => {
       });
 
       await initOptionsPage(page, extensionId);
+      await expect(page).toHaveTitle("Orglyst Settings");
 
       // Wait for root element to exist
       await page.waitForSelector("#root", {timeout: 1000});

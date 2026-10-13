@@ -500,19 +500,26 @@ test.describe("Popup", () => {
       // Wait for footer to load
       await page.frameLocator(".insext-popup").locator("#footer").waitFor({timeout: 1000});
 
-      // Verify footer link exists (release-note is in footer)
-      await expect(page.frameLocator(".insext-popup").locator("#footer a[href*='release-note']")).toBeVisible();
+      // What's new (Orglyst's own help page) and the API version on the left.
+      const popup = page.frameLocator(".insext-popup");
+      await expect(popup.locator("#footer a.sfi-footer__version")).toHaveAttribute("href", "welcome.html#whats-new");
+      await expect(popup.getByLabel("Salesforce API version")).toBeVisible();
 
-      const donateContainer = page.frameLocator(".insext-popup").locator("div[title='Donate']");
-      await expect(donateContainer).toBeVisible({timeout: 1000});
-      const donateLink = donateContainer.locator("a[href*='donate']");
-      await expect(donateLink).toBeAttached({timeout: 1000});
+      // Docs and Settings on the right; no shortcut or donate links any more.
+      const footer = popup.locator("footer.sfi-footer");
+      await expect(footer.getByRole("link", {name: "Docs"})).toHaveAttribute("href", "welcome.html");
+      await expect(footer.getByRole("link", {name: "Docs"})).toHaveAttribute("target", "_blank");
+      await expect(popup.locator("a[href*='tprouvot'], a[href*='Salesforce-Inspector-reloaded']")).toHaveCount(0);
+      await expect(footer.getByRole("link", {name: "Settings"})).toHaveAttribute("href", /^options\.html\?/);
+      await expect(footer.locator("a[href*='donate'], a[href*='shortcuts']")).toHaveCount(0);
+    });
 
-      // Documentation locate by parent div title attribute
-      const docContainer = page.frameLocator(".insext-popup").locator("div[title='Documentation']");
-      await expect(docContainer).toBeVisible({timeout: 1000});
-      const docLink = docContainer.locator("a[href*='Salesforce-Inspector-reloaded']");
-      await expect(docLink).toBeAttached({timeout: 1000});
+    test("Help page: getting started, the installed version and privacy", async ({page, extensionId}) => {
+      await page.goto(`chrome-extension://${extensionId}/welcome.html`);
+      await expect(page.getByRole("heading", {name: "Orglyst works inside Salesforce"})).toBeVisible();
+      await expect(page.locator("#version")).toHaveText(/^v\d/);
+      await expect(page.locator("#whats-new")).toBeVisible();
+      await expect(page.getByRole("heading", {name: "Your data"})).toBeVisible();
     });
   });
 

@@ -1,3 +1,4 @@
+/* eslint-disable camelcase -- the Agent backend API speaks snake_case JSON. */
 import {describe, test} from "node:test";
 import assert from "node:assert/strict";
 import {AgentClient, AgentConnectionError, backendBaseUrl, markdownBlocks, waitForSignIn} from "../../addon/shared/index.js";
@@ -82,7 +83,10 @@ describe("Agent client (popup chat)", () => {
     assert.deepEqual(blocks[0], {type: "paragraph", parts: [{strong: "Setup changes"}]});
     assert.equal(blocks[1].type, "list");
     assert.deepEqual(blocks[1].items[0], [{text: "10:42 · Flows: Changed flow <b>X</b>"}], "markup stays text");
-    assert.deepEqual(blocks[1].items[1], [{text: "09:31 · Manage Users"}]);
+    assert.deepEqual(blocks[1].items[1], [{text: "09:31 · "}, {code: "Manage Users"}]);
     assert.deepEqual(blocks[2], {type: "paragraph", parts: [{text: "Done."}]});
+    // A query the Agent wrote stays one code part, markup and all, never HTML.
+    assert.deepEqual(markdownBlocks("`SELECT Id FROM Account WHERE Name = '<b>'`")[0].parts,
+      [{code: "SELECT Id FROM Account WHERE Name = '<b>'"}]);
   });
 });

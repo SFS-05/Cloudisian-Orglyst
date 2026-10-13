@@ -250,21 +250,6 @@ input {
   width: 100%;
 }
 
-input.api-input {
-  width: 34px;
-  font-size: inherit;
-  border: none;
-  background: transparent;
-  border-radius: 4px;
-  transition: background var(--sfir-t-fast) var(--sfir-ease);
-}
-
-input.api-input:hover,
-input.api-input:focus {
-  background: rgba(255, 255, 255, .16);
-  outline: none;
-}
-
 .page-button {
   width: 100%;
 }
@@ -560,11 +545,6 @@ input.api-input:focus {
 #showStdPageDetailsBtn.loading {
   animation: bg-load 1s cubic-bezier(0.5, 0.4, 0.5, 0.6) infinite;
   border-radius: var(--sfir-radius-sm);
-}
-
-.footer-small-text {
-  font-size: var(--sfir-font-xs);
-  color: var(--sfir-text-secondary);
 }
 
 
@@ -1440,13 +1420,162 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 }
 
 
-/* ---------- footer ------------------------------------------------------ */
+/* ---------- footer: what's new · API version | Docs · Settings ---------- */
 
-.footer-small-text {
-  font-size: .6rem;
-  font-weight: 600;
-  letter-spacing: .04em;
+.sfi-footer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .4rem .6rem .4rem .75rem;
+  background: linear-gradient(180deg, var(--sfir-n-25) 0%, var(--sfir-n-50) 100%);
+  border-top: 1px solid var(--sfir-border-color);
+}
+
+/* A faint brand rail, echoing the header's. */
+.sfi-footer::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(66, 167, 216, .45) 30%, rgba(90, 209, 232, .45) 70%, transparent);
+  pointer-events: none;
+}
+
+.sfi-footer__meta,
+.sfi-footer__actions {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-width: 0;
+}
+
+.sfi-footer__version {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  height: 1.5rem;
+  padding: 0 .55rem;
+  border: 1px solid var(--sfir-brand-90);
+  border-radius: 999px;
+  background: var(--sfir-brand-95);
+  color: var(--sfir-brand-40);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  text-decoration: none;
+  transition: background var(--sfir-t-fast) var(--sfir-ease), border-color var(--sfir-t-fast) var(--sfir-ease);
+}
+
+.sfi-footer__version:hover,
+.sfi-footer__version:focus-visible {
+  border-color: var(--sfir-brand-70);
+  background: var(--sfir-brand-90);
+  color: var(--sfir-brand-30);
+  text-decoration: none;
+}
+
+.sfi-footer__dot {
+  width: .375rem;
+  height: .375rem;
+  border-radius: 50%;
+  background: var(--sfir-brand-60);
+  box-shadow: 0 0 0 2px rgba(66, 167, 216, .22);
+}
+
+.sfi-footer__api {
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  height: 1.5rem;
+  margin: 0;
+  padding: 0 .2rem 0 .5rem;
+  border: 1px solid var(--sfir-border-color);
+  border-radius: 999px;
+  background: var(--sfir-n-0);
+  cursor: text;
+  transition: border-color var(--sfir-t-fast) var(--sfir-ease), box-shadow var(--sfir-t-fast) var(--sfir-ease);
+}
+
+.sfi-footer__api:hover {
+  border-color: var(--sfir-n-300);
+}
+
+.sfi-footer__api:focus-within {
+  border-color: var(--sfir-brand-60);
+  box-shadow: 0 0 0 3px rgba(66, 167, 216, .18);
+}
+
+.sfi-footer__api-label {
   color: var(--sfir-n-400);
+  font-size: .6rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.sfi-footer input.api-input {
+  width: 2.1rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sfir-n-700);
+  font-size: .72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  -moz-appearance: textfield;
+}
+
+.sfi-footer input.api-input::-webkit-outer-spin-button,
+.sfi-footer input.api-input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.sfi-footer input.api-input:hover,
+.sfi-footer input.api-input:focus {
+  background: transparent;
+  outline: none;
+}
+
+.sfi-footer__button {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  height: 1.75rem;
+  padding: 0 .55rem;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  color: var(--sfir-n-600);
+  font-size: .72rem;
+  font-weight: 650;
+  text-decoration: none;
+  transition: background var(--sfir-t-fast) var(--sfir-ease), color var(--sfir-t-fast) var(--sfir-ease),
+    border-color var(--sfir-t-fast) var(--sfir-ease);
+}
+
+.sfi-footer__button:hover,
+.sfi-footer__button:focus-visible {
+  border-color: var(--sfir-brand-90);
+  background: var(--sfir-brand-95);
+  color: var(--sfir-brand-40);
+  text-decoration: none;
+}
+
+.sfi-footer__button:focus-visible,
+.sfi-footer__version:focus-visible {
+  outline: 2px solid var(--sfir-brand-60);
+  outline-offset: 1px;
+}
+
+.sfi-footer__icon {
+  width: .875rem;
+  height: .875rem;
+  fill: currentColor;
 }
 
 
@@ -2174,6 +2303,18 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 .sfi-md p { margin: 0 0 .3rem; overflow-wrap: anywhere; }
 .sfi-md ul { margin: 0 0 .3rem; padding-left: 1rem; list-style: disc; }
 .sfi-md li { overflow-wrap: anywhere; }
+/* A query or name the Agent wrote: monospace, selectable, wraps instead of overflowing. */
+.sfi-md .sfi-md__code {
+  display: inline;
+  padding: .05rem .3rem;
+  border: 1px solid var(--sfir-border-color);
+  border-radius: 4px;
+  background: var(--sfir-n-50);
+  color: var(--sfir-brand-30);
+  font: 500 .72rem/1.5 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .sfi-answer__evidence summary { cursor: pointer; font-size: .64rem; color: var(--sfi-accent); }
 .sfi-answer__evidence ul { margin: .2rem 0 0; padding-left: 1rem; font-size: .64rem; }
 .sfi-answer__evidence small { color: var(--sfi-muted); }
@@ -2199,6 +2340,8 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 
 /* ---- quick actions: eight tiles, the same every time ---- */
 .sfi-tiles-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .3rem; }
+/* Six tiles (builds without the Agent): two full rows of three. */
+.sfi-tiles-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sfi-tile-action {
   display: grid;
   justify-items: center;

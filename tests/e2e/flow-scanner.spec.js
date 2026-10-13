@@ -268,22 +268,30 @@ test.describe("Flow Scanner", () => {
     expect(hasFlowData).toBe(true);
   });
 
-  test.skip("Error Handling - Missing Parameters", async ({page, extensionId}) => {
-    // Skip this test as it requires specific error handling that may not work in test environment
-    // The error occurs during initialization before React renders
-    await initFlowScannerPage(page, extensionId, mockHost);
+  test("Without a flow, says how to open one", async ({page, extensionId}) => {
+    await page.goto(`chrome-extension://${extensionId}/flow-scanner.html?host=${mockHost}`);
+    await expect(page.getByRole("heading", {name: "Flow Scanner"})).toBeVisible();
+    await expect(page.getByText("Flow Scanner checks one flow.")).toBeVisible();
+    await expect(page.getByRole("link", {name: "See every flow in Flow Intelligence"})).toHaveAttribute("href", `flow-intelligence.html?host=${mockHost}`);
+  });
 
-    // Wait for error to appear - check for error text anywhere on page
-    await page.waitForFunction(
-      () => {
-        const bodyText = document.body.textContent || "";
-        return bodyText.includes("Missing required") || bodyText.includes("Error Occurred");
-      },
-      {timeout: 15000}
-    );
-
-    // Verify error message about missing parameters
-    await expect(page.locator("text=Missing required parameters").first()).toBeVisible({timeout: 5000});
+  test("A flow description is shown as text, never as HTML", async ({page, extensionId}) => {
+    // The description is written by anyone who can edit the flow: markup in it must stay text.
+    const description = "First line\n<b id=\"injected\">Bold</b><img id=\"injected-img\" src=\"x\">";
+    await page.route("**/tooling/composite**", async route => {
+      const body = route.request().postDataJSON();
+      await route.fulfill({status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({compositeResponse: body.compositeRequest.map(req => ({referenceId: req.referenceId,
+          httpStatusCode: 200,
+          body: {records: req.referenceId === "flow"
+            ? [{Id: TEST_CONSTANTS.flowId, Metadata: {apiVersion: 58, label: "Test Flow", processType: "Flow", status: "Active", description}}]
+            : [{Id: TEST_CONSTANTS.flowId, VersionNumber: 1, Status: "Active"}]}}))})});
+    });
+    await initFlowScannerPage(page, extensionId, mockHost, TEST_CONSTANTS.flowDefId, TEST_CONSTANTS.flowId);
+    const shown = page.locator(".flow-description");
+    await expect(shown).toContainText("<b id=\"injected\">Bold</b>");
+    await expect(page.locator("#injected, #injected-img")).toHaveCount(0);
   });
 
   test.skip("Retry After Error", async ({page, extensionId}) => {

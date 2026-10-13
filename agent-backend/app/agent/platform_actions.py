@@ -145,14 +145,15 @@ class PlatformActions(SalesforceWorkflows):
         kind = (routed.action.platform_kind if routed.action else None) or ""
         capability = CAPABILITY_NAMES.get(kind, "this Setup operation")
         unavailable = (
-            "I can manage Salesforce records through the active SObject MCP server, but "
-            f"{capability} is not currently exposed by the connected Salesforce MCP capabilities."
+            f"I can't do {capability} from here yet. The Agent reads your org and can create, "
+            "update or delete records with your confirmation, but not this Setup change."
         )
         if not self.platform_available or not self.executor.registry.has(DISCOVER_TOOL):
             outcome.failure = FailureKind.PLATFORM_ACTION_UNAVAILABLE
             outcome.status = "unavailable"
             outcome.lead = unavailable
-            outcome.body = "The Salesforce platform MCP server (Headless 360) is not connected."
+            route = MANUAL_ROUTE.get(kind, "Salesforce Setup")
+            outcome.body = f"Do it in {route}. Nothing was changed."
             return PlanResult(None, outcome)
         run = _Run(context, connection, request_id, ExecutionBudget(4, 6), outcome)
         goal = GOALS.get(kind, question)

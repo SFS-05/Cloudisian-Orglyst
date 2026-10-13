@@ -1,6 +1,6 @@
 /* global React ReactDOM */
 import {sfConn, apiVersion, defaultApiVersion} from "./inspector.js";
-import {nullToEmptyString, getLatestApiVersionFromOrg, Constants, UserInfoModel, createSpinForMethod, DataCache, applyProductionStyling} from "./utils.js";
+import {nullToEmptyString, getLatestApiVersionFromOrg, Constants, UserInfoModel, createSpinForMethod, DataCache, applyProductionStyling, getRedirectUri} from "./utils.js";
 import {getFlowScannerRules, FLOW_SCANNER_RULES_STORAGE_KEY} from "./flow-scanner-rules.js";
 /* global initButton, lightningflowscanner */
 import {DescribeInfo} from "./data-load.js";
@@ -9,6 +9,10 @@ import Tooltip from "./components/Tooltip.js";
 import ColorPicker from "./components/ColorPicker.js";
 import {PageHeader} from "./components/PageHeader.js";
 import {AgentClient, AgentConnectionError, BACKEND_URL_KEY} from "./shared/agent-client.js";
+import {AGENT_ENABLED} from "./shared/features.js";
+
+// The Orglyst Agent's own settings, hidden in builds without the Agent.
+const AGENT_OPTION_KEYS = new Set(["agentConnection", "agentBackendUrl", "agentAppUrl"]);
 import {summarizeBrowserData, clearBrowserData, snapshotSummary, clearSnapshots, settingsForExport, settingsForImport} from "./shared/browser-data.js";
 import {NativeIDBStore} from "./shared/idb.js";
 import {SNAPSHOT_DB} from "./shared/change-tracking.js";
@@ -95,7 +99,7 @@ class OptionsTabSelector extends React.Component {
                 {label: "Intelligence", name: "intelligence"},
                 {label: "Monitor", name: "monitor"},
                 {label: "Agent", name: "agent"}
-              ]}
+              ].filter(box => box.name !== "agent" || AGENT_ENABLED)}
           },
           {option: ArrowButtonOption, props: {key: "popupArrow", search: "popup button arrow tab orientation position vertical horizontal"}},
           {option: Option, props: {type: "toggle", title: "Popup height follows the window", key: "popupHeighDynamictMode", default: false, tooltip: "When enabled, the popup uses the window's height instead of its fixed height."}},
@@ -177,10 +181,14 @@ class OptionsTabSelector extends React.Component {
         id: "agent",
         aliases: ["contextual-ai"],
         group: "Orglyst",
-        tabTitle: "AI & Agent",
-        title: "AI & Agent",
-        description: "The Orglyst Agent, and the Salesforce Prompt Templates the AI features use in this org. Every non-AI feature works without them.",
-        descriptionTooltip: "The Agent signs in to Salesforce itself; this browser's Salesforce session is never sent to it. Prompt templates run in your org (Agentforce / Einstein) on bounded, verified evidence.",
+        tabTitle: AGENT_ENABLED ? "AI & Agent" : "AI",
+        title: AGENT_ENABLED ? "AI & Agent" : "AI",
+        description: AGENT_ENABLED
+          ? "The Orglyst Agent, and the Salesforce Prompt Templates the AI features use in this org. Every non-AI feature works without them."
+          : "The Salesforce Prompt Templates the AI features use in this org. Every non-AI feature works without them.",
+        descriptionTooltip: AGENT_ENABLED
+          ? "The Agent signs in to Salesforce itself; this browser's Salesforce session is never sent to it. Prompt templates run in your org (Agentforce / Einstein) on bounded, verified evidence."
+          : "Prompt templates run in your org (Agentforce / Einstein) on bounded, verified evidence.",
         content: [
           {option: AgentConnectionOption, props: {key: "agentConnection", search: "agent connection test backend cors extension origins chat"}},
           {option: Option,
@@ -209,7 +217,7 @@ class OptionsTabSelector extends React.Component {
           {option: Option, props: {type: "text", title: "Debug log analysis template (Logs)", key: this.sfHost + "_debugLogAgentForcePrompt", default: Constants.PromptTemplateDebugLog, search: "agentforce prompt template debug log", tooltip: "Developer name of the prompt template to use for Debug Log Analysis"}},
           {option: Option, props: {type: "text", title: "Formula helper template (Inspect)", key: this.sfHost + "_formulaAgentForcePrompt", default: "FormulaHelper", search: "agentforce prompt template formula", tooltip: "Developer name of the prompt template to use for Formula Field Analysis in the Inspect page"}},
           {option: Option, props: {type: "toggle", title: "Agentforce Helper on formula fields (Inspect)", key: "showAgentforceHelperInspect", default: true, tooltip: "When enabled, shows the 'Agentforce Helper' link in the field actions menu for calculated/formula fields."}}
-        ]
+        ].filter(item => AGENT_ENABLED || !AGENT_OPTION_KEYS.has(item.props.key))
       },
       {
         id: "privacy",
@@ -435,6 +443,8 @@ class OptionsTabSelector extends React.Component {
               placeholder: "Consumer Key",
               key: this.sfHost + Constants.CLIENT_ID,
               inputSize: "5",
+              tooltip: "For orgs with API Access Control. Your admin creates a connected app (or External Client App) with PKCE and the callback URL "
+                + getRedirectUri("data-export.html") + ", then you paste its Consumer Key here. Generate Access Token then appears in Utilities.",
               actionButton: {
                 label: "Delete Token",
                 title: "Delete the connected app generated token",

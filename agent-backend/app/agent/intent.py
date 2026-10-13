@@ -8,11 +8,12 @@ for a genuinely ambiguous question, and only to choose between two labels.
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Literal
 
 from app.agent.action_intents import ActionRequest, platform_request, record_request
+from app.agent.inventory import QUERY_WRITE, InventoryRequest, inventory_request, strip_context
 from app.agent.metadata_intents import MetadataRequest, metadata_request
 
 
@@ -38,6 +39,9 @@ class Intent(StrEnum):
     # has access: answered by fixed, read-only queries, never by the model's choice.
     SALESFORCE_CHANGES = "SALESFORCE_CHANGES"
     SALESFORCE_ACCESS = "SALESFORCE_ACCESS"
+    # Org components by kind or name (flows, Apex, permission sets, reports...):
+    # fixed, read-only queries (app/agent/inventory.py).
+    SALESFORCE_INVENTORY = "SALESFORCE_INVENTORY"
 
 
 MUTATING_INTENTS = frozenset(
@@ -72,6 +76,8 @@ class RoutedIntent:
     comparison: tuple[str, str, str] | None = None
     # The raw shape of a metadata request (object / fields to create).
     metadata: MetadataRequest | None = None
+    # Which org components to list, count or find by name.
+    inventory: InventoryRequest | None = None
 
     @property
     def requires_salesforce(self) -> bool:
@@ -473,10 +479,17 @@ class SalesforceIntentRouter:
         known_objects: Mapping[str, str] | None = None,
     ) -> RoutedIntent:
         focus = focus or ConversationFocus()
-        raw = " ".join(question.split())
-        lower = _normalize(question)
+        # The popup may append the page the user is on ("(Context: I am looking at the
+        # Account record 001... in Salesforce.)"). The question is routed on its own words;
+        # the page only says what "this" / "it" means.
+        full = " ".join(question.split())
+        whole = _normalize(question)
+        raw = strip_context(full)
+        lower = _normalize(raw)
         objects = find_objects(lower, known_objects)
         pronoun = bool(_PRONOUN.search(lower))
+        if pronoun and not objects and len(whole) > len(lower):
+            objects = find_objects(whole[len(lower) :], known_objects)
         in_salesforce_conversation = focus.last_intent not in {None, Intent.GENERAL}
 
         if _GREETING.search(lower) and not objects:
@@ -495,6 +508,22 @@ class SalesforceIntentRouter:
         ):
             return RoutedIntent(Intent.GENERAL)
 
+        # "Write a query for ...": SOQL for a component or an object, never a Setup change
+        # ("write ... flow" is not "build a flow"). Without a subject, the model writes it.
+        if QUERY_WRITE.search(lower):
+            asked = inventory_request(whole, full)
+            if asked is not None:
+                return RoutedIntent(Intent.SALESFORCE_INVENTORY, inventory=asked)
+            if objects:
+                return RoutedIntent(
+                    Intent.SALESFORCE_RECORD_QUERY,
+                    object=objects[0],
+                    limit=_limit(lower),
+                    filter=_filter(lower),
+                    comparison=_comparison(lower),
+                )
+            return RoutedIntent(Intent.GENERAL)
+
         # Changes first: a create/update/delete must never fall into a read path.
         changed = self._route_change(raw, focus, known_objects)
         if changed is not None:
@@ -506,6 +535,13 @@ class SalesforceIntentRouter:
             return access
         if _CHANGES.search(lower):
             return RoutedIntent(Intent.SALESFORCE_CHANGES, filter=_change_focus(lower))
+
+        # "Which flows are active?", "Is there a flow named X?": fixed component queries.
+        inventory = inventory_request(whole, full)
+        if inventory is not None:
+            if objects:
+                inventory = replace(inventory, object=objects[0])
+            return RoutedIntent(Intent.SALESFORCE_INVENTORY, inventory=inventory)
 
         # Flow, Apex, permissions, identity: bounded model tool loop.
         if _OTHER_CUES.search(lower) and not re.search(r"\bfields?\b", lower):

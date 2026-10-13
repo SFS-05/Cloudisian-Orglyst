@@ -11,6 +11,7 @@
 import {INTELLIGENCE_FEATURES, extensionLink, contextSubjects, agentLink} from "../shared/command-catalog.js";
 import {PAGE_KINDS, detectPageContext} from "../shared/page-context.js";
 import {Icon} from "./PopupIcons.js";
+import {AGENT_ENABLED} from "../shared/features.js";
 import {risksFor} from "./popup-services.js";
 
 const h = React.createElement;
@@ -25,7 +26,7 @@ const ICONS = Object.freeze({
 });
 
 /** The subject-specific link a capability offers for the open page, if any. */
-export function contextLinkFor(featureId, context, host, agentUrl) {
+export function contextLinkFor(featureId, context, host, agentUrl, agent = AGENT_ENABLED) {
   const {objectApiName, qualifiedField} = contextSubjects(context);
   const kind = context?.kind;
   const component = kind === PAGE_KINDS.FIELD && qualifiedField ? {type: "CustomField", q: qualifiedField, name: qualifiedField}
@@ -54,7 +55,7 @@ export function contextLinkFor(featureId, context, host, agentUrl) {
       return component ? {label: `Dependencies of ${component.name}`,
         href: extensionLink("metadata-360", {type: component.type, q: component.q, tab: "Dependencies"}, host)} : null;
     case "ai-explain":
-      return kind && kind !== PAGE_KINDS.HOME ? {label: "Ask the Agent about this page",
+      return agent && kind && kind !== PAGE_KINDS.HOME ? {label: "Ask the Agent about this page",
         href: agentLink("Explain what I am looking at in Salesforce.", agentUrl),
         newTab: true} : null;
     default:

@@ -733,12 +733,19 @@ class AgentRuntime:
                 "does not prove its semantics."
             )
         final_status: Literal["complete", "partial", "clarification", "unavailable"]
-        if clarified:
+        if clarified and any(trace.status not in {"success", "partial"} for trace in traces):
+            # A Salesforce read failed: say so (the reason is in the limitations), rather
+            # than asking the user to rephrase a question that was fine.
+            answer = (
+                "I couldn't complete the Salesforce lookup for this question; "
+                "the reason is below. Try again, or ask it a little differently."
+            )
+            final_status = "unavailable"
+        elif clarified:
             # Unvalidated no-evidence model prose is not published as Salesforce fact.
             answer = (
-                "Please specify the Account name or record ID, "
-                "object/field, and what you want to inspect. "
-                "For top Accounts, specify the ranking field."
+                "Could you be a bit more specific? Name the object, field, record or "
+                "component (for example a flow or permission set) you mean."
             )
             final_status = "clarification"
         elif inferred:

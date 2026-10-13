@@ -13,6 +13,7 @@
 import {investigationsFor, loadEngines, localList} from "./popup-services.js";
 import {detectPageContext} from "../shared/page-context.js";
 import {Icon, AgentOrb} from "./PopupIcons.js";
+import {AGENT_ENABLED} from "../shared/features.js";
 
 const h = React.createElement;
 const STEP_MARK = {done: "✓", running: "…", pending: "○", failed: "!", skipped: "–"};
@@ -160,7 +161,7 @@ export default class InvestigationCenter extends React.Component {
   renderInvestigation(investigation, {live}) {
     const result = investigation.result;
     const saved = investigation.id && this.isSaved(investigation.id);
-    const finished = !live || ["complete", "partial", "failed", "agent"].includes(investigation.status);
+    const finished = !live || ["complete", "partial", "failed", "agent", "unanswered"].includes(investigation.status);
     return h("article", {className: `sfi-inv sfi-inv--${investigation.status || "running"}`, "aria-label": "Investigation"},
       h("h3", {className: "sfi-inv__question"}, investigation.question),
       !live && investigation.at ? h("p", {className: "sfi-x__meta"}, `Investigated ${timeAgo(investigation.at)}${investigation.saved || saved ? " · saved" : ""}`) : null,
@@ -189,7 +190,8 @@ export default class InvestigationCenter extends React.Component {
           className: `sfi-secondary${saved ? " is-on" : ""}`,
           "aria-pressed": saved ? "true" : "false",
           onClick: () => this.toggleSave(investigation)}, saved ? "Saved" : "Save investigation") : null,
-        h("button", {type: "button", className: "sfi-secondary", onClick: () => this.askAgent(investigation)}, h(AgentOrb, {size: "xs"}), "Ask the Agent"),
+        AGENT_ENABLED ? h("button", {type: "button", className: "sfi-secondary", onClick: () => this.askAgent(investigation)}, h(AgentOrb, {size: "xs"}), "Ask the Agent")
+        : null,
         !live ? h("button", {type: "button", className: "sfi-secondary", onClick: () => this.setState({question: investigation.question}, () => this.run())}, "Run again")
         : null,
         !live ? h("button", {type: "button", className: "sfi-link-button", onClick: () => this.remove(investigation)}, "Delete") : null) : null);
@@ -207,7 +209,7 @@ export default class InvestigationCenter extends React.Component {
       const params = new URLSearchParams({host: this.props.sfHost, ...item.href.params});
       return h("a", {key: index, className: "sfi-chip", href: `${item.href.page}.html?${params}`, target: this.props.linkTarget, rel: "noopener"}, item.label);
     }
-    if (item.agent) return h("button", {key: index, type: "button", className: "sfi-chip", onClick: () => this.askAgent(investigation)}, item.label);
+    if (item.agent && AGENT_ENABLED) return h("button", {key: index, type: "button", className: "sfi-chip", onClick: () => this.askAgent(investigation)}, item.label);
     return null;
   }
 

@@ -451,7 +451,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("uses the Setup inventory to find installed and template flows missing from Tooling", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     await expect(page.getByText(/63 Flows retrieved/)).toBeVisible();
     const diagnostics = page.locator(".flow-intelligence__diagnostics");
     await expect(diagnostics).toContainText("Selected source: FlowDefinitionView (Salesforce Setup inventory)");
@@ -515,6 +515,9 @@ test.describe("Flow Intelligence", () => {
 
   test("loads the production query path, searches, and renders evidence-backed analysis", async ({page, extensionId}) => {
     const pageErrors = await openPage(page, extensionId);
+    // The discovery report is a troubleshooting view: only with ?debug=1, never on the normal page.
+    await expect(page.locator(".flow-intelligence__freshness")).toBeVisible();
+    await expect(page.locator(".flow-intelligence__diagnostics")).toHaveCount(0);
     await searchAndSelect(page, "Test_Flow", "Test Flow");
     await expect(page.getByRole("link", {name: "Open in Salesforce"})).toHaveAttribute("href",
       `https://${mockHost}/lightning/setup/Flows/page?address=%2F${flowDefId}`);
@@ -618,7 +621,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("Metadata API expands one-Flow Tooling discovery and selected metadata loads on demand", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     const diagnostics = page.locator(".flow-intelligence__diagnostics");
     await expect(page.getByText(/63 Flows retrieved/)).toBeVisible();
     await expect(diagnostics).toContainText("Selected source: Metadata API");
@@ -673,7 +676,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("shows a search-specific no-match state", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     await page.getByPlaceholder("Search flows...").fill("  Does   Not Exist  ");
     await expect(page.getByText('No Flows match "Does Not Exist".')).toBeVisible();
     const diagnostics = page.locator(".flow-intelligence__diagnostics");
@@ -686,7 +689,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("keeps discovery diagnostics visible while loading", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     try {
       await expect(page.getByText("Loading Flows from Salesforce...", {exact: true}).first()).toBeVisible();
       await expect(page.locator(".flow-intelligence__diagnostics")).toContainText("LOADING");
@@ -699,7 +702,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("reports discovery with no searchable records instead of a search miss", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     await page.getByPlaceholder("Search flows...").fill("Cancel Order");
     await expect(page.getByText("Flow discovery returned no searchable records.", {exact: true})).toBeVisible();
     const diagnostics = page.locator(".flow-intelligence__diagnostics");
@@ -710,7 +713,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("shows cache freshness and Refresh Flows performs a new Salesforce discovery", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     await expect(page.getByText("Live Salesforce", {exact: true})).toBeVisible();
     await expect(page.getByText(/63 Flows retrieved less than a minute ago/)).toBeVisible();
     const diagnostics = page.locator(".flow-intelligence__diagnostics");
@@ -753,7 +756,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("shows an API failure state and retries the complete Flow discovery", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     await expect(page.getByRole("heading", {name: "Unable to load Flows from Salesforce."})).toBeVisible();
     const diagnostics = page.locator(".flow-intelligence__diagnostics");
     await expect(diagnostics).toContainText("ERROR");
@@ -768,7 +771,7 @@ test.describe("Flow Intelligence", () => {
   });
 
   test("renders the distinct zero-flow state", async ({page, extensionId}) => {
-    const pageErrors = await openPage(page, extensionId);
+    const pageErrors = await openPage(page, extensionId, "&debug=1");
     await expect(page.getByText("No Flows are available to this user.", {exact: true}).first()).toBeVisible();
     await expect(page.getByPlaceholder("Search flows...")).toBeEnabled();
     const diagnostics = page.locator(".flow-intelligence__diagnostics");

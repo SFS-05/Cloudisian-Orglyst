@@ -468,25 +468,33 @@ class MCPFlowTool(Tool[FlowLookupInput, MCPOutput]):
             raise AuthorizationError()
         scope.context.require_tenant(self.connection.tenant_id)
         term = _flow_term(arguments.flow_name)
-        literal = _soql_literal(term)
-        api_name = _soql_literal("".join(part for part in term.split() if part))
-        query = (
-            "SELECT DurableId, LatestVersionId, ApiName, Label, ProcessType, "
-            "VersionNumber, IsActive, ManageableState FROM FlowDefinitionView "
-            f"WHERE Label = '{literal}' OR ApiName = '{api_name}' LIMIT 5"
-        )
-        values: dict[str, JsonValue] = {"q": query}
-        validate_arguments(self.remote, values)
-        remote_result = await self.client.call(
-            scope.context,
-            self.connection,
-            self.url,
-            self.remote,
-            cast(dict[str, object], values),
-        )
-        output = normalize(remote_result, scope, self.server, self.remote.name, values)
-        if output.status not in {ToolStatus.SUCCESS, ToolStatus.PARTIAL}:
-            return output
+        # FlowDefinitionView refuses OR ("Disjunctions not supported"): the label first,
+        # then the API name a label usually becomes ("Add Case Comment" -> Add_Case_Comment).
+        conditions = [f"Label = '{_soql_literal(term)}'"]
+        api_name = "_".join(part for part in re.split(r"[^A-Za-z0-9_]+", term) if part)
+        if api_name and api_name != term:
+            conditions.append(f"ApiName = '{_soql_literal(api_name)}'")
+        for condition in conditions:
+            values: dict[str, JsonValue] = {
+                "q": (
+                    "SELECT DurableId, LatestVersionId, ApiName, Label, ProcessType, "
+                    "VersionNumber, IsActive, ManageableState FROM FlowDefinitionView "
+                    f"WHERE {condition} LIMIT 5"
+                )
+            }
+            validate_arguments(self.remote, values)
+            remote_result = await self.client.call(
+                scope.context,
+                self.connection,
+                self.url,
+                self.remote,
+                cast(dict[str, object], values),
+            )
+            output = normalize(remote_result, scope, self.server, self.remote.name, values)
+            if output.status not in {ToolStatus.SUCCESS, ToolStatus.PARTIAL}:
+                return output
+            if _flow_records(output.result):
+                break
 
         records = _flow_records(output.result)
         evidence = list(output.evidence)

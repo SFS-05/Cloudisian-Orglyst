@@ -75,6 +75,41 @@ export function orgOrigin(hostname) {
   return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.salesforce\.(?:com|mil)$/.test(host) ? `https://${host}` : null;
 }
 
+// The parts of an object list and a describe the Agent reads (the backend's compact_describe
+// keeps the same); the rest (URLs, layouts, scopes...) is dropped here, so a large org's
+// answers stay small on the way to the backend.
+const LIST_KEYS = ["name", "label", "custom", "queryable"];
+const OBJECT_KEYS = ["name", "label", "labelPlural", "custom", "keyPrefix", "queryable", "createable", "updateable"];
+const FIELD_KEYS = ["name", "label", "type", "referenceTo", "relationshipName", "custom", "nillable", "createable",
+  "updateable", "defaultedOnCreate", "filterable", "sortable", "length", "calculated"];
+const CHILD_KEYS = ["childSObject", "field", "relationshipName"];
+
+function pick(item, keys) {
+  const kept = {};
+  for (const key of keys) if (plainObject(item) && key in item) kept[key] = item[key];
+  return kept;
+}
+
+/** Salesforce's answer, trimmed to what the Agent uses (object lists and describes only). */
+export function compactForAgent(path, body) {
+  if (!plainObject(body)) return body;
+  if (new RegExp(`^${VERSION}/sobjects$`).test(path) && Array.isArray(body.sobjects)) {
+    return {sobjects: body.sobjects.filter(plainObject).map(item => pick(item, LIST_KEYS))};
+  }
+  if (new RegExp(`^${VERSION}/sobjects/${NAME}/describe$`).test(path)) {
+    const fields = (Array.isArray(body.fields) ? body.fields : []).filter(plainObject).map(field => {
+      const entry = pick(field, FIELD_KEYS);
+      if (Array.isArray(field.picklistValues) && field.picklistValues.length) {
+        entry.picklistValues = field.picklistValues.slice(0, 500).filter(plainObject).map(value => pick(value, ["value", "label", "active"]));
+      }
+      return entry;
+    });
+    const children = (Array.isArray(body.childRelationships) ? body.childRelationships : []).filter(plainObject).map(item => pick(item, CHILD_KEYS));
+    return {...pick(body, OBJECT_KEYS), fields, childRelationships: children};
+  }
+  return body;
+}
+
 /**
  * Makes one batch of requests, in order, and returns Salesforce's answers.
  * A request that is refused or cannot be made is answered with status 0.
@@ -97,7 +132,8 @@ export async function runBrowserCalls(batch, {execute, allowWrites = false, host
     try {
       const answer = await execute({method: call.method, path: call.path, body: call.body ?? undefined});
       const status = Number.isInteger(answer?.status) && answer.status >= 0 && answer.status <= 599 ? answer.status : 0;
-      results.push({id, status, body: answer?.body ?? null});
+      const body = answer?.body ?? null;
+      results.push({id, status, body: status >= 200 && status < 300 ? compactForAgent(call.path, body) : body});
     } catch {
       results.push({id, status: 0, body: null});
     }

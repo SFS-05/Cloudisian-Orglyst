@@ -12,6 +12,7 @@ import {explainAccess} from "./user-access-service.js";
 import {componentRef, referenceGroups, explorerTypeLabel} from "./org-explorer-service.js";
 import {contextSubjects} from "./command-catalog.js";
 import {PAGE_KINDS} from "./page-context.js";
+import {AGENT_ENABLED} from "./features.js";
 
 export const INVESTIGATION_KINDS = Object.freeze({
   ACCESS_WHY: "access-why",
@@ -153,8 +154,9 @@ function newId(now) {
 const TYPE_ORDER = ["CustomObject", "CustomField", "Flow", "ApexClass", "ApexTrigger", "ValidationRule", "PermissionSet", "Profile", "User"];
 
 export class InvestigationService {
-  constructor({explorer, userAccess, capabilities, now = () => Date.now()} = {}) {
+  constructor({explorer, userAccess, capabilities, now = () => Date.now(), agent = AGENT_ENABLED} = {}) {
     if (!explorer || !userAccess || !capabilities) throw new TypeError("InvestigationService needs the explorer, User Access and capabilities");
+    this.agent = agent;
     this.explorer = explorer;
     this.userAccess = userAccess;
     this.capabilities = capabilities;
@@ -202,12 +204,19 @@ export class InvestigationService {
         [INVESTIGATION_KINDS.UNUSED]: () => this._unused(plan, investigation, step, signal),
         [INVESTIGATION_KINDS.FLOW_FAILING]: () => this._flowFailing(plan, investigation, step, signal)
       }[plan.kind];
-      if (!runner) {
+      if (!runner && this.agent) {
         investigation.status = "agent";
         investigation.result = {headline: "This needs the Agent",
           summary: "No Orglyst feature answers this kind of question from evidence on its own. The Agent can reason across sources; "
             + "it reads Salesforce itself and shows its evidence."};
         investigation.related.push({label: "Ask the Agent", agent: true});
+        step("evidence", "skipped", "No deterministic evidence source for this question");
+        step("analysis", "skipped");
+      } else if (!runner) {
+        investigation.status = "unanswered";
+        investigation.result = {headline: "Orglyst can't answer this kind of question yet",
+          summary: "Investigations answer why a user can or can't access something, who has access, what uses or depends on a "
+            + "component, which metadata looks unused, and why a flow is failing. Ask one of those, or open Org Explorer 360."};
         step("evidence", "skipped", "No deterministic evidence source for this question");
         step("analysis", "skipped");
       } else {

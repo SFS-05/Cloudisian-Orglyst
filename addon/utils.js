@@ -12,8 +12,6 @@ export class Constants {
   static PromptTemplateDebugLog = "AnalyzeDebugLog";
   static PromptTemplateFormula = "FormulaHelper";
   static PromptTemplateContextualAI = "ContextualExplain";
-  // Consumer Key of default connected app
-  static DEFAULT_CLIENT_ID = "3MVG9HB6vm3GZZR9qrol39RJW_sZZjYV5CZXSWbkdi6dd74gTIUaEcanh7arx9BHhl35WhHW4AlNUY8HtG2hs";
   static ACCESS_TOKEN = "_access_token";
   static CODE_VERIFIER = "_code_verifier";
   static CLIENT_ID = "_clientId";
@@ -528,9 +526,12 @@ export function getExtensionId() {
   return chrome.i18n.getMessage("@@extension_id");
 }
 
+/**
+ * The consumer key for Generate Access Token in this org, or null. There is no default: the org's
+ * admin creates the connected app, since its callback URL must name this extension's own Id.
+ */
 export function getClientId(sfHost) {
-  const storedClientId = localStorage.getItem(sfHost + Constants.CLIENT_ID);
-  return storedClientId || Constants.DEFAULT_CLIENT_ID;
+  return localStorage.getItem(sfHost + Constants.CLIENT_ID)?.trim() || null;
 }
 
 export function getRedirectUri(page = "data-export.html") {

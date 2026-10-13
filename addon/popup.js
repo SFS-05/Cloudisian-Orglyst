@@ -10,11 +10,13 @@ import AgentPanel from "./components/AgentPanel.js";
 import {Icon, AgentOrb} from "./components/PopupIcons.js";
 import {sessionState} from "./components/popup-services.js";
 import {AGENT_URL_STORAGE_KEY, agentBaseUrl} from "./shared/command-catalog.js";
+import {AGENT_ENABLED} from "./shared/features.js";
 import {buildUtilities, utilityForShortcut} from "./shared/utility-catalog.js";
 
 let p = parent;
 let hideButtonsOption = JSON.parse(localStorage.getItem("hideButtonsOption"));
-const isExtensionPage = document.location.ancestorOrigins?.[0].includes(getExtensionId());
+// undefined when the popup is not in a frame (opened on its own).
+const isExtensionPage = document.location.ancestorOrigins?.[0]?.includes(getExtensionId());
 const RECENT_ITEMS_RENDERED_COUNT = 100;
 
 let h = React.createElement;
@@ -359,11 +361,12 @@ class App extends React.PureComponent {
     removeEventListener("message", this.onContextUrlMessage);
     removeEventListener("keydown", this.onShortcutKey);
   }
-  isMac() {
-    return navigator.userAgentData?.platform.toLowerCase().indexOf("mac") > -1 || navigator.userAgent.toLowerCase().indexOf("mac") > -1;
-  }
   async handleGenerateTokenClick(e, sfHost, clientId) {
     e.preventDefault();
+    if (!clientId) {
+      alert("Generate Access Token needs your org's connected app. Add its Consumer Key in Orglyst Settings > API.");
+      return;
+    }
     try {
       // Fetch PKCE parameters from Salesforce
       const pkceParams = await getPKCEParameters(sfHost);
@@ -467,9 +470,7 @@ class App extends React.PureComponent {
           link: {
             text: "See What's New",
             props: {
-              href:
-                "https://tprouvot.github.io/Salesforce-Inspector-reloaded/release-note/#version-"
-                + addonVersion.replace(".", ""),
+              href: "welcome.html#whats-new",
               target: "_blank",
               onClick: () => this.updateReleaseNotesViewed(addonVersion),
             },
@@ -540,151 +541,47 @@ class App extends React.PureComponent {
             onUtility: (item, event) => this.onUtility(item, event, {sfHost, clientId, browser}),
           })
         ),
-        h(
-          "div",
-          {
-            className:
-            "slds-grid slds-grid_vertical-align-center slds-theme_shade slds-p-horizontal_medium slds-p-vertical_xx-small slds-border_top",
-          },
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_4-of-12 footer-small-text slds-m-top_xx-small",
-              id: "footer"
+        // Footer: what's new and the API version on the left; documentation and settings on the right.
+        h("footer", {className: "sfi-footer"},
+          h("div", {className: "sfi-footer__meta", id: "footer"},
+            h("a", {
+              className: "sfi-footer__version",
+              href: "welcome.html#whats-new",
+              title: `What's new in version ${addonVersion}`,
+              target: "_blank",
             },
-            h(
-              "a",
-              {
-                href:
-                "https://tprouvot.github.io/Salesforce-Inspector-reloaded/release-note/#version-"
-                + addonVersion.replace(".", ""),
-                title: "Release note",
-                target: linkTarget,
-              },
-              "v" + addonVersion
-            ),
-            h("span", {}, " / "),
-            h("input", {
-              id: "idApiInput",
-              className: "api-input",
-              type: "number",
-              title: "Update api version",
-              onChange: this.onChangeApi,
-              value: apiVersionInput.split(".0")[0],
-            })
+            h("span", {className: "sfi-footer__dot", "aria-hidden": "true"}),
+            "v" + addonVersion),
+            h("label", {className: "sfi-footer__api", title: "Salesforce API version Orglyst uses"},
+              h("span", {className: "sfi-footer__api-label"}, "API"),
+              h("input", {
+                id: "idApiInput",
+                className: "api-input",
+                type: "number",
+                "aria-label": "Salesforce API version",
+                onChange: this.onChangeApi,
+                value: apiVersionInput.split(".0")[0],
+              }))
           ),
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container",
-              title: `Shortcut :${
-                this.isMac() ? "[ctrl+option+i]" : "[ctrl+alt+i]"
-              }`,
+          h("nav", {className: "sfi-footer__actions", "aria-label": "Help and settings"},
+            h("a", {
+              className: "sfi-footer__button",
+              href: "welcome.html",
+              title: "Getting started with Orglyst",
+              target: "_blank",
             },
-            h(
-              "a",
-              {
-                href: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/how-to/?h=short#customize-extensions-shortcuts",
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#type",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
-          ),
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container",
-              title: "Donate",
-            },
-            h(
-              "a",
-              {
-                href: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/donate/",
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#heart",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
-          ),
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container",
-              title: "Documentation",
-            },
-            h(
-              "a",
-              {
-                href: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/",
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#info_alt",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
-          ),
-          h(
-            "div",
-            {
+            h("svg", {className: "sfi-footer__icon", viewBox: "0 0 52 52", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#info_alt"})),
+            h("span", null, "Docs")),
+            h("a", {
               id: "optionsBtn",
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container slds-m-right_small",
+              ref: "optionsBtn",
+              className: "sfi-footer__button",
+              href: "options.html?" + hostArg,
               title: "Options",
+              target: linkTarget,
             },
-            h(
-              "a",
-              {
-                ref: "optionsBtn",
-                href: "options.html?" + hostArg,
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#settings",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
+            h("svg", {className: "sfi-footer__icon", viewBox: "0 0 52 52", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#settings"})),
+            h("span", null, "Settings"))
           )
         )
       )
@@ -698,7 +595,7 @@ const NAV_SECTIONS = Object.freeze([
   {id: "intelligence", label: "Intelligence", icon: "intelligence", title: "Intelligence: understand Salesforce, with evidence"},
   {id: "monitor", label: "Monitor", icon: "monitor", title: "Monitor: what changed and what needs attention"},
   {id: "agent", label: "Agent", icon: "sparkles", title: "Agent: ask, explain, and act"},
-]);
+].filter(item => item.id !== "agent" || AGENT_ENABLED));
 
 /** Titles of the tools views (the original Objects / Users / Shortcuts / Org boxes, without their tab row). */
 const TOOL_TITLES = Object.freeze({sobject: "Record tools", users: "User tools", shortcuts: "Shortcuts", org: "Org details"});
@@ -729,7 +626,7 @@ class AllDataBox extends React.PureComponent {
       shortcuts: "shortcuts",
       org: "org",
     };
-    // Primary navigation: Command, Intelligence, Monitor, Agent. The original Objects / Users /
+    // Primary navigation: Command, Intelligence, Monitor and (when built in) Agent. The original Objects / Users /
     // Shortcuts / Org boxes have no tab row any more: they open as "tools" views from Command
     // results, quick actions, Monitor, or the O / U / S / R keys, over the current section.
     // The last section used in this browser tab wins; otherwise the default chosen in Options.
@@ -931,14 +828,14 @@ class AllDataBox extends React.PureComponent {
       this.runObjectAction(action.name);
     } else if (action.type === "tool") {
       this.showTool(action.kind, action);
-    } else if (action.type === "agent") {
+    } else if (action.type === "agent" && AGENT_ENABLED) {
       if (action.question) sessionState.set("agentDraft", action.question);
       this.showSection("agent", {focus: true});
     }
   }
 
   onNavKeyDown(e) {
-    // Arrow keys move between the four sections (tablist pattern); other keys keep their shortcuts.
+    // Arrow keys move between the sections (tablist pattern); other keys keep their shortcuts.
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1053,7 +950,7 @@ class AllDataBox extends React.PureComponent {
     let {section, tool, commandFocus, agentFocus, monitorFocus, monitorFocusToken, monitorSummary} = this.state;
     let {sfHost, linkTarget, contextUrl, isPopupExpanded, sfConn, apiVersion} = this.props;
     const agentUrl = agentBaseUrl(localStorage.getItem(AGENT_URL_STORAGE_KEY));
-    const shared = {sfHost, sfConn, apiVersion, linkTarget, contextUrl: contextUrl || "", isPopupExpanded, agentUrl, onAction: this.onAction};
+    const shared = {sfHost, sfConn, apiVersion, linkTarget, contextUrl: contextUrl || "", isPopupExpanded, agentUrl, agent: AGENT_ENABLED, onAction: this.onAction};
     let panel;
     if (tool) {
       panel = this.renderTool();
@@ -1077,7 +974,7 @@ class AllDataBox extends React.PureComponent {
         focusToken: monitorFocusToken,
         onSummary: summary => this.setState({monitorSummary: summary}),
       });
-    } else {
+    } else if (section === "agent" && AGENT_ENABLED) {
       panel = h(AgentPanel, {...shared, focusToken: agentFocus});
     }
     return h("div", {className: "sfi-shell"},

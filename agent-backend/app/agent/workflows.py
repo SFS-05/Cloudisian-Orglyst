@@ -24,6 +24,12 @@ from pydantic import JsonValue
 from app.agent.answers import ToolTrace
 from app.agent.guardrails import ExecutionBudget
 from app.agent.intent import DEFAULT_LIMIT, MAX_LIMIT, ConversationFocus, Intent, RoutedIntent
+from app.agent.inventory import KINDS as INVENTORY_KINDS
+from app.agent.inventory import InventoryKind, InventoryRequest, api_name_guess, like_literal
+from app.agent.inventory import line as inventory_line
+from app.agent.inventory import select as inventory_select
+from app.agent.inventory import soql_literal as inventory_literal
+from app.agent.inventory import where as inventory_where
 from app.agent.tool_executor import ToolExecutor
 from app.common.errors import FailureKind, ResourceLimitError, ToolValidationError
 from app.intelligence.evidence import Evidence
@@ -308,6 +314,8 @@ class SalesforceWorkflows:
                 await self._search(run, routed.entity, routed.object)
             elif routed.intent is Intent.SALESFORCE_CHANGES:
                 await self._changes(run, routed.filter or "all")
+            elif routed.intent is Intent.SALESFORCE_INVENTORY and routed.inventory:
+                await self._inventory(run, routed.inventory)
             elif routed.intent is Intent.SALESFORCE_ACCESS and (routed.entity or routed.object):
                 await self._access(run, routed)
             elif routed.intent is Intent.SALESFORCE_RELATIONSHIP and routed.related_object:
@@ -791,6 +799,235 @@ class SalesforceWorkflows:
     # --- org changes and access ------------------------------------------------------
     # Fixed, read-only queries (WHERE + LIMIT 25, or a COUNT) through the same MCP
     # policy as every other read. Each list line is a row Salesforce returned.
+
+    # --- org components: flows, Apex, permission sets, reports... ---------------------
+    # One fixed query shape per kind (app/agent/inventory.py); the question picks only
+    # the kind, the active/inactive filter and a quoted name.
+
+    async def _inventory(self, run: _Run, request: InventoryRequest) -> None:
+        outcome = run.outcome
+        outcome.summarize = False
+        outcome.narrative = False
+        kind = INVENTORY_KINDS[request.kind]
+        if request.this:
+            await self._this_component(run, kind, request)
+            return
+        if request.name:
+            await self._find_component(run, kind, request.name, show_query=request.query)
+            return
+        condition = inventory_where(kind, request.state, request.object)
+        adjective = "" if request.state == "all" else f"{request.state} "
+        scoped = f" on {request.object}" if request.object and kind.object_field else ""
+        subject = f"{adjective}{kind.plural}{scoped}"
+
+        def there_are(count: int) -> str:
+            noun = kind.singular if count == 1 else kind.plural
+            return f"There {'is' if count == 1 else 'are'} {count} {adjective}{noun}{scoped}"
+
+        total: int | None = None
+        if kind.countable:
+            counted = await self._query(
+                run,
+                f"SELECT COUNT(Id) total FROM {kind.entity} WHERE {condition}",
+                f"{subject} count",
+            )
+            if counted is not None:
+                total = _aggregate(counted[0])
+                if total is not None:
+                    claim = f"{there_are(total)} in this org."
+                    outcome.claims.append((claim, self._cite(counted[1])))
+        if request.count and total is not None:
+            outcome.lead = f"{there_are(total)} in this org."
+            outcome.digest = {"kind": kind.key, "state": request.state, "count": total}
+            outcome.limitations.append("Only components visible to the connected user are counted.")
+            return
+        soql = inventory_select(kind, condition, MAX_LIMIT)
+        queried = await self._query(run, soql, subject)
+        if queried is None:
+            outcome.unverified(f"Salesforce did not return the {subject}.")
+            return
+        rows, result = queried
+        shown = len(rows.records)
+        if total is not None:
+            lead = f"{there_are(total)} in this org."
+            if total > shown:
+                lead += f" Here are the first {shown}."
+        elif shown >= MAX_LIMIT:
+            lead = f"Here are the first {shown} {subject}; there may be more."
+        else:
+            lead = f"{there_are(shown)} in this org."
+        if not shown:
+            lead = f"No {subject} were found in this org."
+        outcome.claims.append((lead, self._cite(result)))
+        listed = "\n".join(inventory_line(kind, row) for row in rows.records)
+        if request.query:
+            outcome.lead = f"Here's a SOQL query for {subject}. I ran it in your org: {lead}"
+            outcome.body = _query_block(soql, listed)
+        else:
+            outcome.lead = lead
+            outcome.body = listed
+        outcome.digest = {"kind": kind.key, "state": request.state, "shown": shown, "total": total}
+        if request.object and not kind.object_field:
+            outcome.limitations.append(
+                f"Salesforce's {kind.singular} list does not say which object each one works on, "
+                f"so this is not filtered to {request.object}. Orglyst's Flow Intelligence and "
+                "Metadata 360 show that."
+            )
+        outcome.limitations.append("Only components visible to the connected user are listed.")
+
+    async def _this_component(
+        self, run: _Run, kind: InventoryKind, request: InventoryRequest
+    ) -> None:
+        """The component the user's Salesforce page is on ("this flow"), by its Id."""
+        outcome = run.outcome
+        ident = request.record_id
+        key = kind.name_field or kind.label_field
+        if not ident:
+            # No page Id came with the question: say how to give one, never guess.
+            template = inventory_select(kind, f"{key} = 'Your_{kind.key.title()}_Name'", 1)
+            outcome.status = "clarification"
+            outcome.summarize = False
+            outcome.lead = (
+                f"Which {kind.singular} do you mean? Ask from its page in Salesforce with "
+                f"“Include this page” ticked, or name it. A query for one {kind.singular} "
+                "by its API name looks like this:"
+            )
+            outcome.body = f"`{template}`"
+            return
+        # A definition Id (300...) is the view's DurableId; a version Id (301...) is its
+        # latest or active version. Separate queries: the view refuses OR.
+        lookups = (
+            [f"DurableId = {inventory_literal(ident)}"]
+            if ident.startswith("300")
+            else [
+                f"LatestVersionId = {inventory_literal(ident)}",
+                f"ActiveVersionId = {inventory_literal(ident)}",
+            ]
+        )
+        for condition in lookups:
+            soql = inventory_select(kind, condition, 1)
+            queried = await self._query(run, soql, f"this {kind.singular}")
+            if queried is None:
+                continue
+            rows, result = queried
+            if not rows.records:
+                continue
+            row = rows.records[0]
+            title = redact_text(str(row.get(kind.label_field) or row.get(key) or ident))[:120]
+            listed = inventory_line(kind, row)
+            if request.query:
+                api_name = row.get(key)
+                if isinstance(api_name, str) and api_name:
+                    # The query people keep: by API name, which is the same in every org.
+                    soql = inventory_select(kind, f"{key} = {inventory_literal(api_name)}", 1)
+                outcome.lead = (
+                    f"Here's a SOQL query for this {kind.singular}, “{title}”. I ran it in "
+                    "your org and it returns it:"
+                )
+                body = _query_block(soql, listed)
+                definition = row.get("DurableId")
+                if kind.key == "flow" and isinstance(definition, str) and definition:
+                    body += (
+                        "\n\n**Its versions** (Tooling API, for example in the Developer "
+                        "Console with “Use Tooling API” ticked)\n"
+                        "`SELECT Id, VersionNumber, Status, LastModifiedDate FROM Flow "
+                        f"WHERE DefinitionId = {inventory_literal(definition)} "
+                        "ORDER BY VersionNumber DESC`"
+                    )
+                outcome.body = body
+            else:
+                outcome.lead = f"This {kind.singular} is “{title}”."
+                outcome.body = listed
+            outcome.claims.append((f"This {kind.singular} is “{title}”.", self._cite(result)))
+            outcome.digest = {"kind": kind.key, "id": ident, "found": 1}
+            return
+        if outcome.evidence:
+            outcome.lead = (
+                f"Salesforce returned no {kind.singular} for the page you're on ({ident}). "
+                "It may be a template or a version you can't see."
+            )
+            cited = next(iter(outcome.evidence.values()))
+            outcome.claims.append((outcome.lead, self._cite(cited)))
+            return
+        outcome.unverified(f"Salesforce did not return this {kind.singular}.")
+
+    async def _find_component(
+        self, run: _Run, kind: InventoryKind, name: str, *, show_query: bool = False
+    ) -> None:
+        """Exact label, then API name, then a partial-name match."""
+        outcome = run.outcome
+        shown = redact_text(name)[:120]
+        lookups = [(f"{kind.label_field} = {inventory_literal(name)}", "name")]
+        if kind.name_field:
+            guess = api_name_guess(name)
+            if guess:
+                lookups.append((f"{kind.name_field} = {inventory_literal(guess)}", "API name"))
+        checked = False
+        exact = inventory_select(kind, f"{kind.base_where} AND {lookups[0][0]}", 5)
+        for condition, label in lookups:
+            soql = inventory_select(kind, f"{kind.base_where} AND {condition}", 5)
+            queried = await self._query(run, soql, f"{kind.singular} {label}")
+            if queried is None:
+                continue
+            checked = True
+            rows, result = queried
+            if rows.records:
+                found = f"Yes, there is a {kind.singular} named “{shown}” in this org."
+                outcome.claims.append((found, self._cite(result)))
+                listed = "\n".join(inventory_line(kind, row) for row in rows.records)
+                if show_query:
+                    outcome.lead = (
+                        f"Here's a SOQL query for the {kind.singular} “{shown}”. I ran it in "
+                        "your org and it returns it:"
+                    )
+                    outcome.body = _query_block(soql, listed)
+                else:
+                    outcome.lead = found
+                    outcome.body = listed
+                outcome.digest = {"kind": kind.key, "name": shown, "found": len(rows.records)}
+                return
+        # No exact match: names that contain it. Some entities (flows) may refuse a
+        # partial match; then only the exact checks above stand.
+        noted = len(outcome.limitations)
+        failure = outcome.failure
+        partial = await self._query(
+            run,
+            inventory_select(
+                kind, f"{kind.base_where} AND {kind.label_field} LIKE {like_literal(name)}", 10
+            ),
+            f"{kind.plural} like {shown}",
+        )
+        if partial is not None and partial[0].records:
+            rows, result = partial
+            outcome.lead = (
+                f"No {kind.singular} is named exactly “{shown}”, but "
+                f"{len(rows.records)} {kind.plural if len(rows.records) != 1 else kind.singular} "
+                "with a similar name exist."
+            )
+            outcome.claims.append((outcome.lead, self._cite(result)))
+            outcome.body = "\n".join(inventory_line(kind, row) for row in rows.records)
+            outcome.digest = {"kind": kind.key, "name": shown, "similar": len(rows.records)}
+            return
+        if partial is None and checked:
+            del outcome.limitations[noted:]
+            outcome.failure = failure
+            outcome.limitations.append(
+                f"Salesforce does not search {kind.plural} by part of a name here; "
+                "only the exact name and API name were checked."
+            )
+        if partial is None and not checked:
+            outcome.unverified(f"Salesforce did not return the {kind.plural} to check.")
+            return
+        outcome.lead = f"No {kind.singular} named “{shown}” was found in this org."
+        cited = next(iter(outcome.evidence.values()), None)
+        outcome.claims.append((outcome.lead, self._cite(cited)))
+        if show_query:
+            outcome.body = f"The query for it, once it exists:\n`{exact}`"
+        outcome.digest = {"kind": kind.key, "name": shown, "found": 0}
+        outcome.limitations.append(
+            "Only components visible to the connected user are searched; check the spelling, "
+            "or ask to list them."
+        )
 
     async def _changes(self, run: _Run, focus: str) -> None:
         outcome = run.outcome
@@ -1298,6 +1535,11 @@ def _flow_line(row: dict[str, Scalar]) -> str:
         f"- {_when(row.get('LastModifiedDate'))} · {row.get('Label') or 'Flow'}{state}"
         f"{f' by {who}' if who else ''}"
     )
+
+
+def _query_block(soql: str, results: str) -> str:
+    """A query to keep, then what it returned when it was run."""
+    return f"**Query**\n`{soql}`\n\n**What it returns now**\n{results or '- No rows'}"
 
 
 def _aggregate(rows: QueryResult) -> int | None:

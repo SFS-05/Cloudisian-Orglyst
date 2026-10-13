@@ -74,6 +74,12 @@ describe("Command: quick actions, explore and recent", () => {
     assert.deepEqual(tile(home, "ask-agent").action, {type: "agent"});
   });
 
+  test("without the Agent (store build): six quick actions, none of them opens the Agent", () => {
+    const ids = ["inspect-record", "analyze-object", "check-access", "find-dependencies", "analyze-impact", "metadata-360"];
+    assert.deepEqual(commandTiles({kind: PAGE_KINDS.HOME}, {host, agent: false}).map(tile => tile.id), ids);
+    assert.deepEqual(commandTiles(record, {host, agent: false}).map(tile => tile.id), ids);
+  });
+
   test("the open page as a component: object, field, flow, user, permission set", () => {
     assert.deepEqual(contextComponent(record), {type: "CustomObject", q: "Account"});
     assert.deepEqual(contextComponent({kind: PAGE_KINDS.FIELD, objectRef: "Account", fieldRef: "Region__c"}), {type: "CustomField", q: "Account.Region__c"});
@@ -233,6 +239,15 @@ describe("Investigation Center: running on existing features", () => {
     const missing = await service.run("Why can't Zed edit Account?");
     assert.equal(missing.status, "failed");
     assert.match(missing.result.summary, /No user matching "Zed"/);
+  });
+
+  test("without the Agent (store build), an unanswerable question says what Investigations can answer", async () => {
+    const service = new InvestigationService({capabilities, userAccess: {searchUsers: async () => ({users: []})}, explorer: {}, agent: false});
+    const result = await service.run("Summarize my org");
+    assert.equal(result.status, "unanswered");
+    assert.equal(result.result.headline, "Orglyst can't answer this kind of question yet");
+    assert.match(result.result.summary, /why a user can or can't access something/);
+    assert.deepEqual(result.related, []);
   });
 });
 

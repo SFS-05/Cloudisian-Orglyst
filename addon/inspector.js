@@ -5,7 +5,8 @@ export let defaultApiVersion = "66.0";
 export let apiVersion = localStorage.getItem("apiVersion") == null ? defaultApiVersion : localStorage.getItem("apiVersion");
 
 export let sessionError;
-const clientId = "Salesforce Inspector Reloaded";
+// How Salesforce names this extension's API calls (API usage and event logs).
+const clientId = "Orglyst";
 const qaInternalClientIdPrefix = "SfdcInternalQA/";
 
 // Resolved on each call so toggling the option applies without reloading open pages
