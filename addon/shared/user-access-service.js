@@ -851,6 +851,8 @@ export class UserAccessService {
     const componentIds = [...new Set(core.sources.flatMap(source => (source.components || [])
       .filter(component => component.kind === "Permission set").map(component => component.id)))]
       .filter(id => !ids.includes(id));
+    // Every object that can carry object permissions, so objects no source mentions are listed too.
+    const catalogLoad = objectApiName ? Promise.resolve({catalog: null, error: null}) : this._permissionableObjects(signal);
     let rows = [];
     let coverage = core.coverage;
     let error = null;
@@ -890,28 +892,56 @@ export class UserAccessService {
       byObject.set(name, current);
     }
     if (objectApiName && !byObject.has(objectApiName)) byObject.set(objectApiName, []);
-    const tableRows = [...byObject.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, sourceRows]) => {
+    const {catalog, error: catalogError} = await catalogLoad;
+    const labels = new Map((catalog || []).map(entry => [entry.apiName, entry.label]));
+    const objectRow = (name, sourceRows) => {
       const permissions = Object.fromEntries(Object.entries(OBJECT_PERMISSION_FIELDS).map(([key, definition]) => [key,
         combinePermission(sourceRows.map(row => ({source: row.source,
           value: bool(row.record[definition.field]),
           via: row.via.filter(item => item.record?.[definition.field] === true).map(item => ({id: item.id, label: item.label}))
         })), coverage)]));
       return Object.freeze({apiName: name,
+        label: labels.get(name) || name,
         permissions: Object.freeze(permissions),
         summary: accessSummary(permissions, OBJECT_PERMISSION_FIELDS)});
-    });
+    };
+    const tableRows = [...byObject.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, sourceRows]) => objectRow(name, sourceRows));
+    // `rows` stays the objects some source mentions (exports, comparisons, counts); `listed` adds
+    // every other object in the org, whose access is then Not detected (or Unknown when evidence is missing).
+    const listed = catalog
+      ? [...tableRows, ...catalog.filter(entry => !byObject.has(entry.apiName)).map(entry => objectRow(entry.apiName, []))]
+        .sort((a, b) => a.label.localeCompare(b.label) || a.apiName.localeCompare(b.apiName))
+      : tableRows;
     const counts = Object.fromEntries(Object.keys(OBJECT_PERMISSION_FIELDS).map(key => [key,
       tableRows.filter(row => row.permissions[key].granted).length]));
+    const reasons = [error?.message || (coverage === COVERAGE.COMPLETE ? null
+      : "Some permission sources could not be read; missing grants are Unknown."),
+    catalogError ? "The org's list of objects was unavailable, so only objects with permission rows are listed." : null].filter(Boolean);
     return Object.freeze({rows: Object.freeze(tableRows),
+      listed: Object.freeze(listed),
       counts,
       coverage,
       error,
       evidence: sectionEvidence({source: "Salesforce REST API",
-        method: "ObjectPermissions for the user's profile, permission sets and permission set groups",
+        method: "ObjectPermissions for the user's profile, permission sets and permission set groups"
+          + (catalog ? ", and every object that can have object permissions (ObjectPermissions describe)" : ""),
         retrievedAt,
         coverage,
-        reason: error?.message || (coverage === COVERAGE.COMPLETE ? null
-        : "Some permission sources could not be read; missing grants are Unknown.")})});
+        reason: reasons.join(" ") || null})});
+  }
+
+  /** The org's objects that can carry object permissions: the SobjectType picklist of ObjectPermissions. */
+  async _permissionableObjects(signal) {
+    try {
+      const describe = await this.capabilities.describeObject("ObjectPermissions", {signal});
+      const field = (describe?.fields || []).find(item => String(item.name).toLowerCase() === "sobjecttype");
+      const catalog = (field?.picklistValues || []).filter(entry => entry.active !== false && API_NAME.test(text(entry.value) || ""))
+        .map(entry => Object.freeze({apiName: entry.value, label: text(entry.label) || entry.value}));
+      return {catalog: catalog.length ? catalog : null, error: null};
+    } catch (caught) {
+      rethrowCancel(caught);
+      return {catalog: null, error: failure(caught)};
+    }
   }
 
   // --- GetFieldAccess (lazy, one object) --------------------------------------
@@ -997,6 +1027,54 @@ export class UserAccessService {
         coverage,
         reason: error?.message || (describeError
           ? "The object describe was unavailable; only fields with permission rows are listed." : null)})});
+  }
+
+  /**
+   * Field access on every object at once: each field one of the user's permission sources mentions
+   * (FieldPermissions has no rows for fields nobody can read). Labels and fields without any row need
+   * the object's describe, so they come with loadFieldAccess for one object.
+   */
+  async loadAllFieldAccess(core, {signal = null} = {}) {
+    const retrievedAt = this.now();
+    const ids = core.sources.map(source => source.id);
+    let rows = [];
+    let coverage = core.coverage;
+    let error = null;
+    try {
+      rows = ids.length ? await inBatches(ids, batch => this.capabilities.getFieldPermissions(batch, {allPages: true, signal}), signal) : [];
+    } catch (caught) {
+      rethrowCancel(caught);
+      coverage = COVERAGE.UNAVAILABLE;
+      error = failure(caught);
+    }
+    const bySource = new Map(core.sources.map(source => [source.id, source]));
+    const byField = new Map();
+    for (const record of rows) {
+      const source = bySource.get(record.ParentId);
+      const name = text(record.Field);
+      if (!source || !name || !name.includes(".")) continue;
+      const current = byField.get(name) || [];
+      current.push({source, record});
+      byField.set(name, current);
+    }
+    const fieldRows = [...byField.entries()].map(([qualified, sourceRows]) => {
+      const [object, ...rest] = qualified.split(".");
+      const permissions = Object.freeze(Object.fromEntries(Object.entries(FIELD_PERMISSION_FIELDS).map(([key, definition]) => [key,
+        combinePermission(sourceRows.map(row => ({source: row.source, value: bool(row.record[definition.field])})), coverage)])));
+      return Object.freeze({apiName: qualified, object, field: rest.join("."), permissions, note: null});
+    }).sort((a, b) => a.object.localeCompare(b.object) || a.field.localeCompare(b.field));
+    return Object.freeze({rows: Object.freeze(fieldRows),
+      coverage,
+      error,
+      counts: {readable: fieldRows.filter(row => row.permissions.read.granted).length,
+        editable: fieldRows.filter(row => row.permissions.edit.granted).length,
+        objects: new Set(fieldRows.map(row => row.object)).size},
+      evidence: sectionEvidence({source: "Salesforce REST API",
+        method: "FieldPermissions on every object, for the user's profile, permission sets and permission set groups",
+        retrievedAt,
+        coverage,
+        reason: error?.message || (coverage === COVERAGE.COMPLETE ? null
+        : "Some permission sources could not be read; missing grants are Unknown.")})});
   }
 
   // --- Setup entity access: Apex, Visualforce, flows, apps, custom permissions

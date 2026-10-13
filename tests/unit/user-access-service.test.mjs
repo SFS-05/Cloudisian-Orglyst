@@ -481,6 +481,70 @@ describe("User Access 360: objects and fields", () => {
     assert.equal(byName["Account.Name"].permissions.edit.state, ACCESS_STATES.GRANTED, "follows object Edit");
     assert.equal(byName["Account.Id"].permissions.edit.state, ACCESS_STATES.NOT_GRANTED, "read-only system field");
   });
+
+  /** The org's objects that can carry object permissions, as Salesforce describes ObjectPermissions. */
+  const withCatalog = (capabilities, names) => {
+    const describe = capabilities.describeObject;
+    capabilities.describeObject = async (name, options) => (name === "ObjectPermissions"
+      ? {name, fields: [{name: "SobjectType", picklistValues: names.map(([value, label]) => ({value, label, active: true}))}]}
+      : describe(name, options));
+  };
+
+  test("object access lists every object in the org; objects no source mentions are Not detected", async () => {
+    const {svc, core, capabilities} = await loaded();
+    withCatalog(capabilities, [["Account", "Account"], ["Contact", "Contact"], ["Project__c", "Project"], ["Opportunity", "Opportunity"]]);
+    const objects = await svc.loadObjectAccess(core);
+    assert.deepEqual(objects.rows.map(row => row.apiName), ["Account", "Opportunity"], "rows stay the objects a source mentions");
+    assert.deepEqual(objects.listed.map(row => row.apiName), ["Account", "Contact", "Opportunity", "Project__c"], "sorted by label");
+    const project = objects.listed.find(row => row.apiName === "Project__c");
+    assert.equal(project.label, "Project");
+    assert.equal(project.permissions.read.state, ACCESS_STATES.NOT_DETECTED);
+    assert.equal(project.summary, "No access detected");
+    assert.equal(objects.counts.read, 2, "counts are unchanged by the listing");
+    assert.match(objects.evidence.method, /ObjectPermissions describe/);
+  });
+
+  test("with a permission source unreadable, unmentioned objects are Unknown; without the object list, only rows are listed", async () => {
+    const partial = await loaded();
+    withCatalog(partial.capabilities, [["Account", "Account"], ["Contact", "Contact"]]);
+    const objects = await partial.svc.loadObjectAccess({...partial.core, coverage: COVERAGE.PARTIAL});
+    assert.equal(objects.listed.find(row => row.apiName === "Contact").permissions.read.state, ACCESS_STATES.UNKNOWN);
+
+    const {svc, core, capabilities} = await loaded();
+    capabilities.describeObject = async () => {
+      throw new SalesforceError(ERROR_CATEGORIES.AUTHORIZATION, "Denied");
+    };
+    const fallback = await svc.loadObjectAccess(core);
+    assert.deepEqual(fallback.listed.map(row => row.apiName), fallback.rows.map(row => row.apiName));
+    assert.match(fallback.evidence.reason, /only objects with permission rows are listed/);
+  });
+
+  test("field access on every object combines each field's sources in one pass", async () => {
+    const {svc, core, capabilities} = await loaded();
+    const requested = [];
+    const getFieldPermissions = capabilities.getFieldPermissions;
+    capabilities.getFieldPermissions = async (batch, options = {}) => {
+      requested.push(options.objectApiNames || null);
+      return getFieldPermissions(batch, options);
+    };
+    const all = await svc.loadAllFieldAccess(core);
+    assert.ok(requested.every(item => item === null), "no object filter: every object at once");
+    assert.deepEqual(all.rows.map(row => row.apiName), ["Account.AnnualRevenue", "Account.Secret__c"]);
+    const byName = Object.fromEntries(all.rows.map(row => [row.apiName, row]));
+    assert.equal(byName["Account.AnnualRevenue"].object, "Account");
+    assert.equal(byName["Account.AnnualRevenue"].field, "AnnualRevenue");
+    assert.equal(byName["Account.AnnualRevenue"].permissions.edit.state, ACCESS_STATES.NOT_GRANTED);
+    assert.deepEqual(byName["Account.Secret__c"].permissions.edit.sources.map(item => item.label), ["Account Editor"]);
+    assert.deepEqual(all.counts, {readable: 2, editable: 1, objects: 1});
+  });
+
+  test("a field permission query failure on every object is Unavailable, never no access", async () => {
+    const {svc, core} = await loaded({fail: {fields: new SalesforceError(ERROR_CATEGORIES.AUTHORIZATION, "Denied")}});
+    const all = await svc.loadAllFieldAccess(core);
+    assert.equal(all.coverage, COVERAGE.UNAVAILABLE);
+    assert.deepEqual(all.rows, []);
+    assert.match(all.evidence.reason, /Denied/);
+  });
 });
 
 describe("User Access 360: Apex, pages, apps and flows", () => {

@@ -6,7 +6,7 @@
 const visualForceDomains = ["visualforce.com", "vf.force.com"];
 if (document.querySelector("body.sfdcBody, body.ApexCSIPage, #auraLoadingBox, #studioBody, #flowContainer") || visualForceDomains.filter(host => location.host.endsWith(host)).length > 0) {
   // We are in a Salesforce org
-  chrome.runtime.sendMessage({message: "getSfHost", url: location.href}, sfHost => {
+  const showButton = () => chrome.runtime.sendMessage({message: "getSfHost", url: location.href}, sfHost => {
     if (sfHost) {
       initButton(sfHost, false);
       let script = document.createElement("script");
@@ -14,6 +14,20 @@ if (document.querySelector("body.sfdcBody, body.ApexCSIPage, #auraLoadingBox, #s
       document.body.appendChild(script);
     }
   });
+  if (window === window.top) {
+    // Frames inside this page ask whether it shows the button, so there is only one per tab.
+    chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+      if (request.message === "hasOrglystButton") sendResponse(true);
+    });
+    showButton();
+  } else {
+    // A Salesforce page inside another one (Lightning shows classic Setup and Visualforce pages
+    // in frames): the page around it has the button already, unless it isn't a Salesforce page.
+    chrome.runtime.sendMessage({message: "topFrameHasButton"}, topHasButton => {
+      void chrome.runtime.lastError;
+      if (!topHasButton) showButton();
+    });
+  }
 }
 
 function initButton(sfHost, inInspector) {

@@ -45,6 +45,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse(session);
     });
     return true; // Tell Chrome that we want to call sendResponse asynchronously.
+  } else if (request.message == "topFrameHasButton") {
+    // Asked by a Salesforce page shown inside another one (Lightning shows classic Setup and
+    // Visualforce pages in frames): does the page around it already show the Orglyst button?
+    if (sender.tab?.id == null || !sender.frameId) {
+      sendResponse(false);
+      return false;
+    }
+    chrome.tabs.sendMessage(sender.tab.id, {message: "hasOrglystButton"}, {frameId: 0}, hasButton => {
+      void chrome.runtime.lastError; // No Orglyst in the top frame (not a Salesforce page): no answer.
+      sendResponse(hasButton === true);
+    });
+    return true;
   } else if (request.message == "createWindow") {
     const brow = typeof browser === "undefined" ? chrome : browser;
     brow.windows.create({
