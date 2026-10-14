@@ -4,12 +4,20 @@
   "version": "2.1.0",
   "version_name": "2.1",
   "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
     "128": "icon128.png"
   },
   "action": {
-    "default_title": "Open Orglyst"
+    "default_title": "Open Orglyst",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png"
+    }
   },
-  "minimum_chrome_version": "88",
+  "minimum_chrome_version": "123",
   "permissions": [
     "cookies",
     "storage"

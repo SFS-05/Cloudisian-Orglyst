@@ -1240,10 +1240,9 @@ function FlowInfoSection(props) {
               role: "button",
               tabIndex: "0",
               "aria-label": "Click to toggle description visibility",
-              dangerouslySetInnerHTML: {
-                __html: (flow.xmlData?.description || "No description provided").replace(/\n/g, "<br>")
-              }
-            })
+              // The description is the org's text: shown as text, line breaks kept.
+              style: {whiteSpace: "pre-line"}
+            }, flow.xmlData?.description || "No description provided")
           )
         )
       )
@@ -2391,5 +2390,15 @@ const SEVERITY_ICONS = {
 
     // eslint-disable-next-line react/no-deprecated
     ReactDOM.render(h(App), root);
+  } else if (window.location.pathname.endsWith("/flow-scanner.html")) {
+    // Opened without a flow: say how to open one instead of showing a blank page.
+    const host = urlParams.get("host");
+    // eslint-disable-next-line react/no-deprecated
+    ReactDOM.render(h("div", {className: "slds-p-around_large"},
+      h("h1", {className: "slds-text-heading_medium"}, "Flow Scanner"),
+      h("p", {className: "slds-m-top_small"}, "Flow Scanner checks one flow. Open the flow in Flow Builder, then open Orglyst and choose Flow Scanner."),
+      host ? h("p", {className: "slds-m-top_small"},
+        h("a", {href: `flow-intelligence.html?host=${encodeURIComponent(host)}`}, "See every flow in Flow Intelligence")) : null
+    ), document.getElementById("root"));
   }
 }

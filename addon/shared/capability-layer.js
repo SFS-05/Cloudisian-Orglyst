@@ -44,6 +44,7 @@ const SAFE_METADATA_RETRY_METHODS = new Set([
 // Permissions* fields per PermissionSet query: keeps the GET URL well under
 // Salesforce's limit even with 200 Ids in the same statement.
 const SYSTEM_PERMISSION_FIELD_CHUNK = 80;
+const MAX_SYSTEM_PERMISSION_FIELDS = 3000;
 
 const USER_SEARCH_FIELDS = Object.freeze([
   "Name", "Username", "Email", "Alias", "FederationIdentifier", "Profile.Name", "UserRole.Name", "Profile.UserLicense.Name"
@@ -1005,25 +1006,28 @@ export class SalesforceCapabilityLayer {
     });
   }
 
-  async getPermissionSetDetails(permissionSetIds, {systemPermissionFields = null, ...options} = {}) {
+  /** withSystemPermissions: false reads the identity only (Id, name, profile...), without Permissions* fields. */
+  async getPermissionSetDetails(permissionSetIds, {systemPermissionFields = null, withSystemPermissions = true, ...options} = {}) {
     const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
-    const permissionFields = requireSystemPermissionFields(systemPermissionFields);
+    const permissionFields = withSystemPermissions ? requireSystemPermissionFields(systemPermissionFields) : null;
     const where = `Id IN (${toSoqlIdList(ids)})`;
     const base = await this._queryNormalWithFieldFallback(
       permissionSetIdentityQueries(where),
       {key: options.key || `permission-set-details:${ids.join(",")}`, allPages: true, ...options},
       "permission-set-details", "permission-set-details");
-    return this._withSystemPermissionFields(base, permissionFields, options, "permission-set-details");
+    return permissionFields ? this._withSystemPermissionFields(base, permissionFields, options, "permission-set-details")
+      : {...base, unavailablePermissionFields: []};
   }
 
-  async getProfilePermissionSet(profileId, {systemPermissionFields = null, ...options} = {}) {
+  async getProfilePermissionSet(profileId, {systemPermissionFields = null, withSystemPermissions = true, ...options} = {}) {
     const id = requireSalesforceId(profileId, "profileId");
-    const permissionFields = requireSystemPermissionFields(systemPermissionFields);
+    const permissionFields = withSystemPermissions ? requireSystemPermissionFields(systemPermissionFields) : null;
     const base = await this._queryNormalWithFieldFallback(
       permissionSetIdentityQueries(`ProfileId = '${id}'`, " LIMIT 1"),
       {key: options.key || `profile-permission-set:${id}`, ...options},
       "profile-permission-set", "profile-permission-set");
-    return this._withSystemPermissionFields(base, permissionFields, options, "profile-permission-set");
+    return permissionFields ? this._withSystemPermissionFields(base, permissionFields, options, "profile-permission-set")
+      : {...base, unavailablePermissionFields: []};
   }
 
   /**
@@ -1850,9 +1854,10 @@ function requireSalesforceIds(values, name) {
 
 function requireSystemPermissionFields(values) {
   const fields = values == null ? [...SUPPORTED_SYSTEM_PERMISSION_FIELDS] : values;
-  if (!Array.isArray(fields) || fields.length === 0 || fields.length > 500
+  // Orgs with Industries clouds or Agentforce have well over 500 Permissions* fields; they are read in chunks.
+  if (!Array.isArray(fields) || fields.length === 0 || fields.length > MAX_SYSTEM_PERMISSION_FIELDS
     || fields.some(field => typeof field !== "string" || !/^Permissions[A-Za-z0-9_]+$/.test(field))) {
-    throw new TypeError("systemPermissionFields must contain between 1 and 500 PermissionSet Permissions* fields");
+    throw new TypeError(`systemPermissionFields must contain between 1 and ${MAX_SYSTEM_PERMISSION_FIELDS} PermissionSet Permissions* fields`);
   }
   return [...new Set(fields)];
 }

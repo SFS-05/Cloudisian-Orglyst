@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orglyst: getting started</title>
+  <link rel="icon" href="icon128.png">
+  <link rel="stylesheet" href="welcome.css">
+  <script src="welcome.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top__inner">
+      <img src="images/cloudisian-logo.png" alt="Cloudisian" width="118" height="40">
+      <span class="top__divider" aria-hidden="true"></span>
+      <div>
+        <p class="top__name">Org<span>lyst</span></p>
+        <p class="top__tagline">Instant Salesforce intelligence</p>
+      </div>
+      <span class="top__version" id="version">v2.1</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>Orglyst works inside Salesforce</h1>
+      <p>Open any page of your Salesforce org and use the Orglyst tab on the right edge of the page. Everything Orglyst shows comes from your org, with the access you already have there.</p>
+    </section>
+
+    <section aria-labelledby="start">
+      <h2 id="start">Getting started</h2>
+      <ol class="steps">
+        <li><strong>Log in to Salesforce</strong> in this browser: Lightning, Classic, Setup or a sandbox.</li>
+        <li><strong>Click the Orglyst tab</strong> on the right edge of the page, or press <kbd>Alt</kbd>+<kbd>I</kbd> (<kbd>Ctrl</kbd>+<kbd>Option</kbd>+<kbd>I</kbd> on a Mac).</li>
+        <li><strong>Search, or read the dashboard.</strong> Orglyst shows a dashboard for the page you are on (the record, object, field, flow or user) with its actions, or your own dashboard.</li>
+      </ol>
+      <p class="note">Clicking the Orglyst button in the browser toolbar on a page that isn't Salesforce opens this page.</p>
+    </section>
+
+    <section aria-labelledby="whats-new-title" id="whats-new">
+      <h2 id="whats-new-title">What's in Orglyst <span id="version-heading">2.1</span></h2>
+      <div class="cards">
+        <article>
+          <h3>Command</h3>
+          <p>Search records, metadata, Setup pages and tools from one box (<kbd>Ctrl</kbd>+<kbd>K</kbd>). A dashboard for the page you're on and for you: access, automation, key numbers and actions. Org Explorer 360 and the Investigation Center are one search away.</p>
+        </article>
+        <article>
+          <h3>Intelligence</h3>
+          <p>Flow Intelligence, Permission Analysis, Likely Unused Metadata, Metadata 360 and impact analysis. Every answer shows the evidence behind it.</p>
+        </article>
+        <article>
+          <h3>Monitor</h3>
+          <p>What changed in the last days: high-impact access, permission changes, metadata changes and automation health.</p>
+        </article>
+        <article id="tools">
+          <h3>Tools</h3>
+          <p>Data Export and Import, Inspect (every field of a record), the REST and API explorers, Field Creator, Event Monitor, debug logs, org limits and metadata retrieve. Open them from Command &gt; Utilities.</p>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="privacy-title" id="privacy">
+      <h2 id="privacy-title">Your data</h2>
+      <ul class="facts">
+        <li>Orglyst talks to Salesforce only: it calls your org's APIs as you, with the session of this browser. It sees nothing you can't see in Salesforce.</li>
+        <li>No Salesforce data is sent to Cloudisian or anyone else.</li>
+        <li>Settings and caches (such as the list of objects) stay in this browser.</li>
+        <li>Changes to Salesforce data happen only when you ask for them, and quick edits ask you to confirm first.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Orglyst by Cloudisian. Built on Salesforce Inspector Reloaded (MIT license). Orglyst is not affiliated with or endorsed by Salesforce, Inc.; Salesforce is a trademark of Salesforce, Inc.</p>
+  </footer>
+</body>
+</html>

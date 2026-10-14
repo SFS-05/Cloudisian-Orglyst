@@ -464,6 +464,20 @@ function systemDefinitionsFromDescribe(description) {
   return Object.keys(definitions).length ? Object.freeze(definitions) : null;
 }
 
+/**
+ * Salesforce's built-in users, by UserType: their profile is not readable through the API and they
+ * never log in interactively (Automated Process, Data.com Clean, Platform Integration...).
+ */
+export const SYSTEM_USER_TYPES = Object.freeze({
+  AutomatedProcess: "Automated Process",
+  CloudIntegrationUser: "Cloud Integration"
+});
+
+/** Which user fields Salesforce returned: a field it returned empty is a fact (no role, never logged in). */
+function returned(record, field) {
+  return Object.prototype.hasOwnProperty.call(record, field);
+}
+
 function identityOf(record) {
   if (!record?.Id) return null;
   return Object.freeze({
@@ -499,6 +513,9 @@ function identityOf(record) {
     lastModifiedDate: text(record.LastModifiedDate),
     lastModifiedBy: text(record.LastModifiedBy?.Name),
     lastLoginDate: text(record.LastLoginDate),
+    lastLoginRead: returned(record, "LastLoginDate"),
+    roleRead: returned(record, "UserRoleId"),
+    systemUser: SYSTEM_USER_TYPES[text(record.UserType)] || null,
     lastPasswordChangeDate: text(record.LastPasswordChangeDate)
   });
 }
@@ -515,7 +532,10 @@ function searchResult(record) {
     profileName: text(record.Profile?.Name),
     roleName: text(record.UserRole?.Name),
     license: text(record.Profile?.UserLicense?.Name),
-    lastLoginDate: text(record.LastLoginDate)});
+    lastLoginDate: text(record.LastLoginDate),
+    lastLoginRead: returned(record, "LastLoginDate"),
+    roleRead: returned(record, "UserRoleId"),
+    systemUser: SYSTEM_USER_TYPES[text(record.UserType)] || null});
 }
 
 function sourceComponent(source, orgId, retrievedAt) {
@@ -612,10 +632,19 @@ export class UserAccessService {
     const permissionFields = Object.values(systemDefinitions).map(item => item.field);
 
     step("profile and permission sets", 2);
-    const profileRecord = identity.profileId ? await this._optional(states, "profile",
-      () => this.capabilities.getProfilePermissionSet(identity.profileId, {signal, systemPermissionFields: permissionFields})
-        .then(result => ({record: result?.records?.[0] || null, unavailable: result?.unavailablePermissionFields || []})))
-      : null;
+    // Object, field and setup access need only each source's Id: when its system permission fields
+    // cannot be read, the source is kept and only its system permissions are Unknown.
+    const SYSTEM_UNREAD = "System permissions could not be read for this source; they show as Unknown.";
+    const loadProfile = withSystemPermissions => this.capabilities.getProfilePermissionSet(identity.profileId,
+      {signal, systemPermissionFields: permissionFields, withSystemPermissions})
+      .then(result => ({record: result?.records?.[0] || null,
+        unavailable: withSystemPermissions ? result?.unavailablePermissionFields || [] : permissionFields}));
+    let profileRecord = identity.profileId ? await this._optional(states, "profile", () => loadProfile(true)) : null;
+    if (identity.profileId && !profileRecord) {
+      const failed = states.profile;
+      profileRecord = await this._optional(states, "profile", () => loadProfile(false));
+      if (profileRecord?.record) states.profile = {state: "partial", error: failed?.error, limitation: SYSTEM_UNREAD};
+    }
     if (!identity.profileId) {
       states.profile = {state: "unavailable",
         error: {category: ERROR_CATEGORIES.AUTHORIZATION,
@@ -628,15 +657,21 @@ export class UserAccessService {
     }
     const assignedIds = [...new Set((assignments || []).map(item => item.PermissionSetId).filter(Boolean))]
       .filter(id => id !== profileRecord?.record?.Id);
-    const detail = assignedIds.length ? await this._optional(states, "permissionSets", async () => {
-      const unavailable = [];
+    const loadDetails = withSystemPermissions => async () => {
+      const unavailable = withSystemPermissions ? [] : [...permissionFields];
       const records = await inBatches(assignedIds, batch => this.capabilities.getPermissionSetDetails(batch,
-        {signal, systemPermissionFields: permissionFields}).then(result => {
-        unavailable.push(...(result?.unavailablePermissionFields || []));
+        {signal, systemPermissionFields: permissionFields, withSystemPermissions}).then(result => {
+        if (withSystemPermissions) unavailable.push(...(result?.unavailablePermissionFields || []));
         return result;
       }), signal);
       return {records, unavailable};
-    }) : {records: [], unavailable: []};
+    };
+    let detail = assignedIds.length ? await this._optional(states, "permissionSets", loadDetails(true)) : {records: [], unavailable: []};
+    if (assignedIds.length && !detail) {
+      const failed = states.permissionSets;
+      detail = await this._optional(states, "permissionSets", loadDetails(false));
+      if (detail) states.permissionSets = {state: "partial", error: failed?.error, limitation: SYSTEM_UNREAD};
+    }
     if (!assignedIds.length) states.permissionSets = {state: "available", count: 0};
     throwIfCancelled(signal);
 
@@ -657,7 +692,11 @@ export class UserAccessService {
       sources.push(this._source(profileSetRecord, systemDefinitions, {kind: SOURCE_KINDS.PROFILE,
         profileName: identity.profileName,
         retrievedAt}));
-      if (!profileRecord?.record) states.profile = {state: "available", recoveredFrom: "PermissionSetAssignment"};
+      if (!profileRecord?.record) {
+        states.profile = states.permissionSets?.state === "partial"
+          ? {state: "partial", recoveredFrom: "PermissionSetAssignment", limitation: SYSTEM_UNREAD}
+          : {state: "available", recoveredFrom: "PermissionSetAssignment"};
+      }
     }
     for (const record of detail?.records || []) {
       if (record.IsOwnedByProfile === true) continue;
@@ -671,8 +710,20 @@ export class UserAccessService {
     }
     // Assignments whose details did not load are still sources (values unknown).
     for (const assignment of assignments || []) {
-      if (!assignment.PermissionSetId || assignment.PermissionSet?.IsOwnedByProfile === true) continue;
-      if (sources.some(source => source.id === assignment.PermissionSetId)) continue;
+      if (!assignment.PermissionSetId || sources.some(source => source.id === assignment.PermissionSetId)) continue;
+      if (assignment.PermissionSet?.IsOwnedByProfile === true) {
+        if (sources.some(source => source.kind === SOURCE_KINDS.PROFILE)) continue;
+        // The profile's own record did not load: its permission set Id still lets object and field access be read.
+        sources.push(this._source({Id: assignment.PermissionSetId,
+          Name: assignment.PermissionSet?.Name,
+          Label: assignment.PermissionSet?.Label}, systemDefinitions, {kind: SOURCE_KINDS.PROFILE,
+          profileName: identity.profileName,
+          assignmentId: text(assignment.Id),
+          retrievedAt,
+          detailsMissing: true}));
+        states.profile = {state: "partial", error: states.profile?.error, recoveredFrom: "PermissionSetAssignment", limitation: SYSTEM_UNREAD};
+        continue;
+      }
       const groupId = text(assignment.PermissionSetGroupId);
       sources.push(this._source({Id: assignment.PermissionSetId,
         Name: assignment.PermissionSet?.Name,
@@ -685,7 +736,11 @@ export class UserAccessService {
     }
 
     step("system permissions", 4);
-    const sourcesComplete = ["assignments", "profile", "permissionSets"].every(key => states[key]?.state === "available");
+    const sourceKeys = ["assignments", "profile", "permissionSets"];
+    const sourcesComplete = sourceKeys.every(key => states[key]?.state === "available");
+    // Every source is known (some without their system permission values): object, field and setup
+    // access, which are read per source Id, are complete.
+    const sourcesKnown = sourceKeys.every(key => ["available", "partial"].includes(states[key]?.state));
     const unavailableFields = new Set([...(profileRecord?.unavailable || []), ...(detail?.unavailable || [])]);
     const systemPermissions = Object.freeze(Object.fromEntries(Object.entries(systemDefinitions).map(([key, definition]) => {
       const contributions = sources.map(source => ({source, value: source.systemValues[key]}));
@@ -697,6 +752,10 @@ export class UserAccessService {
     step("risk", 5);
     const risk = this._risk(systemPermissions, systemDefinitions);
     const coverage = sourcesComplete && states.identity.state === "available" ? COVERAGE.COMPLETE : COVERAGE.PARTIAL;
+    const sourceCoverage = sourcesKnown && states.identity.state === "available" ? COVERAGE.COMPLETE : COVERAGE.PARTIAL;
+    const reason = coverage === COVERAGE.COMPLETE ? null : (sourceCoverage === COVERAGE.COMPLETE
+      ? "System permissions could not be read for every permission source, so some are Unknown. Object, field and setup access are complete."
+      : "Some permission sources could not be read; affected results are Unknown.");
     const loginRecord = login || null;
     step("done", 6);
     return Object.freeze({
@@ -716,12 +775,13 @@ export class UserAccessService {
       systemPermissions,
       risk,
       coverage,
+      sourceCoverage,
       sourceStates: Object.freeze(states),
       evidence: sectionEvidence({source: "Salesforce REST API",
         method: "User + PermissionSetAssignment + PermissionSet (profile and assigned) + PermissionSetGroupComponent",
         retrievedAt,
         coverage,
-        reason: coverage === COVERAGE.COMPLETE ? null : "Some permission sources could not be read; affected results are Unknown."}),
+        reason}),
       retrievedAt,
       cacheState: "network",
       limitations: Object.freeze([
@@ -851,8 +911,10 @@ export class UserAccessService {
     const componentIds = [...new Set(core.sources.flatMap(source => (source.components || [])
       .filter(component => component.kind === "Permission set").map(component => component.id)))]
       .filter(id => !ids.includes(id));
+    // Every object that can carry object permissions, so objects no source mentions are listed too.
+    const catalogLoad = objectApiName ? Promise.resolve({catalog: null, error: null}) : this._permissionableObjects(signal);
     let rows = [];
-    let coverage = core.coverage;
+    let coverage = core.sourceCoverage || core.coverage;
     let error = null;
     try {
       rows = ids.length ? await inBatches(ids, batch => this.capabilities.getObjectPermissions(batch,
@@ -890,28 +952,56 @@ export class UserAccessService {
       byObject.set(name, current);
     }
     if (objectApiName && !byObject.has(objectApiName)) byObject.set(objectApiName, []);
-    const tableRows = [...byObject.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, sourceRows]) => {
+    const {catalog, error: catalogError} = await catalogLoad;
+    const labels = new Map((catalog || []).map(entry => [entry.apiName, entry.label]));
+    const objectRow = (name, sourceRows) => {
       const permissions = Object.fromEntries(Object.entries(OBJECT_PERMISSION_FIELDS).map(([key, definition]) => [key,
         combinePermission(sourceRows.map(row => ({source: row.source,
           value: bool(row.record[definition.field]),
           via: row.via.filter(item => item.record?.[definition.field] === true).map(item => ({id: item.id, label: item.label}))
         })), coverage)]));
       return Object.freeze({apiName: name,
+        label: labels.get(name) || name,
         permissions: Object.freeze(permissions),
         summary: accessSummary(permissions, OBJECT_PERMISSION_FIELDS)});
-    });
+    };
+    const tableRows = [...byObject.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, sourceRows]) => objectRow(name, sourceRows));
+    // `rows` stays the objects some source mentions (exports, comparisons, counts); `listed` adds
+    // every other object in the org, whose access is then Not detected (or Unknown when evidence is missing).
+    const listed = catalog
+      ? [...tableRows, ...catalog.filter(entry => !byObject.has(entry.apiName)).map(entry => objectRow(entry.apiName, []))]
+        .sort((a, b) => a.label.localeCompare(b.label) || a.apiName.localeCompare(b.apiName))
+      : tableRows;
     const counts = Object.fromEntries(Object.keys(OBJECT_PERMISSION_FIELDS).map(key => [key,
       tableRows.filter(row => row.permissions[key].granted).length]));
+    const reasons = [error?.message || (coverage === COVERAGE.COMPLETE ? null
+      : "Some permission sources could not be read; missing grants are Unknown."),
+    catalogError ? "The org's list of objects was unavailable, so only objects with permission rows are listed." : null].filter(Boolean);
     return Object.freeze({rows: Object.freeze(tableRows),
+      listed: Object.freeze(listed),
       counts,
       coverage,
       error,
       evidence: sectionEvidence({source: "Salesforce REST API",
-        method: "ObjectPermissions for the user's profile, permission sets and permission set groups",
+        method: "ObjectPermissions for the user's profile, permission sets and permission set groups"
+          + (catalog ? ", and every object that can have object permissions (ObjectPermissions describe)" : ""),
         retrievedAt,
         coverage,
-        reason: error?.message || (coverage === COVERAGE.COMPLETE ? null
-        : "Some permission sources could not be read; missing grants are Unknown.")})});
+        reason: reasons.join(" ") || null})});
+  }
+
+  /** The org's objects that can carry object permissions: the SobjectType picklist of ObjectPermissions. */
+  async _permissionableObjects(signal) {
+    try {
+      const describe = await this.capabilities.describeObject("ObjectPermissions", {signal});
+      const field = (describe?.fields || []).find(item => String(item.name).toLowerCase() === "sobjecttype");
+      const catalog = (field?.picklistValues || []).filter(entry => entry.active !== false && API_NAME.test(text(entry.value) || ""))
+        .map(entry => Object.freeze({apiName: entry.value, label: text(entry.label) || entry.value}));
+      return {catalog: catalog.length ? catalog : null, error: null};
+    } catch (caught) {
+      rethrowCancel(caught);
+      return {catalog: null, error: failure(caught)};
+    }
   }
 
   // --- GetFieldAccess (lazy, one object) --------------------------------------
@@ -928,7 +1018,7 @@ export class UserAccessService {
       describeError = failure(caught);
     }
     let rows = [];
-    let coverage = core.coverage;
+    let coverage = core.sourceCoverage || core.coverage;
     let error = null;
     try {
       rows = ids.length ? await inBatches(ids, batch => this.capabilities.getFieldPermissions(batch,
@@ -999,6 +1089,54 @@ export class UserAccessService {
           ? "The object describe was unavailable; only fields with permission rows are listed." : null)})});
   }
 
+  /**
+   * Field access on every object at once: each field one of the user's permission sources mentions
+   * (FieldPermissions has no rows for fields nobody can read). Labels and fields without any row need
+   * the object's describe, so they come with loadFieldAccess for one object.
+   */
+  async loadAllFieldAccess(core, {signal = null} = {}) {
+    const retrievedAt = this.now();
+    const ids = core.sources.map(source => source.id);
+    let rows = [];
+    let coverage = core.sourceCoverage || core.coverage;
+    let error = null;
+    try {
+      rows = ids.length ? await inBatches(ids, batch => this.capabilities.getFieldPermissions(batch, {allPages: true, signal}), signal) : [];
+    } catch (caught) {
+      rethrowCancel(caught);
+      coverage = COVERAGE.UNAVAILABLE;
+      error = failure(caught);
+    }
+    const bySource = new Map(core.sources.map(source => [source.id, source]));
+    const byField = new Map();
+    for (const record of rows) {
+      const source = bySource.get(record.ParentId);
+      const name = text(record.Field);
+      if (!source || !name || !name.includes(".")) continue;
+      const current = byField.get(name) || [];
+      current.push({source, record});
+      byField.set(name, current);
+    }
+    const fieldRows = [...byField.entries()].map(([qualified, sourceRows]) => {
+      const [object, ...rest] = qualified.split(".");
+      const permissions = Object.freeze(Object.fromEntries(Object.entries(FIELD_PERMISSION_FIELDS).map(([key, definition]) => [key,
+        combinePermission(sourceRows.map(row => ({source: row.source, value: bool(row.record[definition.field])})), coverage)])));
+      return Object.freeze({apiName: qualified, object, field: rest.join("."), permissions, note: null});
+    }).sort((a, b) => a.object.localeCompare(b.object) || a.field.localeCompare(b.field));
+    return Object.freeze({rows: Object.freeze(fieldRows),
+      coverage,
+      error,
+      counts: {readable: fieldRows.filter(row => row.permissions.read.granted).length,
+        editable: fieldRows.filter(row => row.permissions.edit.granted).length,
+        objects: new Set(fieldRows.map(row => row.object)).size},
+      evidence: sectionEvidence({source: "Salesforce REST API",
+        method: "FieldPermissions on every object, for the user's profile, permission sets and permission set groups",
+        retrievedAt,
+        coverage,
+        reason: error?.message || (coverage === COVERAGE.COMPLETE ? null
+        : "Some permission sources could not be read; missing grants are Unknown.")})});
+  }
+
   // --- Setup entity access: Apex, Visualforce, flows, apps, custom permissions
 
   async loadSetupAccess(core, {signal = null} = {}) {
@@ -1006,7 +1144,7 @@ export class UserAccessService {
     const ids = core.sources.map(source => source.id);
     let rows = [];
     let tabs = [];
-    let coverage = core.coverage;
+    let coverage = core.sourceCoverage || core.coverage;
     let error = null;
     try {
       rows = ids.length ? await inBatches(ids, batch => this.capabilities.getSetupEntityAccess(batch,

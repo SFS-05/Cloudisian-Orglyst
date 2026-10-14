@@ -121,9 +121,6 @@
   --sfir-t-fast: 120ms;
   --sfir-t-base: 180ms;
   --sfir-t-slow: 280ms;
-
-  /* ---- Legacy alias (kept: referenced by the PageHeader override) -------- */
-  --sfir-custom-color: var(--slds-g-color-surface-inverse-1, var(--sfir-brand-20));
 }
 
 
@@ -375,138 +372,549 @@ a:hover { color: var(--sfir-brand-60); }
 
 
 /* =============================================================================
-   5. BUILDER HEADER  —  the chrome shared by 18 pages
+   5. BUILDER HEADER  —  the Orglyst brand bar shared by every page
+   -----------------------------------------------------------------------------
+   Light, like the popup's brand bar, so the Cloudisian logo keeps its own
+   colours. It reads as a breadcrumb: brand / org chip (+ environment) > title,
+   then the page's own controls on the right. The bottom rail carries state:
+   the brand sweep normally, the org's colour when one is set in Options, rose
+   on production, and a moving highlight while the page is loading.
    ========================================================================== */
 
 .slds-builder-header_container {
-  position: relative;
-  z-index: 10;
+  position: sticky;
+  top: 0;
+  z-index: 100;
 }
 
 .slds-builder-header,
 .slds-builder-header.sfir-header-override {
-  background-color: var(--sfir-custom-color);
-  /* Two translucent layers — a cloud-shaped bloom over a directional sheen.
-     Both are alpha-only, so they sit over whatever custom colour the user picks
-     in Options and the per-org header colour feature keeps working unchanged. */
-  background-image: var(--sfir-grad-cloud), var(--sfir-grad-sheen);
-  border-bottom: 1px solid rgba(255, 255, 255, .10);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, var(--sfir-shadow-md);
   position: relative;
   isolation: isolate;
+  height: 3.25rem;
+  align-items: center;
+  gap: .25rem;
+  padding-inline: .75rem .625rem;
+  color: var(--sfir-brand-20);
+  background-color: var(--sfir-n-0);
+  background-image:
+    radial-gradient(560px 130px at 0% -70%, rgba(66, 167, 216, .15), transparent 70%),
+    radial-gradient(460px 130px at 100% -80%, rgba(90, 209, 232, .13), transparent 70%),
+    linear-gradient(180deg, var(--sfir-n-0) 0%, var(--sfir-n-50) 100%);
+  border-bottom: 1px solid var(--sfir-border);
+  box-shadow: 0 8px 22px -14px rgba(11, 44, 61, .30);
 }
 
-/* Hairline accent rail along the bottom edge — the signature detail. */
-.slds-builder-header::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 2px;
-  background: var(--sfir-grad-accent);
-  opacity: .9;
-  pointer-events: none;
+.sfir-header .slds-builder-header__item,
+.sfir-header .slds-builder-header__nav-item,
+.sfir-header .slds-builder-header__utilities-item {
+  border: 0 !important;
 }
 
-.slds-builder-header__item {
-  border-color: rgba(255, 255, 255, .12) !important;
+.sfir-header .slds-builder-header__item {
+  height: 100%;
 }
 
-.slds-builder-header__item-label,
-.slds-builder-header .slds-text-heading_small {
-  color: #fff;
-  font-weight: 620;
-  letter-spacing: -.005em;
+.sfir-header .slds-builder-header__item-label {
+  color: inherit;
 }
 
-/* Org badge — frosted pill */
-.slds-builder-header .slds-badge,
-.slds-builder-header .slds-badge_lightest {
-  background: rgba(255, 255, 255, .13);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, .17);
-  border-radius: var(--sfir-r-pill);
-  padding: .22rem .68rem;
-  font-weight: 600;
-  letter-spacing: .035em;
-  font-size: .69rem;
-  text-transform: uppercase;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: background var(--sfir-t-base) var(--sfir-ease),
-              transform var(--sfir-t-base) var(--sfir-ease-out);
-}
-
-.slds-builder-header a:hover .slds-badge {
-  background: rgba(255, 255, 255, .22);
-  transform: translateY(-1px);
-}
-
-.slds-builder-header .slds-badge svg,
-.slds-builder-header__utilities svg {
+.sfir-header svg {
   fill: currentColor;
 }
 
-/* Header nav items become quiet tabs with an animated underline. */
-.slds-builder-header__nav-item > a,
-.slds-builder-header__nav-item > button {
-  position: relative;
-  color: rgba(255, 255, 255, .80);
-  font-weight: 560;
-  border-radius: var(--sfir-r-sm);
-  transition: color var(--sfir-t-base) var(--sfir-ease),
-              background var(--sfir-t-base) var(--sfir-ease);
+/* ---- Brand lockup ------------------------------------------------------- */
+.sfir-header__brand {
+  flex: none;
+  gap: .55rem;
+  padding-inline: .125rem .875rem;
 }
 
-.slds-builder-header__nav-item > a::after,
-.slds-builder-header__nav-item > button::after {
+.sfir-header__logo {
+  display: block;
+  width: auto;
+  height: 26px;
+}
+
+.sfir-header__divider {
+  width: 1px;
+  height: 1.375rem;
+  background: currentColor;
+  opacity: .16;
+}
+
+/* Two-tone like the popup: "Org" in ink, "lyst" in the Cloudisian blue. */
+.sfir-header__product {
+  color: var(--sfir-brand-20);
+  font-size: 1.05rem;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -.02em;
+}
+
+.sfir-header__product-accent {
+  color: var(--sfir-brand-60);
+}
+
+/* ---- Org context: back button + org chip -------------------------------- */
+/* Shrinks only down to its content minimum: icon, a few letters of the name, the environment. */
+.sfir-header__org {
+  position: relative;
+  flex: 0 1 auto;
+  gap: .375rem;
+  padding-left: .875rem;
+}
+
+.sfir-header__org::before {
   content: "";
   position: absolute;
-  left: 50%;
-  right: 50%;
-  bottom: 4px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--sfir-accent-cyan);
-  opacity: 0;
-  transition: left var(--sfir-t-slow) var(--sfir-ease-out),
-              right var(--sfir-t-slow) var(--sfir-ease-out),
-              opacity var(--sfir-t-base) var(--sfir-ease);
+  left: 0;
+  top: 30%;
+  bottom: 30%;
+  width: 1px;
+  background: var(--sfir-border-strong);
 }
 
-.slds-builder-header__nav-item > a:hover,
-.slds-builder-header__nav-item > button:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, .09);
+.sfir-header__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-pill);
+  background: var(--sfir-n-0);
+  color: var(--sfir-n-600);
+  box-shadow: var(--sfir-shadow-xs);
+  transition: color var(--sfir-t-base) var(--sfir-ease),
+              border-color var(--sfir-t-base) var(--sfir-ease),
+              background var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-base) var(--sfir-ease-out);
+}
+
+.sfir-header__back:hover {
+  color: var(--sfir-brand-40);
+  border-color: var(--sfir-brand-70);
+  background: var(--sfir-brand-95);
+  transform: translateX(-1px);
+}
+
+.sfir-header__org-link {
+  display: inline-flex;
+  border-radius: var(--sfir-r-pill);
   text-decoration: none;
 }
 
-.slds-builder-header__nav-item > a:hover::after,
-.slds-builder-header__nav-item > button:hover::after {
-  left: 12%;
-  right: 12%;
-  opacity: 1;
+.sfir-header__org-link:hover {
+  text-decoration: none;
 }
 
-/* Avatar — gradient fill with a lifted ring on hover */
-.slds-builder-header .slds-avatar_circle,
-.slds-builder-header .slds-avatar {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, .22), var(--sfir-shadow-sm);
+.sfir-header .sfir-org-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  max-width: 24rem;
+  margin: 0;
+  padding: .1875rem .3125rem .1875rem .25rem;
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-pill);
+  background: var(--sfir-n-0);
+  color: var(--sfir-n-700);
+  box-shadow: var(--sfir-shadow-xs);
+  font-size: .72rem;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: .02em;
+  text-transform: none;
+  overflow: hidden;
+  transition: border-color var(--sfir-t-base) var(--sfir-ease),
+              box-shadow var(--sfir-t-base) var(--sfir-ease),
+              color var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-base) var(--sfir-ease-out);
+}
+
+.sfir-header__org-link:hover .sfir-org-chip {
+  border-color: var(--sfir-brand-70);
+  color: var(--sfir-brand-30);
+  box-shadow: var(--sfir-shadow-sm), 0 0 0 3px rgba(66, 167, 216, .12);
+  transform: translateY(-1px);
+}
+
+.sfir-header .sfir-org-chip__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--sfir-brand-95);
+  color: var(--sfir-brand-50);
+}
+
+.sfir-header .sfir-org-chip__icon .slds-icon {
+  width: .75rem;
+  height: .75rem;
+}
+
+.sfir-org-chip__name {
+  min-width: 3rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sfir-org-chip__env {
+  --sfir-env-fg: var(--sfir-brand-40);
+  --sfir-env-bg: var(--sfir-brand-95);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: .3rem;
+  padding: .125rem .5rem .125rem .4rem;
+  border-radius: var(--sfir-r-pill);
+  background: var(--sfir-env-bg);
+  color: var(--sfir-env-fg);
+  font-size: .6rem;
+  font-weight: 750;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.sfir-org-chip__env::before {
+  content: "";
+  width: .4375rem;
+  height: .4375rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sfir-org-chip_developer .sfir-org-chip__env { --sfir-env-fg: #047857; --sfir-env-bg: #e3f6ee; }
+.sfir-org-chip_sandbox .sfir-org-chip__env { --sfir-env-fg: #b45309; --sfir-env-bg: #fff2dc; }
+.sfir-org-chip_scratch .sfir-org-chip__env { --sfir-env-fg: var(--sfir-n-700); --sfir-env-bg: var(--sfir-n-100); }
+.sfir-org-chip_production .sfir-org-chip__env { --sfir-env-fg: #be123c; --sfir-env-bg: #ffe4e8; }
+.sfir-header .sfir-org-chip_production { border-color: #fecdd3; }
+
+/* ---- Breadcrumb separator + page title ---------------------------------- */
+.sfir-header__crumb {
+  display: inline-flex;
+  flex: none;
+  color: var(--sfir-n-300);
+}
+
+.sfir-header__crumb .slds-icon {
+  width: .75rem;
+  height: .75rem;
+}
+
+/* The title block gives way first; its subtitle truncates. */
+.sfir-header__title {
+  flex: 0 3 auto;
+  min-width: 4.5rem;
+}
+
+.sfir-header__title .slds-builder-header__item-label {
+  min-width: 0;
+  padding-inline: .25rem .75rem;
+}
+
+.sfir-header__title-body {
+  min-width: 0;
+}
+
+.slds-builder-header .slds-text-heading_small {
+  overflow: hidden;
+  color: var(--sfir-brand-15);
+  font-size: 1.0625rem;
+  font-weight: 720;
+  line-height: 1.2;
+  letter-spacing: -.015em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The subtitle (the record on Inspect, progress on Metadata Retrieve) sits
+   under the title, so it never competes with the page controls for width. */
+.sfir-header__subtitle {
+  max-width: 24rem;
+  margin-top: .0625rem;
+  color: var(--sfir-n-500);
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.sfir-header__subtitle .slds-truncate {
+  display: block;
+}
+
+/* ---- Navigation slot: a segmented track -------------------------------- */
+.sfir-header .slds-builder-header__nav {
+  flex: none;
+  align-items: center;
+  padding-inline: .25rem;
+}
+
+.sfir-header .slds-builder-header__nav-list {
+  gap: .125rem;
+  padding: .1875rem;
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-md);
+  background: var(--sfir-n-100);
+}
+
+.sfir-header .slds-builder-header__nav-item {
+  align-items: center;
+}
+
+.sfir-header .slds-builder-header__nav-item > a,
+.sfir-header .slds-builder-header__nav-item > button {
+  height: 1.75rem;
+  padding: 0 .625rem;
+  border: 0;
+  border-radius: var(--sfir-r-sm);
+  background: transparent;
+  color: var(--sfir-n-600);
+  font-size: .78rem;
+  font-weight: 620;
+  line-height: 1.75rem;
+  white-space: nowrap;
+  transition: color var(--sfir-t-base) var(--sfir-ease),
+              background var(--sfir-t-base) var(--sfir-ease),
+              box-shadow var(--sfir-t-base) var(--sfir-ease);
+}
+
+.sfir-header .slds-builder-header__nav-item > a:hover,
+.sfir-header .slds-builder-header__nav-item > button:hover,
+.sfir-header .slds-builder-header__nav-item > a:focus,
+.sfir-header .slds-builder-header__nav-item > button:focus {
+  background: var(--sfir-n-0);
+  color: var(--sfir-brand-40);
+  box-shadow: var(--sfir-shadow-xs);
+  text-decoration: none;
+}
+
+/* ---- Utilities: page controls, spinner, user ---------------------------- */
+.sfir-header .slds-builder-header__utilities {
+  flex-shrink: 0;
+  align-items: center;
+  gap: .375rem;
+  padding-left: .5rem;
+}
+
+.sfir-header .slds-builder-header__utilities-item {
+  align-items: center;
+  margin: 0;
+  padding: 0;
+}
+
+/* Standalone icon buttons (help, options, AI...); button groups keep their own shape. */
+.sfir-header__utilities .slds-button_icon-border-filled:not(.slds-button-group *) {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-md);
+  background: var(--sfir-n-0);
+  color: var(--sfir-n-600);
+  box-shadow: var(--sfir-shadow-xs);
+  transition: color var(--sfir-t-base) var(--sfir-ease),
+              border-color var(--sfir-t-base) var(--sfir-ease),
+              background var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-base) var(--sfir-ease-out);
+}
+
+.sfir-header__utilities .slds-button_icon-border-filled:not(.slds-button-group *):hover {
+  border-color: var(--sfir-brand-70);
+  background: var(--sfir-brand-95);
+  color: var(--sfir-brand-40);
+  transform: translateY(-1px);
+}
+
+.sfir-header__utilities .slds-button_icon-border-filled:not(.slds-button-group *) .slds-button__icon {
+  width: .95rem;
+  height: .95rem;
+}
+
+.sfir-header__spinner .slds-is-relative {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.sfir-header__user {
+  padding-left: .25rem !important;
+}
+
+.sfir-header .slds-avatar {
+  width: 2rem;
+  height: 2rem;
+  box-shadow: 0 0 0 2px var(--sfir-n-0), 0 0 0 3px var(--sfir-brand-80), var(--sfir-shadow-sm);
   transition: box-shadow var(--sfir-t-base) var(--sfir-ease),
               transform var(--sfir-t-base) var(--sfir-ease-out);
 }
 
-.slds-builder-header .sfir-display-popover-trigger:hover .slds-avatar {
-  box-shadow: 0 0 0 2px var(--sfir-accent-cyan), var(--sfir-shadow-md);
-  transform: translateY(-1px) scale(1.04);
+.sfir-header .sfir-display-popover-trigger {
+  border-radius: 50%;
+  outline: none;
 }
 
-.slds-builder-header .slds-avatar__initials_inverse {
+.sfir-header .sfir-display-popover-trigger:hover .slds-avatar,
+.sfir-header .sfir-display-popover-trigger:focus-visible .slds-avatar {
+  box-shadow: 0 0 0 2px var(--sfir-n-0), 0 0 0 4px var(--sfir-brand-60), var(--sfir-shadow-md);
+  transform: translateY(-1px);
+}
+
+.sfir-header .slds-avatar__initials_inverse {
   background: var(--sfir-grad-brand);
   color: #fff;
-  font-weight: 650;
-  letter-spacing: .02em;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .03em;
+  text-decoration: none;
 }
+
+.sfir-header .sfir-header__avatar_error {
+  background: #fff1f2;
+  color: var(--sfir-accent-rose);
+}
+
+/* The user card: fades in, and stays a moment so the pointer can reach it. */
+.sfir-header .sfir-header__popover {
+  position: absolute;
+  top: calc(100% + .625rem);
+  right: .375rem;
+  min-width: 15rem;
+  max-width: 22rem;
+  border: 1px solid var(--sfir-border);
+  border-radius: var(--sfir-r-lg);
+  box-shadow: var(--sfir-shadow-lg);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity var(--sfir-t-base) var(--sfir-ease),
+              transform var(--sfir-t-base) var(--sfir-ease-out),
+              visibility 0s linear 200ms;
+}
+
+.sfir-header .sfir-display-popover-trigger:hover .sfir-header__popover,
+.sfir-header .sfir-display-popover-trigger:focus-within .sfir-header__popover {
+  visibility: visible;
+  z-index: 1002;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.sfir-header__popover .slds-popover__body {
+  padding: .75rem .875rem;
+}
+
+.sfir-header__popover .sfir-header__popover-eyebrow {
+  margin-bottom: .2rem;
+  color: var(--sfir-text-muted);
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.sfir-header__popover strong {
+  display: block;
+  color: var(--sfir-text);
+  font-size: .875rem;
+}
+
+.sfir-header__popover .sfir-header__popover-detail {
+  color: var(--sfir-text-muted);
+  font-size: .75rem;
+}
+
+/* ---- Bottom rail -------------------------------------------------------- */
+.sfir-header__rail {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  background: var(--sfir-grad-accent);
+  pointer-events: none;
+}
+
+.sfir-header_busy .sfir-header__rail::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -30%;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .95), transparent);
+  animation: sfir-header-sweep 1.2s var(--sfir-ease) infinite;
+}
+
+@keyframes sfir-header-sweep {
+  to { left: 100%; }
+}
+
+/* ---- Focus -------------------------------------------------------------- */
+.sfir-header__back:focus-visible,
+.sfir-header__org-link:focus-visible {
+  outline: none;
+  box-shadow: var(--sfir-ring);
+}
+
+/* ---- Narrow windows: drop the wordmark, then the logo ------------------- */
+/* Pages with header tabs (Inspect) need the room sooner: their controls keep
+   their size, the brand and the environment label give way. */
+@media (max-width: 1600px) {
+  .sfir-header_crowded .sfir-header__divider,
+  .sfir-header_crowded .sfir-header__product { display: none; }
+}
+
+@media (max-width: 1440px) {
+  .sfir-header_crowded .sfir-header__brand { display: none; }
+  .sfir-header_crowded .sfir-header__org { padding-left: 0; }
+  .sfir-header_crowded .sfir-header__org::before { display: none; }
+  .sfir-header_crowded .sfir-org-chip__env { padding: .3125rem; }
+  .sfir-header_crowded .sfir-org-chip__env-label { display: none; }
+}
+
+@media (max-width: 1200px) {
+  .sfir-header_crowded .slds-builder-header__utilities { flex-shrink: 1; }
+}
+
+@media (max-width: 1100px) {
+  .sfir-header_crowded { gap: .125rem; padding-inline: .5rem .375rem; }
+  .sfir-header_crowded .sfir-header__title { min-width: 4rem; }
+  .sfir-header_crowded .slds-builder-header__nav-list { padding: .125rem; }
+  .sfir-header_crowded .sfir-header__crumb,
+  .sfir-header_crowded .sfir-org-chip__icon { display: none; }
+  .sfir-header_crowded .sfir-org-chip { padding-left: .5rem; }
+  .sfir-header_crowded .slds-builder-header__utilities { gap: .25rem; padding-left: .25rem; }
+}
+
+@media (max-width: 1100px) {
+  .sfir-header__divider,
+  .sfir-header__product { display: none; }
+  .sfir-header .sfir-org-chip { max-width: 16rem; }
+}
+
+@media (max-width: 760px) {
+  .sfir-header__brand { display: none; }
+  .sfir-header__org { padding-left: 0; }
+  .sfir-header__org::before { display: none; }
+  .sfir-header .sfir-org-chip { max-width: 15rem; }
+}
+
+/* ---- Dark theme (opt-in, see section 3) --------------------------------- */
+[data-sfir-theme="dark"] .slds-builder-header {
+  color: #fff;
+  background-color: var(--sfir-brand-15);
+  background-image: var(--sfir-grad-cloud), var(--sfir-grad-sheen);
+  border-bottom-color: rgba(255, 255, 255, .08);
+}
+
+[data-sfir-theme="dark"] .sfir-header__product,
+[data-sfir-theme="dark"] .slds-builder-header .slds-text-heading_small { color: #fff; }
 
 /* Production-org warning tint — same semantic, refined palette. */
 html:has(body.sfir-prod),
@@ -519,7 +927,9 @@ html:has(body.sfir-prod),
     background-attachment: fixed !important;
 }
 
-body.sfir-prod .slds-builder-header::after {
+body.sfir-prod .sfir-header:not(.sfir-header_custom) .sfir-header__rail,
+.sfir-header_production:not(.sfir-header_custom) .sfir-header__rail {
+  height: 3px;
   background: linear-gradient(90deg, var(--sfir-accent-rose), #fb7185, var(--sfir-accent-amber));
 }
 

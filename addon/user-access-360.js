@@ -27,7 +27,12 @@ const TABS = Object.freeze([
 
 const OBJECT_FILTERS = Object.freeze([
   ["all", "All"], ["read", "Can Read"], ["create", "Can Create"], ["edit", "Can Edit"], ["delete", "Can Delete"],
-  ["viewAll", "View All"], ["modifyAll", "Modify All"], ["unknown", "Unknown"]
+  ["viewAll", "View All"], ["modifyAll", "Modify All"], ["none", "No access"], ["unknown", "Unknown"]
+]);
+
+/** Filters for field access on every object (fields some permission source mentions). */
+const ALL_FIELD_FILTERS = Object.freeze([
+  ["all", "All"], ["readable", "Readable"], ["editable", "Editable"], ["readOnly", "Read only"], ["unknown", "Unknown"]
 ]);
 
 const FIELD_FILTERS = Object.freeze([
@@ -56,9 +61,25 @@ function dateTime(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
-/** LastLoginDate is empty when the user never logged in or it is not visible to the running user. */
-function lastLogin(value) {
-  return value ? dateTime(value) : "Never, or not visible";
+/**
+ * Last login, profile, role and license of a user (search result or identity). An empty value
+ * Salesforce returned is a fact; a field it did not return is "Not visible".
+ */
+function lastLogin(user) {
+  if (user.lastLoginDate) return dateTime(user.lastLoginDate);
+  return user.lastLoginRead === false ? "Not visible" : "Never logged in";
+}
+
+function profileText(user) {
+  return user.profileName || (user.systemUser ? "Salesforce system user" : "Not visible");
+}
+
+function roleText(user) {
+  return user.roleName || (user.roleRead === false ? "Not visible" : "No role");
+}
+
+function licenseText(user) {
+  return user.license || user.systemUser || "Not visible";
 }
 
 function initials(name) {
@@ -140,6 +161,24 @@ function ErrorNote({error, retry}) {
     retry ? h("button", {type: "button", className: "slds-button slds-button_neutral ua360__retry", onClick: retry}, "Retry") : null);
 }
 
+/** Which permission sources failed to load, and why, in one line (empty when none did). */
+function sourceProblems(core) {
+  const names = {
+    assignments: "Permission set assignments",
+    profile: "Profile",
+    permissionSets: "Permission sets",
+    permissionSetGroups: "Permission set groups"
+  };
+  return Object.entries(core.sourceStates || {}).filter(([key, entry]) => names[key] && entry?.state !== "available")
+    .map(([key, entry]) => `${names[key]}: ${entry.limitation || entry.error?.message || "not read"}`
+      + (entry.limitation && entry.error?.message ? ` (${entry.error.message})` : "")).join(" · ");
+}
+
+/** "1 field", "3 fields". */
+function plural(value, noun) {
+  return `${value} ${noun}${value === 1 ? "" : "s"}`;
+}
+
 function Filters({options, value, onChange, label}) {
   return h("div", {className: "permission-analysis__status-filters ua360__filters", role: "group", "aria-label": label},
     options.map(([key, text]) => h("button", {type: "button",
@@ -197,6 +236,14 @@ export class UserAccess360 extends React.Component {
       fieldsError: null,
       fieldText: "",
       fieldFilter: "all",
+      fieldView: "all",
+      fieldPick: "",
+      fieldsAll: null,
+      fieldsAllLoading: false,
+      fieldsAllError: null,
+      allFieldText: "",
+      allFieldFilter: "all",
+      allFieldLimit: 100,
       setup: null,
       setupLoading: false,
       setupError: null,
@@ -310,6 +357,10 @@ export class UserAccess360 extends React.Component {
       objectsError: null,
       fields: null,
       fieldsObject: "",
+      fieldsAll: null,
+      fieldsAllError: null,
+      fieldView: "all",
+      fieldPick: "",
       setup: null,
       setupError: null,
       flows: null,
@@ -347,6 +398,16 @@ export class UserAccess360 extends React.Component {
 
   loadObjects(signal = this.userController?.signal) {
     return this.shared("objects", signal, core => this.props.service.loadObjectAccess(core, {signal}));
+  }
+
+  loadAllFields(signal = this.userController?.signal) {
+    return this.shared("fieldsAll", signal, core => this.props.service.loadAllFieldAccess(core, {signal}));
+  }
+
+  /** Field access for one object: every field of it, including those without access. */
+  showObjectFields(apiName) {
+    this.set({fieldView: "object", fieldPick: apiName});
+    if (this.state.fieldsObject !== apiName || (!this.state.fields && !this.state.fieldsLoading)) this.loadFields(apiName);
   }
 
   loadSetup(signal = this.userController?.signal) {
@@ -474,13 +535,16 @@ export class UserAccess360 extends React.Component {
     if (tab === "ownership" && !this.state.ownership && !this.state.ownershipLoading) this.loadOwnership();
     if (tab === "activity" && !this.state.logins && !this.state.loginsLoading) this.loadLogins();
     if (["objects", "fields", "compare"].includes(tab) && !this.state.objects && !this.state.objectsLoading) this.loadObjects();
+    if (tab === "fields" && !this.state.fieldsAll && !this.state.fieldsAllLoading) this.loadAllFields();
   };
 
   // --- drawers ------------------------------------------------------------------------
 
   explain(question) {
-    const {core, objects, fields, flows} = this.state;
-    const answer = explainAccess({core, objects, fields, flows}, question);
+    const {core, objects, fields, fieldsAll, flows} = this.state;
+    // A field from the every-object list may be on an object whose fields are not loaded.
+    const fieldSet = question.kind === "field" && !fields?.rows?.some(row => row.apiName === question.target) ? fieldsAll : fields;
+    const answer = explainAccess({core, objects, fields: fieldSet, flows}, question);
     this.set({drawer: {kind: "explain", answer}});
   }
 
@@ -627,12 +691,14 @@ export class UserAccess360 extends React.Component {
         className: `ua360__result${user.id === userId ? " is-selected" : ""}`},
       h("span", {className: "permission-analysis__user-avatar", "aria-hidden": "true"}, initials(user.name)),
       h("div", {className: "ua360__result-main"}, h("strong", null, user.name), h("small", null, user.username),
-        user.email && user.email !== user.username ? h("small", null, user.email) : null),
+        user.email && user.email !== user.username ? h("small", null, user.email) : null,
+        user.systemUser ? h("span", {className: "ua360__system-user",
+          title: "Built into Salesforce: its profile is not readable and it does not log in."}, "Built-in system user") : null),
       h("div", {className: "ua360__result-facts"},
-        h("span", null, h("small", null, "Profile"), user.profileName || "Unavailable"),
-        h("span", null, h("small", null, "Role"), user.roleName || "No role"),
-        h("span", null, h("small", null, "License"), user.license || "Unavailable"),
-        h("span", null, h("small", null, "Last login"), lastLogin(user.lastLoginDate)),
+        h("span", null, h("small", null, "Profile"), profileText(user)),
+        h("span", null, h("small", null, "Role"), roleText(user)),
+        h("span", null, h("small", null, "License"), licenseText(user)),
+        h("span", null, h("small", null, "Last login"), lastLogin(user)),
         h("span", null, h("small", null, "User ID"), h("code", null, user.id))),
       h("span", {className: `permission-analysis__status permission-analysis__status--${user.active == null ? "unknown"
       : (user.active ? "active" : "inactive")}`}, user.active == null ? "Unknown" : (user.active ? "Active" : "Inactive")),
@@ -660,9 +726,9 @@ export class UserAccess360 extends React.Component {
             h("span", {className: `permission-analysis__status permission-analysis__status--${identity.active == null ? "unknown"
             : (identity.active ? "active" : "inactive")}`}, identity.active == null ? "Status unknown" : (identity.active ? "Active" : "Inactive")),
             identity.frozen ? h("span", {className: "permission-analysis__status permission-analysis__status--inactive"}, "Frozen") : null,
-            h("span", {className: "ua360__chip"}, identity.profileName || "Profile unavailable"),
-            h("span", {className: "ua360__chip"}, identity.roleName || "No role"),
-            h("span", {className: "ua360__chip"}, identity.license || "License unavailable"))),
+            h("span", {className: "ua360__chip"}, identity.profileName || (identity.systemUser ? "Salesforce system user" : "Profile not visible")),
+            h("span", {className: "ua360__chip"}, roleText(identity)),
+            h("span", {className: "ua360__chip"}, identity.license || identity.systemUser || "License not visible"))),
         h("div", {className: "permission-analysis__actions ua360__header-actions"},
           link(setupLink(sfHost, "user", identity.id), "Open User in Salesforce"),
           h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copyId}, copied || "Copy User ID"),
@@ -673,11 +739,13 @@ export class UserAccess360 extends React.Component {
             disabled: this.state.coreLoading,
             onClick: () => this.openUser(identity.id, true)}, "Refresh User Access"))),
       h("dl", {className: "ua360__header-facts"},
-        [["User ID", identity.id], ["Username", identity.username], ["Email", identity.email], ["Last login", lastLogin(identity.lastLoginDate)],
+        [["User ID", identity.id], ["Username", identity.username], ["Email", identity.email], ["Last login", lastLogin(identity)],
           ["Department", identity.department], ["Title", identity.title], ["Manager", identity.managerName]]
           .map(([label, value]) => h("div", {key: label}, h("dt", null, label), h("dd", null, value || "—")))),
       core.coverage !== COVERAGE.COMPLETE ? h("div", {className: "permission-analysis__notice permission-analysis__notice--warning"},
-        h("strong", null, "Partial analysis. "), "Some permission sources could not be read. Missing evidence is shown as Unknown, never as denied.")
+        h("strong", null, "Partial analysis. "),
+        `${core.evidence?.reason || "Some permission sources could not be read."} Missing evidence is shown as Unknown, never as denied.`,
+        sourceProblems(core) ? h("small", {className: "ua360__source-problems"}, sourceProblems(core)) : null)
       : null,
       core.cacheState === "stale" ? h("div", {className: "permission-analysis__notice permission-analysis__notice--warning"},
         h("strong", null, "Showing the last successful analysis. "), core.refreshError?.message || "The refresh failed.") : null);
@@ -768,14 +836,14 @@ export class UserAccess360 extends React.Component {
       ["Active", identity.active == null ? null : (identity.active ? "Yes" : "No")],
       ["Frozen", identity.frozen == null ? "Not visible" : (identity.frozen ? "Yes" : "No")],
       ["Password locked", identity.passwordLocked == null ? "Not visible" : (identity.passwordLocked ? "Yes" : "No")],
-      ["User type", identity.userType], ["User license", identity.license], ["Profile", identity.profileName],
+      ["User type", identity.userType], ["User license", licenseText(identity)], ["Profile", profileText(identity)],
       ["Role", identity.roleName], ["Manager", identity.managerName], ["Department", identity.department],
       ["Title", identity.title], ["Company", identity.company], ["Division", identity.division], ["Locale", identity.locale],
       ["Language", identity.language], ["Time zone", identity.timeZone], ["Email encoding", identity.emailEncoding],
       ["Created", identity.createdDate ? `${dateTime(identity.createdDate)}${identity.createdBy ? ` by ${identity.createdBy}` : ""}` : null],
       ["Last modified", identity.lastModifiedDate ? `${dateTime(identity.lastModifiedDate)}${identity.lastModifiedBy
         ? ` by ${identity.lastModifiedBy}` : ""}` : null],
-      ["Last login", lastLogin(identity.lastLoginDate)], ["Last password change", identity.lastPasswordChangeDate
+      ["Last login", lastLogin(identity)], ["Last password change", identity.lastPasswordChangeDate
         ? dateTime(identity.lastPasswordChangeDate) : null]];
     return h(Section, {title: "Identity", evidence: core.evidence},
       h("dl", {className: "ua360__facts"}, rows.map(([label, value]) => h("div", {key: label}, h("dt", null, label),
@@ -823,12 +891,17 @@ export class UserAccess360 extends React.Component {
         : h(ErrorNote, {error: objectsError, retry: () => this.loadObjects()}));
     }
     const needle = objectText.trim().toLowerCase();
-    const rows = objects.rows.filter(row => !needle || row.apiName.toLowerCase().includes(needle))
-      .filter(row => objectFilter === "all" || (objectFilter === "unknown"
-        ? Object.values(row.permissions).some(item => UNKNOWN_STATES.includes(item.state)) : row.permissions[objectFilter]?.granted));
+    // Every object in the org (`listed`), not only those a permission source mentions.
+    const all = objects.listed || objects.rows;
+    const unknown = row => Object.values(row.permissions).some(item => UNKNOWN_STATES.includes(item.state));
+    const noAccess = row => !unknown(row) && !Object.values(row.permissions).some(item => item.granted);
+    const matches = row => (objectFilter === "unknown" ? unknown(row) : (objectFilter === "none" ? noAccess(row)
+      : row.permissions[objectFilter]?.granted));
+    const rows = all.filter(row => !needle || `${row.apiName} ${row.label || ""}`.toLowerCase().includes(needle))
+      .filter(row => objectFilter === "all" || matches(row));
     const visible = rows.slice(0, objectLimit);
     const keys = Object.entries(OBJECT_PERMISSION_FIELDS);
-    return h(Section, {title: `Object access (${objects.rows.length} objects with permission rows)`,
+    return h(Section, {title: `Object access (${plural(all.length, "object")} · ${objects.counts.read} readable)`,
       evidence: objects.evidence,
       actions: h(Filters, {label: "Filter objects",
         value: objectFilter,
@@ -849,7 +922,7 @@ export class UserAccess360 extends React.Component {
         h("th", null, "Effective"), h("th", null, ""))),
       h("tbody", null, visible.map(row => h("tr", {key: row.apiName},
         h("td", null, h("button", {type: "button", className: "ua360__link-button", onClick: () => this.openObject(row.apiName)},
-          row.apiName)),
+          row.label || row.apiName), row.label && row.label !== row.apiName ? h("small", {className: "ua360__api"}, row.apiName) : null),
         keys.map(([key]) => h("td", {key}, h(StateBadge, {permission: row.permissions[key],
           compact: true,
           onClick: () => this.explain({kind: "object", target: row.apiName, permission: key})}))),
@@ -896,26 +969,88 @@ export class UserAccess360 extends React.Component {
   }
 
   renderFields() {
-    const {objects, fieldsObject, fields, fieldsLoading, fieldsError} = this.state;
-    const options = objects?.rows.map(row => row.apiName) || [];
-    return h(Section, {title: "Field-level security"},
-      h("div", {className: "ua360__toolbar"},
-        h("label", {htmlFor: "ua360-field-object"}, "Object"),
-        h("input", {id: "ua360-field-object",
-          list: "ua360-objects",
-          className: "ua360__filter-input",
-          value: fieldsObject,
-          placeholder: "Choose or type an object API name",
-          onChange: event => this.set({fieldsObject: event.target.value})}),
-        h("datalist", {id: "ua360-objects"}, options.map(name => h("option", {key: name, value: name}))),
-        h("button", {type: "button",
-          className: "slds-button slds-button_brand",
-          disabled: !fieldsObject.trim() || fieldsLoading,
-          onClick: () => this.loadFields(fieldsObject.trim())}, "Show field access")),
+    const {objects, fieldView, fieldPick, fieldsObject, fields, fieldsLoading, fieldsError} = this.state;
+    const options = (objects?.listed || objects?.rows || []).map(row => row.apiName);
+    const pick = fieldPick.trim();
+    const picker = h("div", {className: "ua360__toolbar"},
+      h("label", {htmlFor: "ua360-field-object"}, "Object"),
+      h("input", {id: "ua360-field-object",
+        list: "ua360-objects",
+        className: "ua360__filter-input",
+        value: fieldPick,
+        placeholder: "All objects, or choose one to see every field on it",
+        onChange: event => this.set({fieldPick: event.target.value}),
+        onKeyDown: event => {
+          if (event.key === "Enter" && pick) this.showObjectFields(pick);
+        }}),
+      h("datalist", {id: "ua360-objects"}, options.map(name => h("option", {key: name, value: name}))),
+      h("button", {type: "button",
+        className: "slds-button slds-button_brand",
+        disabled: !pick || (fieldsLoading && fieldsObject === pick),
+        onClick: () => this.showObjectFields(pick)}, "Show its fields"),
+      fieldView === "object" ? h("button", {type: "button",
+        className: "slds-button slds-button_neutral",
+        onClick: () => this.set({fieldView: "all", fieldPick: ""})}, "All objects") : null);
+    if (fieldView !== "object") return this.renderAllFields(picker);
+    return h(Section, {title: `Field access on ${fieldsObject}`},
+      picker,
       fieldsLoading ? h(Loading, {label: `Loading field permissions for ${fieldsObject}...`}) : null,
-      h(ErrorNote, {error: fieldsError, retry: () => this.loadFields(fieldsObject.trim())}),
-      fields && !fieldsLoading ? this.renderFieldTable(fields) : (!fieldsLoading ? h("p", {className: "ua360__empty"},
-        "Field access loads one object at a time, so large orgs stay fast.") : null));
+      h(ErrorNote, {error: fieldsError, retry: () => this.loadFields(fieldsObject)}),
+      fields && !fieldsLoading ? this.renderFieldTable(fields) : null);
+  }
+
+  /** Every field a permission source of this user mentions, on every object (like the Flows list). */
+  renderAllFields(picker) {
+    const {fieldsAll, fieldsAllLoading, fieldsAllError, allFieldText, allFieldFilter, allFieldLimit} = this.state;
+    if (!fieldsAll) {
+      return h(Section, {title: "Field access"}, picker, fieldsAllLoading ? h(Loading, {label: "Loading field permissions on every object..."})
+        : h(ErrorNote, {error: fieldsAllError, retry: () => this.loadAllFields()}));
+    }
+    const needle = allFieldText.trim().toLowerCase();
+    const unknown = row => UNKNOWN_STATES.includes(row.permissions.read.state) || UNKNOWN_STATES.includes(row.permissions.edit.state);
+    const rows = fieldsAll.rows.filter(row => !needle || row.apiName.toLowerCase().includes(needle))
+      .filter(row => allFieldFilter === "all" || (allFieldFilter === "readable" && row.permissions.read.granted)
+        || (allFieldFilter === "editable" && row.permissions.edit.granted)
+        || (allFieldFilter === "readOnly" && row.permissions.read.granted && !row.permissions.edit.granted)
+        || (allFieldFilter === "unknown" && unknown(row)));
+    const visible = rows.slice(0, allFieldLimit);
+    const {counts} = fieldsAll;
+    const noFields = fieldsAll.coverage === COVERAGE.COMPLETE ? "No permission source of this user grants access to any field."
+      : "This user's permission sources could not be read, so field access is Unknown.";
+    const empty = fieldsAll.rows.length ? "No fields match this search or filter." : noFields;
+    return h(Section, {title: `Field access (${plural(fieldsAll.rows.length, "field")} on ${plural(counts.objects, "object")})`,
+      evidence: fieldsAll.evidence,
+      actions: h(Filters, {label: "Filter fields",
+        value: allFieldFilter,
+        options: ALL_FIELD_FILTERS,
+        onChange: value => this.set({allFieldFilter: value, allFieldLimit: 100})})},
+    picker,
+    h("div", {className: "permission-analysis__notice"},
+      h("strong", null, `${counts.readable} readable · ${counts.editable} editable. `),
+      "Lists every field one of this user's permission sources mentions. Fields no source mentions are not readable by "
+        + "this user and are not listed; choose an object to see all of its fields, with their labels."),
+    h("input", {type: "search",
+      className: "ua360__filter-input",
+      placeholder: "Search fields or objects",
+      value: allFieldText,
+      onChange: event => this.set({allFieldText: event.target.value, allFieldLimit: 100})}),
+    h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
+      h("thead", null, h("tr", null, ["Field", "Object", "Read", "Edit", "Source", ""].map(label => h("th", {key: label}, label)))),
+      h("tbody", null, visible.length ? visible.map(row => h("tr", {key: row.apiName},
+        h("td", null, h("code", null, row.field)),
+        h("td", null, h("button", {type: "button", className: "ua360__link-button", onClick: () => this.showObjectFields(row.object)},
+          row.object)),
+        [["read", "Read"], ["edit", "Edit"]].map(([key]) => h("td", {key}, h(StateBadge, {permission: row.permissions[key],
+          compact: true,
+          onClick: () => this.explain({kind: "field", target: row.apiName, permission: key})}))),
+        h("td", null, row.permissions.read.granted ? sourceText(row.permissions.read.sources) : "—"),
+        h("td", null, h("button", {type: "button",
+          className: "slds-button slds-button_neutral",
+          onClick: () => this.showObjectFields(row.object)}, "All fields"))))
+      : h("tr", null, h("td", {colSpan: 6}, empty))))),
+    rows.length > visible.length ? h("button", {type: "button",
+      className: "slds-button slds-button_neutral permission-analysis__more",
+      onClick: () => this.set({allFieldLimit: allFieldLimit + 100})}, `Show 100 more (${rows.length - visible.length} remaining)`) : null);
   }
 
   renderFlows() {

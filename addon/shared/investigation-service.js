@@ -12,6 +12,7 @@ import {explainAccess} from "./user-access-service.js";
 import {componentRef, referenceGroups, explorerTypeLabel} from "./org-explorer-service.js";
 import {contextSubjects} from "./command-catalog.js";
 import {PAGE_KINDS} from "./page-context.js";
+import {AGENT_ENABLED} from "./features.js";
 
 export const INVESTIGATION_KINDS = Object.freeze({
   ACCESS_WHY: "access-why",
@@ -33,8 +34,17 @@ export const INVESTIGATION_EXAMPLES = Object.freeze([
   "Why is My_Flow failing?"
 ]);
 
-const PERMISSION_WORDS = Object.freeze({read: "read", see: "read", view: "read", access: "read", open: "read",
-  edit: "edit", update: "edit", modify: "edit", change: "edit", create: "create", delete: "delete"});
+const PERMISSION_WORDS = Object.freeze({read: "read",
+  see: "read",
+  view: "read",
+  access: "read",
+  open: "read",
+  edit: "edit",
+  update: "edit",
+  modify: "edit",
+  change: "edit",
+  create: "create",
+  delete: "delete"});
 const VERBS = Object.keys(PERMISSION_WORDS).join("|");
 const SELF = /^(?:i|me|my|myself)$/i;
 
@@ -144,8 +154,9 @@ function newId(now) {
 const TYPE_ORDER = ["CustomObject", "CustomField", "Flow", "ApexClass", "ApexTrigger", "ValidationRule", "PermissionSet", "Profile", "User"];
 
 export class InvestigationService {
-  constructor({explorer, userAccess, capabilities, now = () => Date.now()} = {}) {
+  constructor({explorer, userAccess, capabilities, now = () => Date.now(), agent = AGENT_ENABLED} = {}) {
     if (!explorer || !userAccess || !capabilities) throw new TypeError("InvestigationService needs the explorer, User Access and capabilities");
+    this.agent = agent;
     this.explorer = explorer;
     this.userAccess = userAccess;
     this.capabilities = capabilities;
@@ -193,12 +204,19 @@ export class InvestigationService {
         [INVESTIGATION_KINDS.UNUSED]: () => this._unused(plan, investigation, step, signal),
         [INVESTIGATION_KINDS.FLOW_FAILING]: () => this._flowFailing(plan, investigation, step, signal)
       }[plan.kind];
-      if (!runner) {
+      if (!runner && this.agent) {
         investigation.status = "agent";
         investigation.result = {headline: "This needs the Agent",
           summary: "No Orglyst feature answers this kind of question from evidence on its own. The Agent can reason across sources; "
             + "it reads Salesforce itself and shows its evidence."};
         investigation.related.push({label: "Ask the Agent", agent: true});
+        step("evidence", "skipped", "No deterministic evidence source for this question");
+        step("analysis", "skipped");
+      } else if (!runner) {
+        investigation.status = "unanswered";
+        investigation.result = {headline: "Orglyst can't answer this kind of question yet",
+          summary: "Investigations answer why a user can or can't access something, who has access, what uses or depends on a "
+            + "component, which metadata looks unused, and why a flow is failing. Ask one of those, or open Org Explorer 360."};
         step("evidence", "skipped", "No deterministic evidence source for this question");
         step("analysis", "skipped");
       } else {
@@ -326,7 +344,7 @@ export class InvestigationService {
     const names = result.users.slice(0, 5).map(entry => entry.user?.label || entry.user?.apiName || String(entry.user || ""));
     investigation.result = {headline: `${result.users.length} active user${result.users.length === 1 ? "" : "s"} can ${plan.verb} ${target.label}`,
       summary: result.users.length ? `Including ${names.join(", ")}${result.users.length > names.length ? " and others" : ""}.`
-        : "No active user has this permission through a profile, permission set or permission set group.",
+      : "No active user has this permission through a profile, permission set or permission set group.",
       sample: names};
     if (result.unknown) {
       investigation.limitations.push(`${result.unknown} user${result.unknown === 1 ? "'s" : "s'"} access could not be determined.`);
@@ -336,8 +354,9 @@ export class InvestigationService {
     investigation.component = target.fieldApiName ? {type: "CustomField", id: null, apiName: target.fieldApiName, label: target.fieldApiName}
       : {type: "CustomObject", id: null, apiName: target.objectApiName, label: target.objectApiName};
     investigation.related.push({label: target.label, component: investigation.component});
-    investigation.related.push({label: "Permission Analysis", href: {page: "permission-analysis",
-      params: {mode: target.fieldApiName ? "field" : "object", subject: target.fieldApiName || target.objectApiName}}});
+    investigation.related.push({label: "Permission Analysis",
+      href: {page: "permission-analysis",
+        params: {mode: target.fieldApiName ? "field" : "object", subject: target.fieldApiName || target.objectApiName}}});
   }
 
   async _references(plan, investigation, step, signal, direction) {
@@ -368,7 +387,7 @@ export class InvestigationService {
       ? (count ? `${count} component${count === 1 ? "" : "s"} reference ${name}` : `Nothing in the dependency index references ${name}`)
       : (count ? `${name} depends on ${count} component${count === 1 ? "" : "s"}` : `${name} has no recorded dependencies`),
     summary: count ? `${breakdown}.${direction === "usedBy" ? ` Impact: ${profile.impact.level}. ${profile.impact.reason}` : ""}`
-      : "The index covers declarative and Apex references; dynamic references (string-built SOQL, reflection) are not recorded.",
+    : "The index covers declarative and Apex references; dynamic references (string-built SOQL, reflection) are not recorded.",
     groups: groups.map(group => ({label: group.label, count: group.count, items: group.items.slice(0, 5).map(entry => entry.label)}))};
     investigation.limitations.push(profile.impact.limitation || "Salesforce's dependency index does not cover every dynamic, runtime, package, or external reference.");
     if (found.alternatives.length) investigation.limitations.push(`Also named ${plan.target.q}: ${found.alternatives.map(ref => `${explorerTypeLabel(ref.type)} ${ref.apiName}`).join(", ")}.`);

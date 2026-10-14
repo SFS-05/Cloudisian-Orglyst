@@ -1,3 +1,4 @@
+/* eslint-disable camelcase -- the Agent backend API speaks snake_case JSON. */
 import {describe, test} from "node:test";
 import assert from "node:assert/strict";
 import {AgentClient, AgentConnectionError, backendBaseUrl, markdownBlocks, waitForSignIn} from "../../addon/shared/index.js";
@@ -41,6 +42,15 @@ describe("Agent client (popup chat)", () => {
     assert.deepEqual(JSON.parse(calls[1].init.body), {state: "state-1", login_nonce: "nonce-1"});
   });
 
+  test("sign-in names the org's My Domain, so Salesforce can recognize the browser's login", async () => {
+    const {calls, fetchImpl} = fakeFetch([{status: 200, body: {}}, {status: 200, body: {}}]);
+    const client = new AgentClient({fetchImpl});
+    await client.startSignIn(null, "acme.my.salesforce.com");
+    await client.startSignIn();
+    assert.deepEqual(JSON.parse(calls[0].init.body), {login_host: "acme.my.salesforce.com"});
+    assert.equal(calls[1].init.body, undefined, "nothing to send without an org or a host");
+  });
+
   test("errors say what happened: unreachable, signed out, or refused with the backend's message", async () => {
     await assert.rejects(new AgentClient({fetchImpl: fakeFetch([new TypeError("Failed to fetch")]).fetchImpl}).authMode(),
       error => error instanceof AgentConnectionError && error.kind === "unreachable");
@@ -73,7 +83,10 @@ describe("Agent client (popup chat)", () => {
     assert.deepEqual(blocks[0], {type: "paragraph", parts: [{strong: "Setup changes"}]});
     assert.equal(blocks[1].type, "list");
     assert.deepEqual(blocks[1].items[0], [{text: "10:42 · Flows: Changed flow <b>X</b>"}], "markup stays text");
-    assert.deepEqual(blocks[1].items[1], [{text: "09:31 · Manage Users"}]);
+    assert.deepEqual(blocks[1].items[1], [{text: "09:31 · "}, {code: "Manage Users"}]);
     assert.deepEqual(blocks[2], {type: "paragraph", parts: [{text: "Done."}]});
+    // A query the Agent wrote stays one code part, markup and all, never HTML.
+    assert.deepEqual(markdownBlocks("`SELECT Id FROM Account WHERE Name = '<b>'`")[0].parts,
+      [{code: "SELECT Id FROM Account WHERE Name = '<b>'"}]);
   });
 });

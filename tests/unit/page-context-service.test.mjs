@@ -137,6 +137,10 @@ function fakes({fail = {}} = {}) {
         recordDeletes: [{name: "Remove_Old", label: "Remove old", object: "Task"}],
         subflows: [{name: "Notify", label: "Notify", flowName: "Notify_Owner"}]}}),
     getSetupEntityAccessForEntity: async () => guard("flowAccess", {records: [{ParentId: ids.permissionSet}]}),
+    getLoginHistory: async (userId, {limit}) => guard("logins", {records: [
+      {LoginTime: "2026-10-14T08:00:00.000+0000", Status: "Success", LoginType: "Application", Browser: "Chrome 140"},
+      {LoginTime: "2026-10-13T08:00:00.000+0000", Status: "Invalid Password", LoginType: "Application", Browser: "Chrome 140"}
+    ].slice(0, limit)}),
     countUserRecords: async (object) => {
       calls.push(`count:${object}`);
       if (fail.count === object) throw new SalesforceError(ERROR_CATEGORIES.AUTHORIZATION, "No access to Case");
@@ -201,6 +205,12 @@ describe("This Page: summaries", () => {
     assert.deepEqual(account.yourAccess, {read: true, create: true, edit: true, delete: false});
     assert.equal(account.recordCount, 1234);
     assert.equal(account.customFieldCount, 1);
+    // The dashboard's field mix and key numbers come from the same describe.
+    assert.deepEqual(account.fieldMix.map(item => [item.group, item.count]),
+      [["Lookup", 3], ["Text", 2], ["Date & time", 1], ["Other", 1], ["Picklist", 1]]);
+    assert.equal(account.requiredFieldCount, 1);
+    assert.equal(account.lookupCount, 3);
+    assert.equal(account.recordTypeCount, 0);
     const project = await service.summarize({kind: PAGE_KINDS.OBJECT, objectRef: ids.customObject});
     assert.equal(project.objectApiName, "Project__c");
     assert.equal(project.label, "Project");
@@ -213,6 +223,9 @@ describe("This Page: summaries", () => {
     const region = await service.summarize({kind: PAGE_KINDS.FIELD, objectRef: "Account", fieldRef: ids.customField});
     assert.equal(region.fieldApiName, "Region__c");
     assert.equal(region.yourAccess.edit, true);
+    assert.equal(region.custom, true);
+    assert.equal(region.formulaText, null);
+    assert.equal(industry.type, "picklist");
     const hidden = await service.summarize({kind: PAGE_KINDS.FIELD, objectRef: "Account", fieldRef: "Secret__c"});
     assert.equal(hidden.visible, false);
     assert.deepEqual(hidden.yourAccess, {read: false, edit: false});
@@ -228,6 +241,8 @@ describe("This Page: summaries", () => {
     assert.equal(summary.explicitAccessSources, 1);
     assert.ok(summary.findings.some(finding => finding.title === "Record deletion present"));
     assert.equal(summary.findings[0].severity, "medium", "medium findings come before low ones");
+    assert.ok(summary.severityCounts.medium >= 1);
+    assert.equal(summary.severityCounts.high, 0);
   });
 
   test("a user page uses the light User Access core (only the permissions the summary shows)", async () => {
@@ -263,5 +278,8 @@ describe("This Page: summaries", () => {
     assert.equal(owned.Account.owned, 12);
     assert.equal(owned.Case.owned, null);
     assert.match(owned.Case.error.message, /No access to Case/);
+    // Your own recent sign-ins, newest first, failures included.
+    assert.deepEqual(mine.logins.map(login => login.status), ["Success", "Invalid Password"]);
+    assert.equal(mine.loginsError, null);
   });
 });

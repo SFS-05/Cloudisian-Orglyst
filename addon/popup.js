@@ -10,10 +10,13 @@ import AgentPanel from "./components/AgentPanel.js";
 import {Icon, AgentOrb} from "./components/PopupIcons.js";
 import {sessionState} from "./components/popup-services.js";
 import {AGENT_URL_STORAGE_KEY, agentBaseUrl} from "./shared/command-catalog.js";
+import {AGENT_ENABLED} from "./shared/features.js";
+import {buildUtilities, utilityForShortcut} from "./shared/utility-catalog.js";
 
 let p = parent;
 let hideButtonsOption = JSON.parse(localStorage.getItem("hideButtonsOption"));
-const isExtensionPage = document.location.ancestorOrigins?.[0].includes(getExtensionId());
+// undefined when the popup is not in a frame (opened on its own).
+const isExtensionPage = document.location.ancestorOrigins?.[0]?.includes(getExtensionId());
 const RECENT_ITEMS_RENDERED_COUNT = 100;
 
 let h = React.createElement;
@@ -313,9 +316,15 @@ class App extends React.PureComponent {
     }
     if (action === "all") {
       refs.showAllDataBox.runObjectAction(target);
-    } else if (action === "click" && refs[target]) {
-      refs[target].target = getLinkTarget(e);
-      refs[target].click();
+    } else if (action === "click") {
+      const utility = utilityForShortcut(this.utilities, e.key);
+      if (utility?.href && !utility.action) {
+        const link = document.createElement("a");
+        link.href = utility.href;
+        link.target = getLinkTarget(e);
+        link.rel = "noopener";
+        link.click();
+      }
     } else if (action === "tab") {
       refs.showAllDataBox.showTool(target);
     }
@@ -352,11 +361,12 @@ class App extends React.PureComponent {
     removeEventListener("message", this.onContextUrlMessage);
     removeEventListener("keydown", this.onShortcutKey);
   }
-  isMac() {
-    return navigator.userAgentData?.platform.toLowerCase().indexOf("mac") > -1 || navigator.userAgent.toLowerCase().indexOf("mac") > -1;
-  }
   async handleGenerateTokenClick(e, sfHost, clientId) {
     e.preventDefault();
+    if (!clientId) {
+      alert("Generate Access Token needs your org's connected app. Add its Consumer Key in Orglyst Settings > API.");
+      return;
+    }
     try {
       // Fetch PKCE parameters from Salesforce
       const pkceParams = await getPKCEParameters(sfHost);
@@ -385,6 +395,10 @@ class App extends React.PureComponent {
         : "Failed to generate authorization URL. Please try again.";
       alert(errorMessage);
     }
+  }
+  /** A utility with its own handler (Generate Access Token); links open natively. */
+  onUtility(item, event, {sfHost, clientId, browser}) {
+    if (item.action === "generate-token") this.handleGenerateTokenClick(event, sfHost, clientId, browser);
   }
   getBannerUrlAction(sessionError = {}, sfHost, clientId, browser) {
     // Return a placeholder URL with onclick handler
@@ -416,6 +430,22 @@ class App extends React.PureComponent {
     const clientId = getClientId(sfHost);
     const bannerUrlAction = this.getBannerUrlAction(sessionError, sfHost, clientId, browser);
     const popupTheme = localStorage.getItem("popupDarkTheme") == "true" ? " header-dark" : " header-light";
+    const utilities = buildUtilities({hostArg: hostArg.toString(),
+      exportHref,
+      importHref,
+      limitsHref,
+      eventMonitorHref,
+      fieldCreatorHref,
+      apiStatisticsHref,
+      legacyDownloadMetadata: Boolean(useLegacyDownloadMetadata),
+      show: id => isOptionEnabled(id, hideButtonsOption),
+      home: inLightning ? (isInSetup
+        ? {label: "Salesforce Home", detail: "Back to the app", href: `https://${sfHost}/lightning/page/home`}
+        : {label: "Setup Home", detail: "Salesforce Setup", href: `https://${sfHost}/lightning/setup/SetupOneHome/home?setupApp=all`}) : null,
+      tokenAvailable: Boolean(clientId),
+      apiStatistics: isSettingEnabled(Constants.API_DEBUG_STATISTICS_MODE)});
+    // The single-key shortcuts open the same catalog, so they work from every section.
+    this.utilities = utilities;
     return (
       h("div", {},
         h("div", {className: "slds-page-header slds-theme_shade popup-header" + popupTheme},
@@ -440,9 +470,7 @@ class App extends React.PureComponent {
           link: {
             text: "See What's New",
             props: {
-              href:
-                "https://tprouvot.github.io/Salesforce-Inspector-reloaded/release-note/#version-"
-                + addonVersion.replace(".", ""),
+              href: "welcome.html#whats-new",
               target: "_blank",
               onClick: () => this.updateReleaseNotesViewed(addonVersion),
             },
@@ -508,522 +536,52 @@ class App extends React.PureComponent {
             isPopupExpanded: this.state.isPopupExpanded,
             sfConn,
             apiVersion,
-          }),
-          h(
-            "div",
-            {
-              className:
-              "slds-grid slds-wrap slds-p-vertical_x-small slds-p-horizontal_xx-small slds-border_bottom slds-border_top",
-            },
-            h(
-              "p",
-              {
-                className:
-                "slds-size_1-of-1 slds-p-left_x-small slds-m-vertical_xx-small",
-              },
-              h("strong", {}, "Data & Metadata")
-            ),
-            h(
-              "div",
-              {
-                className:
-                "slds-col slds-size_1-of-2 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "dataExportBtn",
-                  href: exportHref,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                h("span", {}, "Data ", h("u", {}, "E"), "xport")
-              )
-            ),
-            h(
-              "div",
-              {
-                className:
-                "slds-col slds-size_1-of-2 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "dataImportBtn",
-                  href: importHref,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                h("span", {}, "Data ", h("u", {}, "I"), "mport")
-              )
-            ),
-            h("div", {className: "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small"},
-              h("a", {ref: "logsViewerBtn", href: "debug-log.html?" + hostArg, target: linkTarget, className: "page-button slds-button slds-button_neutral"},
-                h("span", {}, "Logs ", h("u", {}, "V"), "iewer (beta)")
-              )
-            ),
-            h(
-              "div",
-              {
-                className:
-                "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "fieldCreatorBtn",
-                  href: fieldCreatorHref,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                h("span", {}, "Field Crea", h("u", {}, "t"), "or")
-              )
-            ),
-            h("div", {className: "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small"},
-              h("a", {ref: "metaRetrieveBtn", href: `metadata-retrieve${useLegacyDownloadMetadata ? "-legacy" : ""}.html?${hostArg}`, target: linkTarget, className: "page-button slds-button slds-button_neutral"},
-                h("span", {}, h("u", {}, "D"), "ownload Metadata")
-              )
-            ),
-            h("div", {className: "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small"},
-              h("a", {ref: "dependenciesExplorerBtn", href: `dependencies-explorer.html?${hostArg}`, target: linkTarget, className: "page-button slds-button slds-button_neutral"},
-                h("span", {}, "Dependen", h("u", {}, "c"), "ies Explorer")
-              )
-            )
-          ),
-          h(
-            "div",
-            {
-              className:
-              "slds-grid slds-wrap slds-p-vertical_x-small slds-p-horizontal_xx-small slds-border_bottom",
-            },
-            h(
-              "p",
-              {
-                className:
-                "slds-size_1-of-1 slds-p-left_x-small slds-m-vertical_xx-small",
-              },
-              h("strong", {}, "Intelligence")
-            ),
-            h(
-              "div",
-              {
-                className:
-                  "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "metadata360Btn",
-                  href: "metadata-360.html?" + hostArg,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                "Metadata 360"
-              )
-            ),
-            h(
-              "div",
-              {
-                className:
-                  "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "flowIntelligenceBtn",
-                  href: "flow-intelligence.html?" + hostArg,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                "Flow Intelligence"
-              )
-            ),
-            h(
-              "div",
-              {
-                className:
-                "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "likelyUnusedMetadataBtn",
-                  href: "likely-unused.html?" + hostArg,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                "Likely Unused Metadata"
-              )
-            ),
-            h(
-              "div",
-              {
-                className:
-                "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "permissionAnalysisBtn",
-                  href: "permission-analysis.html?" + hostArg,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                "Permission Analysis"
-              )
-            )
-          ),
-          h(
-            "div",
-            {
-              className:
-              "slds-grid slds-wrap slds-p-vertical_x-small slds-p-horizontal_xx-small slds-border_bottom",
-            },
-            h(
-              "p",
-              {
-                className:
-                "slds-size_1-of-1 slds-p-left_x-small slds-m-vertical_xx-small",
-              },
-              h("strong", {}, "Platform Tools")
-            ),
-            isOptionEnabled("org-limits", hideButtonsOption)
-              ? h(
-                "div",
-                {
-                  className:
-                    "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-                },
-                h(
-                  "a",
-                  {
-                    ref: "limitsBtn",
-                    href: limitsHref,
-                    target: linkTarget,
-                    className:
-                      "slds-col page-button slds-button slds-button_neutral",
-                  },
-                  h("span", {}, "Org ", h("u", {}, "L"), "imits")
-                )
-              )
-              : null,
-            isOptionEnabled("explore-api", hideButtonsOption)
-              ? h(
-                "div",
-                {
-                  className:
-                    "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-                },
-                h(
-                  "a",
-                  {
-                    ref: "apiExploreBtn",
-                    href: "explore-api.html?" + hostArg,
-                    target: linkTarget,
-                    className: "page-button slds-button slds-button_neutral",
-                  },
-                  h("span", {}, "API E", h("u", {}, "x"), "plorer")
-                )
-              )
-              : null,
-            h(
-              "div",
-              {
-                className:
-                "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "restExploreBtn",
-                  href: "rest-explore.html?" + hostArg,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                h("span", {}, h("u", {}, "R"), "EST Explorer")
-              )
-            ),
-            h(
-              "div",
-              {
-                className:
-                "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "eventMonitorBtn",
-                  href: eventMonitorHref,
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                h("span", {}, "Event ", h("u", {}, "M"), "onitor")
-              )
-            )
-          ),
-          h(
-            "div",
-            {
-              className:
-              "slds-grid slds-wrap slds-p-vertical_x-small slds-p-horizontal_xx-small slds-border_bottom",
-            },
-            h(
-              "p",
-              {
-                className:
-                "slds-size_1-of-1 slds-p-left_x-small slds-m-vertical_xx-small",
-              },
-              h("strong", {}, "Management")
-            ),
-            isOptionEnabled("generate-token", hideButtonsOption)
-              ? h(
-                "div",
-                {
-                  className:
-                    "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small",
-                },
-                h(
-                  "a",
-                  {
-                    ref: "generateToken",
-                    href: bannerUrlAction.url,
-                    target: linkTarget,
-                    className: !clientId
-                      ? "button hide"
-                      : "page-button slds-button slds-button_neutral",
-                    onClick: (e) => this.handleGenerateTokenClick(e, sfHost, clientId, browser),
-                  },
-                  h("span", {}, h("u", {}, "G"), "enerate Access Token")
-                )
-              )
-              : null,
-            inLightning
-            && !isInSetup
-            && h(
-              "div",
-              {
-                className:
-                  "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "homeBtn",
-                  href: `https://${sfHost}/lightning/setup/SetupOneHome/home?setupApp=all`,
-                  title:
-                    "You can choose if you want to open in a new tab or not",
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                h("span", {}, "Setup ", h("u", {}, "H"), "ome")
-              )
-            ),
-            // Workaround for in Lightning the link to Setup always opens a new tab, and the link back cannot open a new tab.
-            inLightning && isInSetup && h(
-              "div",
-              {
-                className:
-                  "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small",
-              },
-              h(
-                "a",
-                {
-                  ref: "homeBtn",
-                  href: `https://${sfHost}/lightning/page/home`,
-                  title:
-                    "You can choose if you want to open in a new tab or not",
-                  target: linkTarget,
-                  className: "page-button slds-button slds-button_neutral",
-                },
-                h("span", {}, "Salesforce ", h("u", {}, "H"), "ome")
-              )
-            ),
-            isOptionEnabled("options", hideButtonsOption)
-              ? h(
-                "div",
-                {
-                  className:
-                    "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small  slds-m-bottom_xx-small",
-                },
-                h(
-                  "a",
-                  {
-                    ref: "optionsBtn",
-                    href: "options.html?" + hostArg,
-                    target: linkTarget,
-                    className: "page-button slds-button slds-button_neutral",
-                  },
-                  h("span", {}, "SIR O", h("u", {}, "p"), "tions")
-                )
-              )
-              : null,
-            isSettingEnabled(Constants.API_DEBUG_STATISTICS_MODE)
-              ? h(
-                "div",
-                {
-                  className:
-                    "slds-col slds-size_1-of-1 slds-p-horizontal_xx-small slds-m-bottom_xx-small",
-                },
-                h(
-                  "a",
-                  {
-                    ref: "apiStatisticsBtn",
-                    href: apiStatisticsHref,
-                    target: linkTarget,
-                    className:
-                      "slds-col page-button slds-button slds-button_neutral",
-                  },
-                  h("span", {}, "API De", h("u", {}, "b"), "ug Stats")
-                )
-              )
-              : null
-          )
+            // Data, metadata, developer and org tools: Command > Utilities (and their single-key shortcuts).
+            utilities,
+            onUtility: (item, event) => this.onUtility(item, event, {sfHost, clientId, browser}),
+          })
         ),
-        h(
-          "div",
-          {
-            className:
-            "slds-grid slds-grid_vertical-align-center slds-theme_shade slds-p-horizontal_medium slds-p-vertical_xx-small slds-border_top",
-          },
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_4-of-12 footer-small-text slds-m-top_xx-small",
-              id: "footer"
+        // Footer: what's new and the API version on the left; documentation and settings on the right.
+        h("footer", {className: "sfi-footer"},
+          h("div", {className: "sfi-footer__meta", id: "footer"},
+            h("a", {
+              className: "sfi-footer__version",
+              href: "welcome.html#whats-new",
+              title: `What's new in version ${addonVersion}`,
+              target: "_blank",
             },
-            h(
-              "a",
-              {
-                href:
-                "https://tprouvot.github.io/Salesforce-Inspector-reloaded/release-note/#version-"
-                + addonVersion.replace(".", ""),
-                title: "Release note",
-                target: linkTarget,
-              },
-              "v" + addonVersion
-            ),
-            h("span", {}, " / "),
-            h("input", {
-              id: "idApiInput",
-              className: "api-input",
-              type: "number",
-              title: "Update api version",
-              onChange: this.onChangeApi,
-              value: apiVersionInput.split(".0")[0],
-            })
+            h("span", {className: "sfi-footer__dot", "aria-hidden": "true"}),
+            "v" + addonVersion),
+            h("label", {className: "sfi-footer__api", title: "Salesforce API version Orglyst uses"},
+              h("span", {className: "sfi-footer__api-label"}, "API"),
+              h("input", {
+                id: "idApiInput",
+                className: "api-input",
+                type: "number",
+                "aria-label": "Salesforce API version",
+                onChange: this.onChangeApi,
+                value: apiVersionInput.split(".0")[0],
+              }))
           ),
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container",
-              title: `Shortcut :${
-                this.isMac() ? "[ctrl+option+i]" : "[ctrl+alt+i]"
-              }`,
+          h("nav", {className: "sfi-footer__actions", "aria-label": "Help and settings"},
+            h("a", {
+              className: "sfi-footer__button",
+              href: "welcome.html",
+              title: "Getting started with Orglyst",
+              target: "_blank",
             },
-            h(
-              "a",
-              {
-                href: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/how-to/?h=short#customize-extensions-shortcuts",
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#type",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
-          ),
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container",
-              title: "Donate",
-            },
-            h(
-              "a",
-              {
-                href: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/donate/",
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#heart",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
-          ),
-          h(
-            "div",
-            {
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container",
-              title: "Documentation",
-            },
-            h(
-              "a",
-              {
-                href: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/",
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#info_alt",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
-          ),
-          h(
-            "div",
-            {
+            h("svg", {className: "sfi-footer__icon", viewBox: "0 0 52 52", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#info_alt"})),
+            h("span", null, "Docs")),
+            h("a", {
               id: "optionsBtn",
-              className:
-              "slds-col slds-size_1-of-12 slds-text-align_right slds-icon_container slds-m-right_small",
+              ref: "optionsBtn",
+              className: "sfi-footer__button",
+              href: "options.html?" + hostArg,
               title: "Options",
+              target: linkTarget,
             },
-            h(
-              "a",
-              {
-                ref: "optionsBtn",
-                href: "options.html?" + hostArg,
-                target: linkTarget,
-              },
-              h(
-                "svg",
-                {
-                  className:
-                  "slds-button slds-icon_x-small slds-icon-text-default slds-m-top_xxx-small",
-                  viewBox: "0 0 52 52",
-                },
-                h("use", {
-                  xlinkHref: "symbols.svg#settings",
-                  style: {fill: "#9c9c9c"},
-                })
-              )
-            )
+            h("svg", {className: "sfi-footer__icon", viewBox: "0 0 52 52", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#settings"})),
+            h("span", null, "Settings"))
           )
         )
       )
@@ -1037,7 +595,7 @@ const NAV_SECTIONS = Object.freeze([
   {id: "intelligence", label: "Intelligence", icon: "intelligence", title: "Intelligence: understand Salesforce, with evidence"},
   {id: "monitor", label: "Monitor", icon: "monitor", title: "Monitor: what changed and what needs attention"},
   {id: "agent", label: "Agent", icon: "sparkles", title: "Agent: ask, explain, and act"},
-]);
+].filter(item => item.id !== "agent" || AGENT_ENABLED));
 
 /** Titles of the tools views (the original Objects / Users / Shortcuts / Org boxes, without their tab row). */
 const TOOL_TITLES = Object.freeze({sobject: "Record tools", users: "User tools", shortcuts: "Shortcuts", org: "Org details"});
@@ -1068,7 +626,7 @@ class AllDataBox extends React.PureComponent {
       shortcuts: "shortcuts",
       org: "org",
     };
-    // Primary navigation: Command, Intelligence, Monitor, Agent. The original Objects / Users /
+    // Primary navigation: Command, Intelligence, Monitor and (when built in) Agent. The original Objects / Users /
     // Shortcuts / Org boxes have no tab row any more: they open as "tools" views from Command
     // results, quick actions, Monitor, or the O / U / S / R keys, over the current section.
     // The last section used in this browser tab wins; otherwise the default chosen in Options.
@@ -1270,14 +828,14 @@ class AllDataBox extends React.PureComponent {
       this.runObjectAction(action.name);
     } else if (action.type === "tool") {
       this.showTool(action.kind, action);
-    } else if (action.type === "agent") {
+    } else if (action.type === "agent" && AGENT_ENABLED) {
       if (action.question) sessionState.set("agentDraft", action.question);
       this.showSection("agent", {focus: true});
     }
   }
 
   onNavKeyDown(e) {
-    // Arrow keys move between the four sections (tablist pattern); other keys keep their shortcuts.
+    // Arrow keys move between the sections (tablist pattern); other keys keep their shortcuts.
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1392,7 +950,7 @@ class AllDataBox extends React.PureComponent {
     let {section, tool, commandFocus, agentFocus, monitorFocus, monitorFocusToken, monitorSummary} = this.state;
     let {sfHost, linkTarget, contextUrl, isPopupExpanded, sfConn, apiVersion} = this.props;
     const agentUrl = agentBaseUrl(localStorage.getItem(AGENT_URL_STORAGE_KEY));
-    const shared = {sfHost, sfConn, apiVersion, linkTarget, contextUrl: contextUrl || "", isPopupExpanded, agentUrl, onAction: this.onAction};
+    const shared = {sfHost, sfConn, apiVersion, linkTarget, contextUrl: contextUrl || "", isPopupExpanded, agentUrl, agent: AGENT_ENABLED, onAction: this.onAction};
     let panel;
     if (tool) {
       panel = this.renderTool();
@@ -1400,6 +958,8 @@ class AllDataBox extends React.PureComponent {
       panel = h(CommandPanel, {
         ...shared,
         setupLinks,
+        utilities: this.props.utilities,
+        onUtility: this.props.onUtility,
         focusToken: commandFocus,
         monitorSummary,
         onSection: next => this.showSection(next, {focus: next === "agent"}),
@@ -1414,7 +974,7 @@ class AllDataBox extends React.PureComponent {
         focusToken: monitorFocusToken,
         onSummary: summary => this.setState({monitorSummary: summary}),
       });
-    } else {
+    } else if (section === "agent" && AGENT_ENABLED) {
       panel = h(AgentPanel, {...shared, focusToken: agentFocus});
     }
     return h("div", {className: "sfi-shell"},

@@ -147,6 +147,14 @@ test.describe("Permission Analysis", () => {
           })}</contextualExplain>`}]});
         return;
       }
+      if (url.includes("/sobjects/ObjectPermissions/describe")) {
+        // The objects that can carry object permissions in this org.
+        await fulfillSuccess(route, {name: "ObjectPermissions",
+          fields: [{name: "SobjectType",
+            type: "picklist",
+            picklistValues: ["Account", "Contact", "Opportunity"].map(value => ({value, label: value, active: true}))}]});
+        return;
+      }
       if (url.includes("/sobjects/PermissionSet/describe")) {
         await fulfillSuccess(route, {fields: [
           ...["ModifyAllData", "ViewAllData", "ManageUsers", "CustomizeApplication", "ApiEnabled", "AuthorApex", "RunFlow"]
@@ -218,8 +226,19 @@ test.describe("Permission Analysis", () => {
         }
         if (/FROM User WITH USER_MODE ORDER BY IsActive DESC, Name/i.test(query)) {
           await fulfillSuccess(route, {records: [user(ids.john, johnName),
-            user(ids.jane, "Jane Inactive", "jane@example.test", false, "Sales Representative")],
-          totalSize: 2,
+            user(ids.jane, "Jane Inactive", "jane@example.test", false, "Sales Representative"),
+            // A built-in Salesforce user: no readable profile, no role, never logs in.
+            {Id: "005000000000009AAA",
+              Name: "Automated Process",
+              Username: "autoproc@example.test",
+              IsActive: true,
+              UserType: "AutomatedProcess",
+              ProfileId: null,
+              Profile: null,
+              UserRoleId: null,
+              UserRole: null,
+              LastLoginDate: null}],
+          totalSize: 3,
           done: true});
           return;
         }
@@ -338,6 +357,13 @@ test.describe("Permission Analysis", () => {
     await expect(page.locator("tr", {hasText: "Author Apex"})).toHaveCount(0, {timeout: 1000}).catch(() => {});
 
     await page.getByRole("tab", {name: "Objects", exact: true}).click();
+    // Every object in the org is listed, not only those a permission source mentions.
+    await expect(page.getByRole("heading", {name: "Object access (3 objects · 1 readable)"})).toBeVisible();
+    await expect(page.locator(".ua360__matrix tr", {hasText: "Opportunity"})).toContainText("No access detected");
+    await page.getByRole("group", {name: "Filter objects"}).getByRole("button", {name: "No access"}).click();
+    await expect(page.locator(".ua360__matrix tbody tr")).toHaveCount(2);
+    await expect(page.locator(".ua360__matrix tr", {hasText: "Account"})).toHaveCount(0);
+    await page.getByRole("group", {name: "Filter objects"}).getByRole("button", {name: "All", exact: true}).click();
     const account = page.locator(".ua360__matrix tr", {hasText: "Account"});
     await expect(account).toContainText("Read / Create / Edit / View All");
     await account.locator("td").nth(3).getByRole("button").click();
@@ -360,6 +386,17 @@ test.describe("Permission Analysis", () => {
     expect(errors).toEqual([]);
   });
 
+  test("built-in system users say so, instead of showing profile, license and last login as missing", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await page.getByRole("button", {name: "Search", exact: true}).click();
+    const system = page.locator(".ua360__result", {hasText: "Automated Process"}).first();
+    await expect(system).toContainText("Built-in system user");
+    await expect(system.locator(".ua360__result-facts")).toContainText("Salesforce system user");
+    await expect(system.locator(".ua360__result-facts")).toContainText("No role");
+    await expect(system.locator(".ua360__result-facts")).toContainText("Never logged in");
+    await expect(page.locator(".ua360__result", {hasText: "John Admin"}).first()).toContainText("Sales Manager");
+  });
+
   test("user search asks Salesforce for active or inactive users, one page at a time", async ({page, extensionId}) => {
     const errors = await openPage(page, extensionId);
     await page.locator(".ua360__search").getByRole("button", {name: "Inactive", exact: true}).click();
@@ -370,16 +407,24 @@ test.describe("Permission Analysis", () => {
     expect(errors).toEqual([]);
   });
 
-  test("field access loads for one object only when asked", async ({page, extensionId}) => {
+  test("Fields lists every field on every object, and all of one object's fields on demand", async ({page, extensionId}) => {
     await openPage(page, extensionId);
     await openUser(page);
     await page.getByRole("tab", {name: "Fields", exact: true}).click();
-    await page.getByLabel("Object").fill("Account");
-    await page.getByRole("button", {name: "Show field access"}).click();
-    const industry = page.locator("tr", {hasText: "Industry"}).last();
+    // Every object at once: the fields the user's permission sources mention.
+    await expect(page.getByRole("heading", {name: "Field access (1 field on 1 object)"})).toBeVisible();
+    const industry = page.locator("tr", {hasText: "Industry"});
+    await expect(industry).toContainText("Account");
     await expect(industry.getByRole("button", {name: /Granted/}).first()).toBeVisible();
+    expect(queries.some(query => /FROM FieldPermissions/.test(query) && !/SObjectType IN/.test(query))).toBe(true);
+
+    // One object: every field on it, with labels, including those that follow object access.
+    await industry.getByRole("button", {name: "All fields"}).click();
+    await expect(page.getByRole("heading", {name: "Field access on Account"})).toBeVisible();
     await expect(page.locator("tr", {hasText: "Account Name"})).toContainText("follows object access");
     expect(queries.some(query => /FROM FieldPermissions/.test(query) && /SObjectType IN \('Account'\)/.test(query))).toBe(true);
+    await page.getByRole("button", {name: "All objects"}).click();
+    await expect(page.getByRole("heading", {name: "Field access (1 field on 1 object)"})).toBeVisible();
   });
 
   test("ownership counts owned and created separately; record access shows Salesforce's verdict", async ({page, extensionId}) => {

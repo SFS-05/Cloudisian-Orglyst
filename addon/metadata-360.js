@@ -636,6 +636,6 @@ class App extends React.Component {
   }
 }
 
-// eslint-disable-next-line react/no-deprecated -- this extension bundles React 15.
+
 initButton(sfHost, true);
 ReactDOM.render(h(App), document.getElementById("root"));

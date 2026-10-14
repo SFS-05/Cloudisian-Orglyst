@@ -123,6 +123,14 @@ describe("Command: record preview and quick edit", () => {
     const actions = quickActions({kind: PAGE_KINDS.RECORD, recordId: RECORD, objectApiName: "Account"}, {host});
     assert.deepEqual(actions.find(action => action.key === "action:quick-edit").action, {type: "preview", recordId: RECORD, objectApiName: "Account"});
   });
+
+  test("without the Agent (store build), quick actions leave out Explain with AI", () => {
+    const context = {kind: PAGE_KINDS.RECORD, recordId: RECORD, objectApiName: "Account"};
+    assert.ok(quickActions(context, {host}).some(action => action.key === "action:explain"));
+    const actions = quickActions(context, {host, agent: false});
+    assert.equal(actions.some(action => action.key === "action:explain"), false);
+    assert.ok(actions.some(action => action.key === "action:quick-edit"));
+  });
 });
 
 function riskCapabilities({failCoverage = false} = {}) {

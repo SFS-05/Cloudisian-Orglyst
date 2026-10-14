@@ -1,0 +1,67 @@
+[project]
+name = "salesforce-agent-backend"
+version = "0.1.0"
+description = "Independent, evidence-first Salesforce agent foundation"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "mcp>=1.26,<2",
+  "jsonschema>=4.23,<5",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "pydantic>=2.10,<3",
+  "pydantic-settings>=2.7,<3",
+  "httpx>=0.28,<1",
+  "sqlalchemy[asyncio]>=2.0,<3",
+  "asyncpg>=0.30,<1",
+  "alembic>=1.14,<2",
+  # AES-GCM envelope encryption for Salesforce refresh/access tokens at rest.
+  "cryptography>=44,<48",
+  # Hardened XML parsing for Metadata API SOAP responses. stdlib ElementTree is
+  # documented as unsafe against maliciously constructed data (entity expansion).
+  "defusedxml>=0.7,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3,<10", "pytest-asyncio>=0.25,<2", "ruff>=0.11,<1", "mypy>=1.15,<2", "aiosqlite>=0.21,<1", "types-jsonschema>=4.23"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+# `[tool.uv] package = false` means the app is never installed into the venv, so
+# `app` is only importable if the project root is on sys.path. Declaring it here
+# keeps `uv run pytest` working from a clean checkout without a PYTHONPATH export.
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# Cover every first-party tree so a bare `uv run mypy` and an explicit
+# `uv run mypy .` check the same code and agree on the result.
+files = ["app", "tests", "scripts", "migrations"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Test bodies are still type-checked against app types — that is what catches a
+# contract break. Only the ceremony of annotating every test function and
+# fixture is relaxed; `app` itself remains fully strict.
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+disallow_untyped_decorators = false
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true

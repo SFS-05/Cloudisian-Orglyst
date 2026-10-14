@@ -20,6 +20,28 @@ const API_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const CUSTOM_OBJECT_PREFIX = "01I";
 const CUSTOM_FIELD_PREFIX = "00N";
 const OWNED_OBJECTS = Object.freeze(["Account", "Opportunity", "Case", "Lead"]);
+const RECENT_LOGINS = 5;
+const FORMULA_PREVIEW = 240;
+
+/** Field types grouped the way people talk about them (describe "type" values). */
+const FIELD_GROUPS = new Map([
+  ["Text", ["string", "textarea", "email", "phone", "url", "encryptedstring"]],
+  ["Number", ["double", "int", "long", "currency", "percent"]],
+  ["Picklist", ["picklist", "multipicklist", "combobox"]],
+  ["Lookup", ["reference"]],
+  ["Date & time", ["date", "datetime", "time"]],
+  ["Checkbox", ["boolean"]]
+].flatMap(([group, types]) => types.map(type => [type, group])));
+
+/** How many fields of each kind an object has, largest first. */
+function fieldMix(fields) {
+  const counts = new Map();
+  for (const field of fields) {
+    const group = FIELD_GROUPS.get(field.type) || "Other";
+    counts.set(group, (counts.get(group) || 0) + 1);
+  }
+  return [...counts.entries()].map(([group, count]) => ({group, count})).sort((a, b) => b.count - a.count || a.group.localeCompare(b.group));
+}
 
 function text(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -137,10 +159,18 @@ export class PageContextService {
       part(() => this.automation(objectApiName, describe?.label, {signal}))
     ]);
     const fields = describe?.fields || [];
+    const recordTypes = (describe?.recordTypeInfos || []).filter(item => item.master !== true && item.active !== false);
     return {kind: PAGE_KINDS.OBJECT,
       objectApiName,
       label: text(describe?.label) || objectApiName,
       custom: describe?.custom === true,
+      keyPrefix: text(describe?.keyPrefix),
+      fieldMix: fieldMix(fields),
+      requiredFieldCount: fields.filter(field => field.nillable === false && field.createable === true && field.defaultedOnCreate !== true).length,
+      formulaFieldCount: fields.filter(field => field.calculatedFormula).length,
+      lookupCount: fields.filter(field => field.type === "reference").length,
+      childRelationshipCount: (describe?.childRelationships || []).filter(item => item.relationshipName).length,
+      recordTypeCount: recordTypes.length,
       // describe reports the running user's own object access.
       yourAccess: {read: describe?.queryable === true,
         create: describe?.createable === true,
@@ -182,7 +212,20 @@ export class PageContextService {
       visible: Boolean(field),
       required: field ? field.nillable === false && field.createable === true && field.defaultedOnCreate !== true : null,
       formula: field ? Boolean(field.calculatedFormula) : null,
+      formulaText: field?.calculatedFormula ? String(field.calculatedFormula).slice(0, FORMULA_PREVIEW) : null,
+      formulaTruncated: Boolean(field?.calculatedFormula && String(field.calculatedFormula).length > FORMULA_PREVIEW),
       permissionControlled: field ? field.permissionable !== false : null,
+      custom: field ? field.custom === true : null,
+      length: field?.length || null,
+      precision: field?.precision || null,
+      scale: field?.scale ?? null,
+      referenceTo: field?.referenceTo?.length ? field.referenceTo : null,
+      picklistValues: field?.picklistValues ? field.picklistValues.filter(item => item.active !== false).length : null,
+      defaultValue: field?.defaultValue == null || typeof field.defaultValue === "object" ? null : String(field.defaultValue),
+      helpText: text(field?.inlineHelpText),
+      unique: field ? field.unique === true : null,
+      externalId: field ? field.externalId === true : null,
+      encrypted: field ? field.encrypted === true : null,
       retrievedAt: this.now(),
       evidence: "Object describe for the running user"};
   }
@@ -284,7 +327,10 @@ export class PageContextService {
     const access = definitionId ? await part(async () => (await this.capabilities.getSetupEntityAccessForEntity(definitionId, {signal}))
       ?.records?.length ?? 0) : {value: null, error: null};
     const order = {high: 0, medium: 1, low: 2, unknown: 3};
+    const severityCounts = {high: 0, medium: 0, low: 0};
+    for (const finding of findings) if (finding.severity in severityCounts) severityCounts[finding.severity] += 1;
     return {kind: PAGE_KINDS.FLOW,
+      severityCounts,
       flowVersionId: versionId,
       flowDefinitionId: definitionId,
       label: text(version.MasterLabel) || text(metadata.label) || text(version.Definition?.DeveloperName),
@@ -355,10 +401,19 @@ export class PageContextService {
   async myDashboard({signal = null, forceRefresh = false} = {}) {
     const me = await this.whoAmI({signal});
     const summary = await this.userSummary(me.id, {signal, forceRefresh});
-    const owned = await Promise.all(OWNED_OBJECTS.map(async name => {
-      const result = await part(async () => (await this.capabilities.countUserRecords(name, "owned", me.id, {signal}))?.totalSize);
-      return {object: name, owned: Number.isFinite(result.value) ? result.value : null, error: result.error};
-    }));
-    return {...summary, kind: PAGE_KINDS.HOME, me, owned};
+    const [owned, logins] = await Promise.all([
+      Promise.all(OWNED_OBJECTS.map(async name => {
+        const result = await part(async () => (await this.capabilities.countUserRecords(name, "owned", me.id, {signal}))?.totalSize);
+        return {object: name, owned: Number.isFinite(result.value) ? result.value : null, error: result.error};
+      })),
+      // Your own recent sign-ins (LoginHistory): when, how and whether they succeeded.
+      part(async () => ((await this.capabilities.getLoginHistory(me.id, {limit: RECENT_LOGINS, signal}))?.records || [])
+        .map(record => ({time: text(record.LoginTime),
+          status: text(record.Status),
+          type: text(record.LoginType),
+          application: text(record.Application),
+          browser: text(record.Browser)})))
+    ]);
+    return {...summary, kind: PAGE_KINDS.HOME, me, owned, logins: logins.value, loginsError: logins.error};
   }
 }

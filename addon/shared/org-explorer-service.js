@@ -9,13 +9,23 @@
  * every number names its source or says why it is unavailable. Import-pure:
  * Salesforce access comes through the injected services.
  */
-import {findMetadata360Match, METADATA_360_TYPE_LABELS} from "./metadata-360-service.js";
+import {findMetadata360Match, normalizeMetadata360SearchRecord, METADATA_360_TYPE_LABELS} from "./metadata-360-service.js";
 import {extensionLink} from "./command-catalog.js";
 import {parseFlowMetadata, analyzeFlow} from "./flow-intelligence-service.js";
 
 const SALESFORCE_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 const API_NAME = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 const QUALIFIED = /^([A-Za-z][A-Za-z0-9_]{0,79})\.([A-Za-z][A-Za-z0-9_]{0,79})$/;
+const CUSTOM_FIELD_ID = /^00N[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/;
+const CUSTOM_OBJECT_ID = /^01I[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/;
+
+/** How Org Explorer opens a component: objects and fields by API name (Object.Field), everything else by Id. */
+export function explorerQuery(ref) {
+  if (!ref) return null;
+  if (ref.type === "CustomObject" && API_NAME.test(ref.apiName || "")) return ref.apiName;
+  if (ref.type === "CustomField" && QUALIFIED.test(ref.apiName || "")) return ref.apiName;
+  return ref.id || ref.apiName || null;
+}
 
 export const EXPLORER_SEARCH_TYPES = Object.freeze([
   {id: "All", label: "All"},
@@ -106,8 +116,12 @@ export function dependencyMetrics(profile, {kinds = true} = {}) {
   const metrics = [];
   if (usedByState.state === "available") {
     const count = usedByState.count ?? profile.usedBy.items.length;
-    metrics.push({key: "usedBy", label: "Used by", value: count, detail: usedByState.truncated ? "list bounded; count is complete" : null,
-      source: "MetadataComponentDependency", state: "available"});
+    metrics.push({key: "usedBy",
+      label: "Used by",
+      value: count,
+      detail: usedByState.truncated ? "list bounded; count is complete" : null,
+      source: "MetadataComponentDependency",
+      state: "available"});
     if (kinds) {
       const groups = referenceGroups(profile.usedBy.items, "usedBy");
       for (const [key, label, types] of USED_BY_KINDS) {
@@ -116,13 +130,24 @@ export function dependencyMetrics(profile, {kinds = true} = {}) {
       }
     }
   } else {
-    metrics.push({key: "usedBy", label: "Used by", value: null, state: "unavailable", reason: unavailable(usedByState),
+    metrics.push({key: "usedBy",
+      label: "Used by",
+      value: null,
+      state: "unavailable",
+      reason: unavailable(usedByState),
       source: "MetadataComponentDependency"});
   }
   metrics.push(dependsOnState.state === "available"
-    ? {key: "dependsOn", label: "Depends on", value: dependsOnState.count ?? profile.dependencies.items.length,
-      source: "MetadataComponentDependency", state: "available"}
-    : {key: "dependsOn", label: "Depends on", value: null, state: "unavailable", reason: unavailable(dependsOnState),
+    ? {key: "dependsOn",
+      label: "Depends on",
+      value: dependsOnState.count ?? profile.dependencies.items.length,
+      source: "MetadataComponentDependency",
+      state: "available"}
+    : {key: "dependsOn",
+      label: "Depends on",
+      value: null,
+      state: "unavailable",
+      reason: unavailable(dependsOnState),
       source: "MetadataComponentDependency"});
   return metrics;
 }
@@ -228,6 +253,14 @@ export class OrgExplorerService {
   /** The component a link or a result means (type + API name or Id), as Metadata 360 resolves it. */
   async resolve({type, q}, {signal = null} = {}) {
     if (!type || !q) return null;
+    // A field or custom object known only by its Id (a dependency row): FieldDefinition / EntityDefinition by DurableId.
+    if ((type === "CustomField" && CUSTOM_FIELD_ID.test(q)) || (type === "CustomObject" && CUSTOM_OBJECT_ID.test(q))) {
+      const soql = type === "CustomField"
+        ? `SELECT DurableId, QualifiedApiName, Label, EntityDefinition.QualifiedApiName FROM FieldDefinition WHERE DurableId LIKE '%.${q.slice(0, 15)}'`
+        : `SELECT DurableId, QualifiedApiName, Label FROM EntityDefinition WHERE DurableId = '${q.slice(0, 15)}'`;
+      const record = (await this.capabilities.queryTooling(soql, {signal}))?.records?.[0];
+      return record ? normalizeMetadata360SearchRecord(record, type, {source: "Tooling API"}) : null;
+    }
     const response = await this.metadata360.search(q, {type, limit: 15, signal});
     return findMetadata360Match(response.results, q);
   }
@@ -289,10 +322,18 @@ export class OrgExplorerService {
     const metrics = [];
     if (describe.value) {
       const relationships = relationshipCounts(describe.value);
-      metrics.push({key: "fields", label: "Fields", value: fields.length, detail: `${fields.filter(field => field.custom).length} custom`,
-        source: "Object describe", state: "available"});
-      metrics.push({key: "relationships", label: "Relationships", value: relationships.total,
-        detail: `${relationships.lookups} lookups · ${relationships.children} child`, source: "Object describe", state: "available"});
+      metrics.push({key: "fields",
+        label: "Fields",
+        value: fields.length,
+        detail: `${fields.filter(field => field.custom).length} custom`,
+        source: "Object describe",
+        state: "available"});
+      metrics.push({key: "relationships",
+        label: "Relationships",
+        value: relationships.total,
+        detail: `${relationships.lookups} lookups · ${relationships.children} child`,
+        source: "Object describe",
+        state: "available"});
     } else {
       for (const [key, label] of [["fields", "Fields"], ["relationships", "Relationships"]]) {
         metrics.push({key, label, value: null, source: "Object describe", state: "unavailable", reason: reason(describe.error)});
@@ -300,7 +341,7 @@ export class OrgExplorerService {
     }
     const [automation, grants] = await Promise.all([
       this.pageService ? settle(() => this.pageService.automation(objectApiName, describe.value?.label, {signal}))
-        : Promise.resolve({value: null, error: new Error("Automation lookup is not available here.")}),
+      : Promise.resolve({value: null, error: new Error("Automation lookup is not available here.")}),
       this._count("grants", "Permission grants",
         `SELECT COUNT() FROM ObjectPermissions WHERE SobjectType = '${soqlText(objectApiName)}' AND PermissionsRead = true`,
         "ObjectPermissions (Read; permission sets and profiles)", signal)
@@ -308,13 +349,29 @@ export class OrgExplorerService {
     if (signal?.aborted) throw new Error("cancelled");
     const flows = automation.value?.flows;
     const triggers = automation.value?.triggers;
-    metrics.push(flows ? {key: "flows", label: "Flows", value: flows.length, detail: `${flows.filter(flow => flow.active).length} active · record-triggered`,
-      source: "FlowDefinitionView", state: "available"}
-      : {key: "flows", label: "Flows", value: null, source: "FlowDefinitionView", state: "unavailable",
+    metrics.push(flows ? {key: "flows",
+      label: "Flows",
+      value: flows.length,
+      detail: `${flows.filter(flow => flow.active).length} active · record-triggered`,
+      source: "FlowDefinitionView",
+      state: "available"}
+      : {key: "flows",
+        label: "Flows",
+        value: null,
+        source: "FlowDefinitionView",
+        state: "unavailable",
         reason: reason(automation.value?.flowsError || automation.error)});
-    metrics.push(triggers ? {key: "triggers", label: "Apex triggers", value: triggers.length, detail: `${triggers.filter(trigger => trigger.active).length} active`,
-      source: "ApexTrigger", state: "available"}
-      : {key: "triggers", label: "Apex triggers", value: null, source: "ApexTrigger", state: "unavailable",
+    metrics.push(triggers ? {key: "triggers",
+      label: "Apex triggers",
+      value: triggers.length,
+      detail: `${triggers.filter(trigger => trigger.active).length} active`,
+      source: "ApexTrigger",
+      state: "available"}
+      : {key: "triggers",
+        label: "Apex triggers",
+        value: null,
+        source: "ApexTrigger",
+        state: "unavailable",
         reason: reason(automation.value?.triggersError || automation.error)});
     metrics.push(grants);
     return {facts, metrics, describe: describe.value, automation: automation.value};
@@ -347,7 +404,10 @@ export class OrgExplorerService {
   /** An object's fields, from its describe (the same cached describe the rest of the popup uses). */
   async fields(item, {signal = null} = {}) {
     const describe = await this.capabilities.describeObject(componentRef(item).apiName, {signal});
-    return (describe?.fields || []).map(field => ({name: field.name, label: field.label, type: field.type, custom: field.custom === true,
+    return (describe?.fields || []).map(field => ({name: field.name,
+      label: field.label,
+      type: field.type,
+      custom: field.custom === true,
       reference: field.type === "reference" ? (field.referenceTo || []).join(", ") : null}))
       .sort((left, right) => Number(right.custom) - Number(left.custom) || left.label.localeCompare(right.label));
   }
@@ -355,8 +415,10 @@ export class OrgExplorerService {
   /** Who can reach it: User Access 360's reverse lookups, flow access, or what a permission set grants. */
   async access(item, profile, {signal = null} = {}) {
     const ref = componentRef(item);
-    const users = result => ({count: result.users.length, sample: result.users.slice(0, 6).map(entry => entry.user?.label || entry.user?.apiName
-      || entry.user?.name || String(entry.user || "")), unknown: result.unknown || 0});
+    const users = result => ({count: result.users.length,
+      sample: result.users.slice(0, 6).map(entry => entry.user?.label || entry.user?.apiName
+      || entry.user?.name || String(entry.user || "")),
+      unknown: result.unknown || 0});
     if (ref.type === "CustomObject" || ref.type === "CustomField") {
       const find = ref.type === "CustomObject" ? (permission => this.userAccess.findUsersWithObjectAccess(ref.apiName, permission, {signal}))
         : (permission => this.userAccess.findUsersWithFieldAccess(ref.apiName, permission, {signal}));
@@ -371,9 +433,12 @@ export class OrgExplorerService {
     }
     if (ref.type === "Flow") {
       const result = await this.userAccess.findUsersWithFlowAccess(ref.id, {signal});
-      return {kind: "flow", grantingSources: result.grantingSources, users: result.users.length,
+      return {kind: "flow",
+        grantingSources: result.grantingSources,
+        users: result.users.length,
         sample: result.users.slice(0, 6).map(entry => entry.user?.label || entry.user?.name || String(entry.user || "")),
-        note: result.note, source: "SetupEntityAccess + assignments"};
+        note: result.note,
+        source: "SetupEntityAccess + assignments"};
     }
     if (ref.type === "PermissionSet") {
       const impact = await this.userAccess.permissionSetImpact(ref.id, {signal});
@@ -388,8 +453,14 @@ export class OrgExplorerService {
     }
     if (ref.type === "Profile" && this.pageService) {
       const summary = await this.pageService.profileSummary(ref.id, {signal});
-      return {kind: "grants", users: summary.users, activeUsers: summary.activeUsers, highImpact: summary.highImpact,
-        systemPermissions: summary.systemPermissions, objects: summary.objects, sample: [], source: summary.evidence};
+      return {kind: "grants",
+        users: summary.users,
+        activeUsers: summary.activeUsers,
+        highImpact: summary.highImpact,
+        systemPermissions: summary.systemPermissions,
+        objects: summary.objects,
+        sample: [],
+        source: summary.evidence};
     }
     return {kind: "link", note: "User Access 360 shows this user's full access, with every source."};
   }

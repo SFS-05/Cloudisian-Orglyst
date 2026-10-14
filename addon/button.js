@@ -6,7 +6,7 @@
 const visualForceDomains = ["visualforce.com", "vf.force.com"];
 if (document.querySelector("body.sfdcBody, body.ApexCSIPage, #auraLoadingBox, #studioBody, #flowContainer") || visualForceDomains.filter(host => location.host.endsWith(host)).length > 0) {
   // We are in a Salesforce org
-  chrome.runtime.sendMessage({message: "getSfHost", url: location.href}, sfHost => {
+  const showButton = () => chrome.runtime.sendMessage({message: "getSfHost", url: location.href}, sfHost => {
     if (sfHost) {
       initButton(sfHost, false);
       let script = document.createElement("script");
@@ -14,6 +14,20 @@ if (document.querySelector("body.sfdcBody, body.ApexCSIPage, #auraLoadingBox, #s
       document.body.appendChild(script);
     }
   });
+  if (window === window.top) {
+    // Frames inside this page ask whether it shows the button, so there is only one per tab.
+    chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+      if (request.message === "hasOrglystButton") sendResponse(true);
+    });
+    showButton();
+  } else {
+    // A Salesforce page inside another one (Lightning shows classic Setup and Visualforce pages
+    // in frames): the page around it has the button already, unless it isn't a Salesforce page.
+    chrome.runtime.sendMessage({message: "topFrameHasButton"}, topHasButton => {
+      void chrome.runtime.lastError;
+      if (!topHasButton) showButton();
+    });
+  }
 }
 
 function initButton(sfHost, inInspector) {
@@ -24,7 +38,7 @@ function initButton(sfHost, inInspector) {
   btn.type = "button";
   btn.className = "insext-btn";
   btn.accessKey = "i";
-  btn.title = "Show Salesforce details (Alt+I / Shift+Alt+I)";
+  btn.title = "Open Orglyst (Alt+I / Shift+Alt+I)";
   rootEl.appendChild(btn);
   loadPopup(sfHost);
   document.body.appendChild(rootEl);
@@ -239,7 +253,14 @@ function initButton(sfHost, inInspector) {
         }, "*");
       }
 
-      togglePopup(e.data.insextOpenPopup, e.data.insextClosePopup);
+      // The popup's load messages say nothing about open or closed: a click on the button
+      // before the popup finished loading must not be undone by them.
+      if (!e.data.insextInitRequest && !e.data.insextLoaded) {
+        togglePopup(e.data.insextOpenPopup, e.data.insextClosePopup);
+      } else if (e.data.insextLoaded && rootEl.classList.contains("insext-active")) {
+        // Opened before it was ready: the page details sent then never arrived.
+        sendPageDetails();
+      }
       if (e.data.insextShowApiName) {
         let apiNamesClass = "field-api-name";
         if (e.data.btnLabel.startsWith("Show")){
@@ -296,13 +317,17 @@ function initButton(sfHost, inInspector) {
         console.error("Copy failed: ", err);
       });
     }
-    function openPopup() {
+    // Tells the popup which page it is open on.
+    function sendPageDetails() {
       let activeContentElem = document.querySelector("div.windowViewMode-normal.active, section.oneConsoleTab div.windowViewMode-maximized.active.lafPageHost");
       let isFieldsPresent = activeContentElem ? !!activeContentElem.querySelector("record_flexipage-record-field > div, records-record-layout-item > div, div .forcePageBlockItemView") : false;
       popupEl.contentWindow.postMessage({insextUpdateRecordId: true,
         locationHref: location.href,
         isFieldsPresent
       }, "*");
+    }
+    function openPopup() {
+      sendPageDetails();
       rootEl.classList.add("insext-active");
       // These event listeners are only enabled when the popup is active to avoid interfering with Salesforce when not using the inspector
       addEventListener("click", outsidePopupClick);

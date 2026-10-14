@@ -224,6 +224,9 @@ button.ua360__area { cursor: pointer; }
 .ua360__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .5rem; }
 .ua360__toolbar .ua360__filter-input { margin: 0; }
 .ua360__api { display: block; color: var(--pa-muted); font-family: monospace; font-size: .7rem; }
+.ua360__source-problems { display: block; margin-top: .25rem; color: var(--pa-muted); }
+.ua360__system-user { display: inline-block; margin-top: .25rem; padding: .05rem .45rem; border: 1px solid var(--pa-border);
+  border-radius: 999px; color: var(--pa-muted); font-size: .68rem; }
 .ua360__impact { display: inline-block; padding: .1rem .4rem; border-radius: .2rem; color: #92400e; background: #fef3c7; font-size: .7rem; font-weight: 700; }
 .ua360__state--compact { min-width: 6.5rem; }
 .ua360__matrix td { white-space: nowrap; }

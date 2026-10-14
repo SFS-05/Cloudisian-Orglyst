@@ -67,7 +67,8 @@ export async function investigationsFor(sfHost, sfConn, apiVersion) {
   const services = await servicesFor(sfHost, sfConn, apiVersion);
   if (!services.investigations) {
     const explorer = await explorerFor(sfHost, sfConn, apiVersion);
-    services.investigations = new services.engines.InvestigationService({explorer, userAccess: services.userAccess,
+    services.investigations = new services.engines.InvestigationService({explorer,
+      userAccess: services.userAccess,
       capabilities: services.capabilities});
   }
   return services.investigations;
@@ -80,16 +81,6 @@ function updateHeaders() {
   } catch {
     return {};
   }
-}
-
-/** The org risk overview (Intelligence), on the same Monitor sources. */
-export async function risksFor(sfHost, sfConn, apiVersion) {
-  const services = await servicesFor(sfHost, sfConn, apiVersion);
-  if (!services.risks) {
-    const monitor = await monitorFor(sfHost, sfConn, apiVersion);
-    services.risks = new services.engines.RiskOverviewService({capabilities: services.capabilities, monitor, host: sfHost});
-  }
-  return services.risks;
 }
 
 /** Monitor for one org, with this browser's Likely Unused history when available. */

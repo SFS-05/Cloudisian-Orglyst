@@ -821,6 +821,35 @@ describe("salesforce capability layer", () => {
     }
   });
 
+  test("orgs with more than 500 system permission fields (Industries clouds, Agentforce) load every field", async () => {
+    const fields = Array.from({length: 720}, (_, index) => `PermissionsGenerated${index}`);
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({normalHandler(soql) {
+      if (!soql.includes("PermissionsGenerated")) {
+        return {records: [{Id: "0PS000000000001AAA", Name: "System Administrator", IsOwnedByProfile: true}], totalSize: 1, done: true};
+      }
+      const selected = soql.slice("SELECT Id, ".length, soql.indexOf(" FROM ")).split(", ");
+      return {records: [{Id: "0PS000000000001AAA", ...Object.fromEntries(selected.map(name => [name, true]))}], totalSize: 1, done: true};
+    }})});
+
+    const result = await layer.getProfilePermissionSet("00e000000000001AAA", {systemPermissionFields: fields});
+
+    assert.equal(Object.keys(result.records[0]).filter(key => key.startsWith("PermissionsGenerated")).length, 720);
+  });
+
+  test("identity only: a permission set without its system permission fields", async () => {
+    const queries = [];
+    const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({normalHandler(soql) {
+      queries.push(soql);
+      return {records: [{Id: "0PS000000000001AAA", Name: "System Administrator", IsOwnedByProfile: true}], totalSize: 1, done: true};
+    }})});
+
+    const result = await layer.getProfilePermissionSet("00e000000000001AAA", {withSystemPermissions: false});
+
+    assert.equal(result.records[0].Name, "System Administrator");
+    assert.deepEqual(result.unavailablePermissionFields, []);
+    assert.equal(queries.some(soql => /Permissions[A-Z]/.test(soql)), false, "no Permissions* field is queried");
+  });
+
   test("a system permission field this org lacks is isolated; the others still load", async () => {
     const fields = ["PermissionsApiEnabled", "PermissionsNotInThisOrg", "PermissionsViewSetup", "PermissionsAuthorApex"];
     const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn({normalHandler(soql) {

@@ -1591,9 +1591,9 @@ class App extends React.Component {
             className: "slds-builder-header__utilities-item slds-p-top_x-small slds-p-horizontal_x-small sfir-border-none"
           },
           h("a", {
-            href: "https://tprouvot.github.io/Salesforce-Inspector-reloaded/field-creator/",
+            href: "welcome.html#tools",
             target: "_blank",
-            title: "Field Creator Help",
+            title: "Orglyst help",
             className: "slds-button slds-button_icon slds-button_icon-border-filled"
           },
           h("svg", {className: "slds-button__icon", "aria-hidden": "true"},
