@@ -1,0 +1,4508 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+        <meta name="author" content="Thomas Prouvot">
+      
+      
+        <link rel="canonical" href="https://tprouvot.github.io/Salesforce-Inspector-reloaded/architecture/advanced-local-intelligence-roadmap/">
+      
+      
+        <link rel="prev" href="../flow-intelligence/">
+      
+      
+        <link rel="next" href="../feature-dependency-map/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/icon128.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Advanced Local Intelligence and AI Agent Roadmap - Salesforce Inspector reloaded</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="blue" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#advanced-local-intelligence-and-ai-agent-roadmap" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Salesforce Inspector reloaded" class="md-header__button md-logo" aria-label="Salesforce Inspector reloaded" data-md-component="logo">
+      
+  <img src="../../assets/images/icon128.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Salesforce Inspector reloaded
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Advanced Local Intelligence and AI Agent Roadmap
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="blue" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 6H7c-3.31 0-6 2.69-6 6s2.69 6 6 6h10c3.31 0 6-2.69 6-6s-2.69-6-6-6m0 10H7c-2.21 0-4-1.79-4-4s1.79-4 4-4h10c2.21 0 4 1.79 4 4s-1.79 4-4 4M7 9c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="blue" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/tprouvot/Salesforce-Inspector-reloaded" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../welcome/" class="md-tabs__link">
+          
+  
+  
+  Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../data-export/" class="md-tabs__link">
+          
+  
+  
+  Features
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../articles/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Articles
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../troubleshooting/" class="md-tabs__link">
+          
+  
+  
+  Support
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../demo/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  AI Agent Demo
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+  Architecture
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Salesforce Inspector reloaded" class="md-nav__button md-logo" aria-label="Salesforce Inspector reloaded" data-md-component="logo">
+      
+  <img src="../../assets/images/icon128.png" alt="logo">
+
+    </a>
+    Salesforce Inspector reloaded
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/tprouvot/Salesforce-Inspector-reloaded" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../welcome/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Welcome
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/#use-sf-inspector-with-a-connected-app" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure Connected App
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-note/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Features
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Features
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_1" id="__nav_3_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data Management
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data Management
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data Export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data-import/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data Import
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Debugging
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Debugging
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../logs-viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Debug Logs Viewer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metadata
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Metadata
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dependencies-explorer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependencies Explorer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../download-metadata/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Download Metadata
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../field-creator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Field Creator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../flow-scanner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow Scanner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../event-monitor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Event Monitor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../rest-explorer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST Explorer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api-statistics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Statistics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../limits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Org Limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sobject-cache-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SObject Cache Management
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How-To
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../articles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Articles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Support
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Support
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../privacy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Privacy Policy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../donate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Donate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developer Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../demo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI Agent Demo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture-baseline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Baseline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../phase1-foundation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase 1 — Shared Foundation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../flow-intelligence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow Intelligence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced Local Intelligence and AI Agent Roadmap
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced Local Intelligence and AI Agent Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-executive-decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Executive decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-product-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Product principles
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Product principles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-non-negotiable-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 Non-negotiable principles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-what-the-extension-should-not-become" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 What the extension should not become
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-proposed-feature-portfolio" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Proposed feature portfolio
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-p0-feature-specifications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. P0 feature specifications
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. P0 feature specifications">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#41-unified-metadata-graph-20" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.1 Unified Metadata Graph 2.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.1 Unified Metadata Graph 2.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#user-experience" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User experience
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#engineering-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Engineering design
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#acceptance-criteria" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Acceptance criteria
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#42-change-impact-simulator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.2 Change Impact Simulator
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.2 Change Impact Simulator">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#user-experience_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User experience
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#safety-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Safety model
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#43-automation-collision-analyzer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.3 Automation Collision Analyzer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.3 Automation Collision Analyzer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#problems-it-should-detect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Problems it should detect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#required-honesty" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Required honesty
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#44-security-exposure-explorer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.4 Security Exposure Explorer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.4 Security Exposure Explorer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#new-views" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        New views
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Boundary
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-p1-feature-specifications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. P1 feature specifications
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. P1 feature specifications">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-deployment-readiness-workbench" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 Deployment Readiness Workbench
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-apex-test-intelligence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 Apex Test Intelligence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-org-change-timeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 Org Change Timeline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-data-quality-and-schema-health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 Data Quality and Schema Health
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#55-ui-surface-and-adoption-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.5 UI Surface and Adoption Map
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#56-integration-surface-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.6 Integration Surface Map
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#57-user-action-troubleshooter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.7 User Action Troubleshooter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#58-soql-performance-lab" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.8 SOQL Performance Lab
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-p2-feature-specifications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. P2 feature specifications
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. P2 feature specifications">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#61-package-and-uninstall-planner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.1 Package and Uninstall Planner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#62-local-multi-org-comparator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.2 Local Multi-Org Comparator
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#63-living-documentation-pack" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3 Living Documentation Pack
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#64-troubleshooting-workspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.4 Troubleshooting Workspace
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#65-governance-policy-packs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.5 Governance Policy Packs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-production-system-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Production system design
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Production system design">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#71-target-client-side-architecture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.1 Target client-side architecture
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#72-new-canonical-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.2 New canonical records
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#73-collector-architecture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.3 Collector architecture
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#74-progressive-scan-pipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.4 Progressive scan pipeline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#75-performance-budgets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.5 Performance budgets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#76-security-and-privacy-controls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.6 Security and privacy controls
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-delivery-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Delivery plan
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Delivery plan">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#phase-a-platform-hardening-2-3-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase A - Platform hardening (2-3 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-b-metadata-graph-workspace-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase B - Metadata Graph workspace (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-c-change-intelligence-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase C - Change intelligence (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-d-release-and-developer-intelligence-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase D - Release and developer intelligence (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-e-governance-and-administration-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase E - Governance and administration (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-f-history-compare-and-documentation-2-3-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase F - History, compare, and documentation (2-3 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-later-ai-agent-with-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Later AI agent with backend
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="9. Later AI agent with backend">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#91-recommended-architecture-remote-reasoning-local-salesforce-execution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.1 Recommended architecture: remote reasoning, local Salesforce execution
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#92-agent-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.2 Agent modes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#93-initial-allowlisted-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.3 Initial allowlisted tools
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#94-backend-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.4 Backend services
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#95-when-server-side-salesforce-oauth-becomes-necessary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.5 When server-side Salesforce OAuth becomes necessary
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#96-agent-request-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.6 Agent request lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#97-prompt-injection-and-data-exfiltration-defenses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.7 Prompt-injection and data-exfiltration defenses
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#98-ai-evaluation-gates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.8 AI evaluation gates
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-suggested-repository-structure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Suggested repository structure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-definition-of-production-ready" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Definition of production-ready
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-recommended-order-and-immediate-next-project" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Recommended order and immediate next project
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-success-measures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Success measures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#14-sources-and-platform-constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14. Sources and platform constraints
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../feature-dependency-map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Feature Dependency Map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../salesforce-api-capability-map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Salesforce API Capability Map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../storage-map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage Map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui-integration-map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    UI Integration Map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../risk-constraint-register/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Risk & Constraint Register
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-executive-decision" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Executive decision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-product-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Product principles
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Product principles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-non-negotiable-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 Non-negotiable principles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-what-the-extension-should-not-become" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 What the extension should not become
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-proposed-feature-portfolio" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Proposed feature portfolio
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-p0-feature-specifications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. P0 feature specifications
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. P0 feature specifications">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#41-unified-metadata-graph-20" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.1 Unified Metadata Graph 2.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.1 Unified Metadata Graph 2.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#user-experience" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User experience
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#engineering-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Engineering design
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#acceptance-criteria" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Acceptance criteria
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#42-change-impact-simulator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.2 Change Impact Simulator
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.2 Change Impact Simulator">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#user-experience_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User experience
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#safety-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Safety model
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#43-automation-collision-analyzer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.3 Automation Collision Analyzer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.3 Automation Collision Analyzer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#problems-it-should-detect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Problems it should detect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#required-honesty" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Required honesty
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#44-security-exposure-explorer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.4 Security Exposure Explorer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4.4 Security Exposure Explorer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#new-views" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        New views
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Boundary
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-p1-feature-specifications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. P1 feature specifications
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. P1 feature specifications">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-deployment-readiness-workbench" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 Deployment Readiness Workbench
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-apex-test-intelligence" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 Apex Test Intelligence
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-org-change-timeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 Org Change Timeline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-data-quality-and-schema-health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 Data Quality and Schema Health
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#55-ui-surface-and-adoption-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.5 UI Surface and Adoption Map
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#56-integration-surface-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.6 Integration Surface Map
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#57-user-action-troubleshooter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.7 User Action Troubleshooter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#58-soql-performance-lab" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.8 SOQL Performance Lab
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-p2-feature-specifications" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. P2 feature specifications
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. P2 feature specifications">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#61-package-and-uninstall-planner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.1 Package and Uninstall Planner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#62-local-multi-org-comparator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.2 Local Multi-Org Comparator
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#63-living-documentation-pack" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3 Living Documentation Pack
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#64-troubleshooting-workspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.4 Troubleshooting Workspace
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#65-governance-policy-packs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.5 Governance Policy Packs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-production-system-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Production system design
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Production system design">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#71-target-client-side-architecture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.1 Target client-side architecture
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#72-new-canonical-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.2 New canonical records
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#73-collector-architecture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.3 Collector architecture
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#74-progressive-scan-pipeline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.4 Progressive scan pipeline
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#75-performance-budgets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.5 Performance budgets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#76-security-and-privacy-controls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7.6 Security and privacy controls
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-delivery-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Delivery plan
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Delivery plan">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#phase-a-platform-hardening-2-3-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase A - Platform hardening (2-3 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-b-metadata-graph-workspace-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase B - Metadata Graph workspace (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-c-change-intelligence-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase C - Change intelligence (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-d-release-and-developer-intelligence-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase D - Release and developer intelligence (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-e-governance-and-administration-3-4-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase E - Governance and administration (3-4 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-f-history-compare-and-documentation-2-3-sprints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase F - History, compare, and documentation (2-3 sprints)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-later-ai-agent-with-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Later AI agent with backend
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="9. Later AI agent with backend">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#91-recommended-architecture-remote-reasoning-local-salesforce-execution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.1 Recommended architecture: remote reasoning, local Salesforce execution
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#92-agent-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.2 Agent modes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#93-initial-allowlisted-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.3 Initial allowlisted tools
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#94-backend-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.4 Backend services
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#95-when-server-side-salesforce-oauth-becomes-necessary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.5 When server-side Salesforce OAuth becomes necessary
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#96-agent-request-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.6 Agent request lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#97-prompt-injection-and-data-exfiltration-defenses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.7 Prompt-injection and data-exfiltration defenses
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#98-ai-evaluation-gates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9.8 AI evaluation gates
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-suggested-repository-structure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Suggested repository structure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-definition-of-production-ready" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Definition of production-ready
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-recommended-order-and-immediate-next-project" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Recommended order and immediate next project
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-success-measures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Success measures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#14-sources-and-platform-constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14. Sources and platform constraints
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    Architecture
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="advanced-local-intelligence-and-ai-agent-roadmap">Advanced Local Intelligence and AI Agent Roadmap<a class="headerlink" href="#advanced-local-intelligence-and-ai-agent-roadmap" title="Permanent link">&para;</a></h1>
+<p>Status: <strong>proposed production roadmap</strong><br />
+Prepared: <strong>September 11, 2026</strong><br />
+Scope: Salesforce Inspector Reloaded, local-first intelligence features, and a later optional AI backend.</p>
+<h2 id="1-executive-decision">1. Executive decision<a class="headerlink" href="#1-executive-decision" title="Permanent link">&para;</a></h2>
+<p>The strongest product direction is a <strong>Local Salesforce Change Intelligence Workbench</strong>.</p>
+<p>It should help an administrator or developer answer three questions:</p>
+<ol>
+<li><strong>Understand</strong> - What is this component, how does it work, and what is connected to it?</li>
+<li><strong>Change safely</strong> - What can break if I change, deactivate, deploy, or delete it?</li>
+<li><strong>Prove the answer</strong> - Which Salesforce response, metadata element, runtime observation, or local snapshot supports each conclusion?</li>
+</ol>
+<p>This is inspired by the useful category that products such as Sweep occupy, but it should not attempt to copy a hosted collaborative platform inside a browser extension. Sweep currently promotes continuously ingested metadata, dependency maps, impact analysis, documentation, permissions, monitoring, visual workspaces, and metadata agents. The extension's defensible alternative is:</p>
+<blockquote>
+<p><strong>Private, evidence-first Salesforce intelligence that runs beside the org, uses the current authenticated session, and keeps analysis local by default.</strong></p>
+</blockquote>
+<p>The extension already has most of the correct foundation:</p>
+<ul>
+<li>one authenticated Salesforce connector (<code>sfConn</code>);</li>
+<li>a Salesforce capability layer and bounded request planner;</li>
+<li>canonical component, relationship, and evidence models;</li>
+<li>bounded IndexedDB storage;</li>
+<li>Flow Intelligence, Dependencies Explorer, Permission Analysis, Likely Unused Metadata, and Metadata 360;</li>
+<li>an optional evidence-first Contextual AI provider.</li>
+</ul>
+<p>The next investment should therefore be a <strong>shared local metadata graph</strong>, followed by change simulation and production-readiness tools. New isolated scanners should be avoided.</p>
+<h2 id="2-product-principles">2. Product principles<a class="headerlink" href="#2-product-principles" title="Permanent link">&para;</a></h2>
+<h3 id="21-non-negotiable-principles">2.1 Non-negotiable principles<a class="headerlink" href="#21-non-negotiable-principles" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>Local-first, not offline-only.</strong> Salesforce remains the live source. The extension retrieves authorized metadata and analyzes it locally.</li>
+<li><strong>One Salesforce session path.</strong> All Salesforce traffic continues through <code>sfConn</code> and the capability layer.</li>
+<li><strong>Evidence before conclusions.</strong> Every finding links to its source, retrieval time, confidence, and limitations.</li>
+<li><strong>Read-only by default.</strong> A separate, explicit workflow is required for deployment, mutation, deactivation, or deletion.</li>
+<li><strong>Unknown is a valid result.</strong> Protected managed metadata, unavailable APIs, incomplete permissions, and missing runtime evidence must never be converted to false certainty.</li>
+<li><strong>Progressive analysis.</strong> Show cached inventory quickly, refresh lightweight evidence next, and retrieve expensive metadata only for selected or high-risk components.</li>
+<li><strong>Org isolation.</strong> Every cache key and analysis artifact is partitioned by Salesforce organization and host.</li>
+<li><strong>No record-data warehouse.</strong> Business records remain in memory unless the user explicitly exports them.</li>
+<li><strong>Explainable AI only.</strong> AI can interpret verified context; it cannot become the source of Salesforce facts.</li>
+<li><strong>Accessible, consistent UX.</strong> Use the shared authenticated header, consistent terminology, keyboard navigation, virtualized long lists, cancellation, and safe failure states.</li>
+</ol>
+<h3 id="22-what-the-extension-should-not-become">2.2 What the extension should not become<a class="headerlink" href="#22-what-the-extension-should-not-become" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A hidden server-side Salesforce integration.</li>
+<li>A source-control replacement.</li>
+<li>A fully autonomous deployment bot.</li>
+<li>A claim that absence of references proves metadata is unused.</li>
+<li>A complete sharing-calculation engine; Salesforce record access can depend on sharing rules, groups, territories, manual sharing, restriction rules, and runtime context.</li>
+<li>A clone of a multi-user SaaS collaboration suite. Comments, approval chains, long-term organization history, and continuous monitoring require a backend or a deliberate export/import workflow.</li>
+</ul>
+<h2 id="3-proposed-feature-portfolio">3. Proposed feature portfolio<a class="headerlink" href="#3-proposed-feature-portfolio" title="Permanent link">&para;</a></h2>
+<p>Priority meanings:</p>
+<ul>
+<li><strong>P0</strong> - builds the shared platform or delivers the central product promise.</li>
+<li><strong>P1</strong> - high-value capability built on P0.</li>
+<li><strong>P2</strong> - valuable after the graph and change model are stable.</li>
+<li><strong>Later</strong> - requires a backend, continuous service, or materially broader permissions.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Primary users</th>
+<th>User outcome</th>
+<th>Local feasibility</th>
+<th>Main Salesforce sources</th>
+<th>Priority</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unified Metadata Graph 2.0</td>
+<td>All</td>
+<td>Search and navigate an org as one connected system</td>
+<td>Excellent</td>
+<td>Tooling, Metadata, REST describe, existing parsers</td>
+<td>P0</td>
+</tr>
+<tr>
+<td>Change Impact Simulator</td>
+<td>Admin, developer</td>
+<td>Preview upstream/downstream consequences before changing metadata</td>
+<td>Excellent</td>
+<td>Local graph plus targeted Salesforce refresh</td>
+<td>P0</td>
+</tr>
+<tr>
+<td>Automation Collision Analyzer</td>
+<td>Admin, developer</td>
+<td>See overlapping flows, triggers, validation, workflow, and order risks</td>
+<td>High</td>
+<td>Flow metadata, Apex trigger metadata/body, validation/workflow metadata</td>
+<td>P0</td>
+</tr>
+<tr>
+<td>Security Exposure Explorer</td>
+<td>Admin, security</td>
+<td>Find excessive, indirect, or unexplained access grants</td>
+<td>High</td>
+<td>Permission assignments, groups, object/field/system permissions</td>
+<td>P0</td>
+</tr>
+<tr>
+<td>Deployment Readiness Workbench</td>
+<td>Developer, release manager</td>
+<td>Build a package, identify missing dependencies, validate, and explain failures</td>
+<td>High</td>
+<td>Metadata retrieve/deploy/check status, local graph</td>
+<td>P1</td>
+</tr>
+<tr>
+<td>Apex Test Intelligence</td>
+<td>Developer</td>
+<td>Map classes to tests, coverage gaps, failures, and impacted test selection</td>
+<td>High</td>
+<td>Tooling Apex test and coverage objects</td>
+<td>P1</td>
+</tr>
+<tr>
+<td>Org Change Timeline</td>
+<td>Admin, developer</td>
+<td>Understand what changed locally between observations and who changed setup</td>
+<td>High with limits</td>
+<td>Local snapshots, <code>SourceMember</code> where available, <code>SetupAuditTrail</code></td>
+<td>P1</td>
+</tr>
+<tr>
+<td>Data Quality and Schema Health</td>
+<td>Admin, analyst</td>
+<td>Identify empty, duplicate-purpose, stale, risky, or poorly governed fields</td>
+<td>Medium-high</td>
+<td>Describe, aggregate SOQL, field metadata, dependency evidence</td>
+<td>P1</td>
+</tr>
+<tr>
+<td>UI Surface and Adoption Map</td>
+<td>Admin</td>
+<td>See where fields/actions/components appear and whether they are reachable</td>
+<td>High</td>
+<td>Layout, FlexiPage, Lightning component, record type metadata</td>
+<td>P1</td>
+</tr>
+<tr>
+<td>Integration Surface Map</td>
+<td>Developer, architect</td>
+<td>Inventory API-facing objects, credentials, events, and integration entry points</td>
+<td>Medium-high</td>
+<td>Named/External Credentials metadata, event definitions, Apex callout evidence</td>
+<td>P1</td>
+</tr>
+<tr>
+<td>User Action Troubleshooter</td>
+<td>User, support, admin</td>
+<td>Explain why a user cannot see, edit, save, or run a configured action</td>
+<td>Medium-high</td>
+<td>User permissions, describe/UI API, layouts, validation and automation evidence</td>
+<td>P1</td>
+</tr>
+<tr>
+<td>SOQL Performance Lab</td>
+<td>Developer, admin</td>
+<td>Explain query cost, selectivity, access, and safer alternatives</td>
+<td>High</td>
+<td>Query plan, describe, limits, aggregate evidence</td>
+<td>P1</td>
+</tr>
+<tr>
+<td>Package and Uninstall Planner</td>
+<td>Admin, ISV</td>
+<td>Explain namespace footprint and blockers before package removal</td>
+<td>High</td>
+<td>Installed package inventory, dependency graph, local parsers</td>
+<td>P2</td>
+</tr>
+<tr>
+<td>Local Multi-Org Comparator</td>
+<td>Release manager</td>
+<td>Compare two exported snapshots without sending either org to a service</td>
+<td>High</td>
+<td>Signed local snapshot files</td>
+<td>P2</td>
+</tr>
+<tr>
+<td>Living Documentation Pack</td>
+<td>Admin, architect</td>
+<td>Export evidence-linked technical and business documentation</td>
+<td>Excellent</td>
+<td>Graph, findings, user annotations</td>
+<td>P2</td>
+</tr>
+<tr>
+<td>Troubleshooting Workspace</td>
+<td>Support, developer</td>
+<td>Correlate recent changes, logs, flows, permissions, and limits around an incident</td>
+<td>Medium</td>
+<td>Debug logs, Event Monitor, audit evidence, graph</td>
+<td>P2</td>
+</tr>
+<tr>
+<td>Governance Policy Packs</td>
+<td>Architect, security</td>
+<td>Run versioned local rules against metadata and permissions</td>
+<td>Excellent</td>
+<td>Local graph and evidence</td>
+<td>P2</td>
+</tr>
+<tr>
+<td>Continuous monitoring and team workflow</td>
+<td>Team</td>
+<td>Shared history, scheduled scans, alerts, approvals, and collaboration</td>
+<td>Requires service</td>
+<td>Backend scheduler, database, notification connectors</td>
+<td>Later</td>
+</tr>
+<tr>
+<td>AI metadata agent</td>
+<td>All</td>
+<td>Ask, investigate, plan, and validate through governed tools</td>
+<td>Hybrid</td>
+<td>Local tool broker plus optional backend reasoning</td>
+<td>Later</td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-p0-feature-specifications">4. P0 feature specifications<a class="headerlink" href="#4-p0-feature-specifications" title="Permanent link">&para;</a></h2>
+<h3 id="41-unified-metadata-graph-20">4.1 Unified Metadata Graph 2.0<a class="headerlink" href="#41-unified-metadata-graph-20" title="Permanent link">&para;</a></h3>
+<p>This is the platform feature that makes every later feature cheaper and more consistent.</p>
+<h4 id="user-experience">User experience<a class="headerlink" href="#user-experience" title="Permanent link">&para;</a></h4>
+<ul>
+<li>A universal search box for label, API name, Salesforce ID, type, namespace, object, and owner.</li>
+<li>A component profile with Overview, Used By, Depends On, Automation, Access, Changes, Findings, and Source tabs.</li>
+<li>An interactive graph with list/tree alternatives for accessibility and large result sets.</li>
+<li>Filters for managed/unmanaged, active/inactive, relationship source, confidence, and freshness.</li>
+<li>A visible legend that distinguishes Salesforce-reported, statically parsed, derived, runtime, permission, and user-entered relationships.</li>
+<li>Every node shows source freshness and incomplete-evidence warnings.</li>
+</ul>
+<h4 id="engineering-design">Engineering design<a class="headerlink" href="#engineering-design" title="Permanent link">&para;</a></h4>
+<ul>
+<li>Extend the existing <code>Component</code>, <code>Relationship</code>, and <code>Evidence</code> models; do not create feature-specific identities.</li>
+<li>Add parser adapters for Flow XML, Apex tokens, formulas, validation rules, layouts, FlexiPages, permission metadata, reports, dashboards, email templates, custom labels, and event metadata.</li>
+<li>Merge duplicate relationships by stable source/target/type keys while retaining multiple evidence records.</li>
+<li>Maintain forward and reverse indexes in IndexedDB.</li>
+<li>Compute graph traversal, strongly connected components, centrality hints, and reachability locally in a Web Worker.</li>
+<li>Treat <code>MetadataComponentDependency</code> as one evidence source, not a complete dependency truth. Salesforce documents the Dependency API through the Tooling API, while metadata bodies and local parsers can expose additional relationships.</li>
+</ul>
+<h4 id="acceptance-criteria">Acceptance criteria<a class="headerlink" href="#acceptance-criteria" title="Permanent link">&para;</a></h4>
+<ul>
+<li>Search returns cached results without a Salesforce call when the cache is fresh.</li>
+<li>A forced refresh states exactly which collectors succeeded, failed, or were unavailable.</li>
+<li>Every displayed edge opens an evidence drawer.</li>
+<li>Protected or unsupported metadata is labeled <code>Inventory only</code> or <code>Unknown</code>, never silently omitted.</li>
+<li>A 10,000-component synthetic graph remains searchable and navigable without blocking the main thread.</li>
+</ul>
+<h3 id="42-change-impact-simulator">4.2 Change Impact Simulator<a class="headerlink" href="#42-change-impact-simulator" title="Permanent link">&para;</a></h3>
+<h4 id="user-experience_1">User experience<a class="headerlink" href="#user-experience_1" title="Permanent link">&para;</a></h4>
+<p>The user selects a component and a proposed action:</p>
+<ul>
+<li>rename;</li>
+<li>change field type;</li>
+<li>make field required;</li>
+<li>deactivate Flow or validation rule;</li>
+<li>remove picklist value;</li>
+<li>change permission;</li>
+<li>delete component;</li>
+<li>deploy a selected package.</li>
+</ul>
+<p>The simulator produces:</p>
+<ol>
+<li><strong>Direct impact</strong> - verified immediate consumers.</li>
+<li><strong>Transitive impact</strong> - downstream paths with depth and confidence.</li>
+<li><strong>Behavior impact</strong> - automations, permissions, UI surfaces, reports, or integrations potentially affected.</li>
+<li><strong>Test impact</strong> - Apex tests and deterministic checks to run.</li>
+<li><strong>Unknowns</strong> - protected packages, dynamic references, external integrations, runtime-only behavior, or stale evidence.</li>
+<li><strong>Change checklist</strong> - backup, validation, tests, deployment order, and rollback steps.</li>
+</ol>
+<h4 id="safety-model">Safety model<a class="headerlink" href="#safety-model" title="Permanent link">&para;</a></h4>
+<ul>
+<li>Simulation never mutates Salesforce.</li>
+<li>Risk is a transparent score composed from configurable factors, not an AI opinion.</li>
+<li>Each factor links to evidence and its weight.</li>
+<li>A missing edge reduces confidence; it never proves safety.</li>
+<li>For a deployment action, generate <code>package.xml</code> and an optional validation artifact before enabling any real deployment action.</li>
+</ul>
+<h3 id="43-automation-collision-analyzer">4.3 Automation Collision Analyzer<a class="headerlink" href="#43-automation-collision-analyzer" title="Permanent link">&para;</a></h3>
+<h4 id="problems-it-should-detect">Problems it should detect<a class="headerlink" href="#problems-it-should-detect" title="Permanent link">&para;</a></h4>
+<ul>
+<li>Multiple record-triggered flows and Apex triggers on the same object/event.</li>
+<li>Overlapping entry criteria that can be proven or conservatively flagged.</li>
+<li>Multiple writers to the same field.</li>
+<li>Read-after-write and write-after-write paths.</li>
+<li>Potential recursive update paths.</li>
+<li>DML or queries inside loops.</li>
+<li>Unreachable Flow elements and unused resources.</li>
+<li>A Flow invoking Apex that writes back to the triggering object.</li>
+<li>Conflicting defaulting, validation, assignment, and routing logic.</li>
+<li>Inactive or older Flow versions that still create maintenance noise.</li>
+</ul>
+<h4 id="required-honesty">Required honesty<a class="headerlink" href="#required-honesty" title="Permanent link">&para;</a></h4>
+<p>The extension can model configured automation and known order-of-execution relationships. It cannot guarantee runtime order when criteria, asynchronous work, dynamic Apex, managed packages, or external integrations are opaque. Findings must use <code>Confirmed</code>, <code>Potential</code>, and <code>Unknown</code> rather than <code>Safe</code> and <code>Broken</code>.</p>
+<h3 id="44-security-exposure-explorer">4.4 Security Exposure Explorer<a class="headerlink" href="#44-security-exposure-explorer" title="Permanent link">&para;</a></h3>
+<p>Build on Permission Analysis rather than replacing it.</p>
+<h4 id="new-views">New views<a class="headerlink" href="#new-views" title="Permanent link">&para;</a></h4>
+<ul>
+<li><strong>User access passport</strong> - profile, permission sets, permission-set groups, muting, licenses, object/field/system grants, Apex/class/page access, custom permissions, and expiration where exposed.</li>
+<li><strong>Who can access this?</strong> - inverse lookup for object, field, class, Flow, custom permission, and system permission.</li>
+<li><strong>Privilege findings</strong> - powerful system permissions, broad object access, unexpected combinations, dormant/inactive assignees, and access with no approved policy match.</li>
+<li><strong>Source trace</strong> - User -&gt; Assignment -&gt; Group/Permission Set/Profile -&gt; Grant -&gt; target.</li>
+<li><strong>Compare users</strong> - explain the exact grant differences between two users.</li>
+<li><strong>Access review export</strong> - evidence-linked CSV/JSON generated only on explicit request.</li>
+</ul>
+<h4 id="boundary">Boundary<a class="headerlink" href="#boundary" title="Permanent link">&para;</a></h4>
+<p>Object/field/system grants can be derived from the Salesforce permission data model. Effective record visibility must be labeled separately because CRUD/FLS is not the same as row-level sharing. Salesforce's permission model includes profiles, permission sets, assignments, groups, muting permission sets, object permissions, and field permissions; the graph must preserve these intermediate entities rather than flattening them prematurely.</p>
+<h2 id="5-p1-feature-specifications">5. P1 feature specifications<a class="headerlink" href="#5-p1-feature-specifications" title="Permanent link">&para;</a></h2>
+<h3 id="51-deployment-readiness-workbench">5.1 Deployment Readiness Workbench<a class="headerlink" href="#51-deployment-readiness-workbench" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Add components manually or from an impact result.</li>
+<li>Expand required dependencies from the local graph and explain each inclusion.</li>
+<li>Detect missing, deleted, protected, or unsupported components.</li>
+<li>Order deployable groups and show circular relationships.</li>
+<li>Generate <code>package.xml</code>, destructive manifests, and a human-readable change summary.</li>
+<li>Offer <strong>Validate Only</strong> first and poll deployment status through the existing Metadata API implementation.</li>
+<li>Parse component failures, test failures, and coverage errors into linked results.</li>
+<li>Preserve the raw Salesforce response behind Technical details.</li>
+<li>Never enable quick deploy or destructive deployment without an explicit confirmation and a verified validation identifier.</li>
+</ul>
+<p>Salesforce documents validate-only deployment as a non-committing verification step and supports quick deployment from a successful validation. Metadata deployments are asynchronous, and current platform limits must be respected rather than hardcoded permanently.</p>
+<h3 id="52-apex-test-intelligence">5.2 Apex Test Intelligence<a class="headerlink" href="#52-apex-test-intelligence" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Class/trigger inventory with aggregate coverage and last test evidence.</li>
+<li>Coverage heat map at class and line level.</li>
+<li>Test-to-class and class-to-test relationships.</li>
+<li>Impact-based test recommendations from static references plus prior coverage.</li>
+<li>Async test execution progress and failure grouping.</li>
+<li>Flaky-test hints based only on locally observed repeated runs.</li>
+<li>Callout, queueable, batch, schedulable, future, platform-event, and invocable entry-point classification.</li>
+<li>Complexity and maintainability rules with configurable thresholds.</li>
+</ul>
+<p>Salesforce exposes aggregate class/trigger coverage through Tooling API objects such as <code>ApexCodeCoverageAggregate</code>; access and freshness limitations must be shown.</p>
+<h3 id="53-org-change-timeline">5.3 Org Change Timeline<a class="headerlink" href="#53-org-change-timeline" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Save compact local snapshots of canonical components and relationship hashes.</li>
+<li>Show added, modified, removed, activated, and deactivated components between observations.</li>
+<li>Enrich with Setup Audit Trail when the authenticated user can access it.</li>
+<li>Use <code>SourceMember</code> only where Salesforce source tracking supports the metadata type and org.</li>
+<li>Link each changed component to its impact analysis.</li>
+<li>Provide snapshot export/import with schema version, org identity, creation time, and checksum.</li>
+</ul>
+<p>This is an <strong>observation history</strong>, not continuous org history. If the browser was closed or no scan occurred, the extension must say that the interval is unobserved.</p>
+<h3 id="54-data-quality-and-schema-health">5.4 Data Quality and Schema Health<a class="headerlink" href="#54-data-quality-and-schema-health" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Custom-object and custom-field coverage in the existing unused-metadata inventory.</li>
+<li>Population-rate estimates using aggregate queries, not downloaded records.</li>
+<li>Null/default-value concentration, distinct-value counts where queryable, and picklist drift.</li>
+<li>Duplicate-purpose suggestions based on labels/types/references, labeled as suggestions.</li>
+<li>Missing descriptions/help text/owners/data classification.</li>
+<li>Formula and validation complexity.</li>
+<li>Fields not present on relevant layouts or permission sets.</li>
+<li>Requiredness conflicts between schema, layouts, flows, and validation rules.</li>
+<li>Large data volume warnings from aggregate evidence and object limits.</li>
+</ul>
+<p>All queries must honor the current user's access. Raw record values are not persisted.</p>
+<h3 id="55-ui-surface-and-adoption-map">5.5 UI Surface and Adoption Map<a class="headerlink" href="#55-ui-surface-and-adoption-map" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Map fields, actions, related lists, components, and record types to Layout and FlexiPage surfaces.</li>
+<li>Explain which app/profile/record-type path exposes each surface when evidence is available.</li>
+<li>Identify fields configured in automation but absent from primary user surfaces.</li>
+<li>Identify layout clutter candidates using evidence, never automatic deletion advice.</li>
+</ul>
+<h3 id="56-integration-surface-map">5.6 Integration Surface Map<a class="headerlink" href="#56-integration-surface-map" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Inventory named credentials and external credentials without exposing credential secrets.</li>
+<li>Map Apex callout endpoints that can be extracted statically.</li>
+<li>Map platform events, change data capture selections, outbound messages, email services, and connected-app metadata where authorized.</li>
+<li>Identify data-entry and data-exit points around an object or field.</li>
+<li>Mark dynamic endpoints, runtime-generated SOQL, external middleware, and managed code as unknown.</li>
+</ul>
+<h3 id="57-user-action-troubleshooter">5.7 User Action Troubleshooter<a class="headerlink" href="#57-user-action-troubleshooter" title="Permanent link">&para;</a></h3>
+<p>This is the primary feature for Salesforce users and support teams. It should start with a plain-language problem rather than a metadata type:</p>
+<ul>
+<li>Why can this user not see or edit this field?</li>
+<li>Why is an action or tab missing?</li>
+<li>Why did this record fail to save?</li>
+<li>Which validation or automation might produce this error?</li>
+<li>Which administrator should review the problem and what evidence should they receive?</li>
+</ul>
+<p>The extension can combine the selected user, object/field permission trace, describe/UI metadata, page/layout placement, record type, configured validation, and automation relationships. It should produce a short answer, an expandable evidence trace, and a redacted support packet.</p>
+<p>Important boundaries:</p>
+<ul>
+<li>A permission grant does not prove row-level access to a particular record.</li>
+<li>A configured validation or Flow path does not prove it ran without runtime evidence.</li>
+<li>Record values used for a one-time check remain in memory and are excluded from snapshots and AI context by default.</li>
+<li>The tool must never encourage an administrator to grant broad permissions as the first fix.</li>
+</ul>
+<h3 id="58-soql-performance-lab">5.8 SOQL Performance Lab<a class="headerlink" href="#58-soql-performance-lab" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Reuse Data Export query editing, autocomplete, and query-plan support.</li>
+<li>Explain query-plan cost, cardinality, leading operation, and available index evidence.</li>
+<li>Detect common anti-patterns such as unbounded queries, nonselective filters, unnecessary relationship traversal, and avoidable field retrieval.</li>
+<li>Show field accessibility and queryability for the current user before execution.</li>
+<li>Estimate result shape with safe aggregate queries when appropriate.</li>
+<li>Compare alternative queries locally without automatically executing expensive variants.</li>
+<li>Link queried objects and fields into Metadata 360 and the dependency graph.</li>
+<li>Export a reproducible performance report containing the query, plan, timestamps, limits, and stated unknowns, but never the returned business records unless explicitly requested.</li>
+</ul>
+<h2 id="6-p2-feature-specifications">6. P2 feature specifications<a class="headerlink" href="#6-p2-feature-specifications" title="Permanent link">&para;</a></h2>
+<h3 id="61-package-and-uninstall-planner">6.1 Package and Uninstall Planner<a class="headerlink" href="#61-package-and-uninstall-planner" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Inventory installed namespaces and their visible components.</li>
+<li>Separate managed, unmanaged, unlocked, and standard metadata.</li>
+<li>Trace subscriber-created dependencies on package components.</li>
+<li>Produce an uninstall-blocker report and pre-uninstall checklist.</li>
+<li>Never claim a package can be uninstalled solely because no visible dependency was found.</li>
+</ul>
+<h3 id="62-local-multi-org-comparator">6.2 Local Multi-Org Comparator<a class="headerlink" href="#62-local-multi-org-comparator" title="Permanent link">&para;</a></h3>
+<p>Start without a backend:</p>
+<ol>
+<li>Export a signed, versioned metadata snapshot from Org A.</li>
+<li>Open Org B and import Org A's snapshot locally.</li>
+<li>Compare canonical identities, normalized metadata hashes, relationships, permissions, and findings.</li>
+<li>Generate a deployment candidate but do not automatically deploy.</li>
+</ol>
+<p>The snapshot must exclude access tokens, cookies, raw business records, and any field configured as sensitive. Cross-org identity matching must account for different Salesforce IDs and rely primarily on type, namespace, and full API name.</p>
+<h3 id="63-living-documentation-pack">6.3 Living Documentation Pack<a class="headerlink" href="#63-living-documentation-pack" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Generate Markdown/HTML/JSON documentation from the local graph.</li>
+<li>Include diagrams, component purpose, inputs/outputs, dependencies, permissions, risks, evidence, freshness, and unknowns.</li>
+<li>Let users add local annotations/tags with clear <code>User supplied</code> provenance.</li>
+<li>Export documentation; do not silently upload it.</li>
+<li>Allow deterministic templates for technical, admin, security-review, and release-review audiences.</li>
+</ul>
+<h3 id="64-troubleshooting-workspace">6.4 Troubleshooting Workspace<a class="headerlink" href="#64-troubleshooting-workspace" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Start with an object, user, record ID, Flow, Apex error, or log.</li>
+<li>Correlate recent local changes, active automation, access, limits, and logs.</li>
+<li>Build a timestamped incident evidence bundle.</li>
+<li>Offer deterministic hypotheses and recommended checks.</li>
+<li>Add AI explanation later, using the same bounded evidence bundle.</li>
+</ul>
+<h3 id="65-governance-policy-packs">6.5 Governance Policy Packs<a class="headerlink" href="#65-governance-policy-packs" title="Permanent link">&para;</a></h3>
+<ul>
+<li>JSON-defined local rules with schema version and severity.</li>
+<li>Rules for naming, descriptions, inactive automation, Flow/Apex patterns, permissions, API versions, ownership, and deployment readiness.</li>
+<li>Rule exceptions require reason, author, and expiry.</li>
+<li>Built-in rules are versioned and unit-tested.</li>
+<li>Imported rule packs are treated as untrusted data and cannot execute JavaScript.</li>
+</ul>
+<h2 id="7-production-system-design">7. Production system design<a class="headerlink" href="#7-production-system-design" title="Permanent link">&para;</a></h2>
+<h3 id="71-target-client-side-architecture">7.1 Target client-side architecture<a class="headerlink" href="#71-target-client-side-architecture" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>flowchart TB
+    UI[Shared Workbench UI] --&gt; APP[Feature application services]
+    APP --&gt; GRAPH[Local metadata graph service]
+    APP --&gt; FIND[Finding and change simulation engine]
+    GRAPH --&gt; MODELS[Component / Relationship / Evidence models]
+    FIND --&gt; MODELS
+    APP --&gt; PLAN[Request planner]
+    PLAN --&gt; CAP[Salesforce capability layer]
+    CAP --&gt; CONN[Existing sfConn]
+    CONN --&gt; SF[Salesforce REST / Tooling / Metadata / SOAP APIs]
+    GRAPH --&gt; IDB[(Bounded IndexedDB)]
+    APP --&gt; WORKER[Web Workers: parsing and graph algorithms]
+    WORKER --&gt; GRAPH</code></pre>
+<h3 id="72-new-canonical-records">7.2 New canonical records<a class="headerlink" href="#72-new-canonical-records" title="Permanent link">&para;</a></h3>
+<p>Keep the existing models and add these import-pure records:</p>
+<table>
+<thead>
+<tr>
+<th>Record</th>
+<th>Purpose</th>
+<th>Required fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Snapshot</code></td>
+<td>One local observation of an org scope</td>
+<td>org key, scope, started/completed time, collector statuses, schema version</td>
+</tr>
+<tr>
+<td><code>Finding</code></td>
+<td>Deterministic result</td>
+<td>rule ID/version, subject, severity, confidence, evidence IDs, limitations</td>
+</tr>
+<tr>
+<td><code>ChangeProposal</code></td>
+<td>Non-mutating description of a proposed change</td>
+<td>subject, action, before/after summary, author/time</td>
+</tr>
+<tr>
+<td><code>ImpactPath</code></td>
+<td>One explained path from change to affected target</td>
+<td>ordered relationship IDs, confidence, unknown boundaries</td>
+</tr>
+<tr>
+<td><code>AnalysisRun</code></td>
+<td>Reproducible execution record</td>
+<td>feature/version, inputs, snapshot IDs, status, metrics</td>
+</tr>
+<tr>
+<td><code>UserAnnotation</code></td>
+<td>Explicit local user context</td>
+<td>subject, text/tags, author label, timestamp, provenance</td>
+</tr>
+</tbody>
+</table>
+<p>Every schema needs:</p>
+<ul>
+<li>an explicit version;</li>
+<li>JSON-safe data;</li>
+<li>stable identifiers independent of Salesforce record IDs where possible;</li>
+<li>bounded size and retention;</li>
+<li>migration tests;</li>
+<li>org/host partition keys.</li>
+</ul>
+<h3 id="73-collector-architecture">7.3 Collector architecture<a class="headerlink" href="#73-collector-architecture" title="Permanent link">&para;</a></h3>
+<p>Each metadata source becomes a collector with the same contract:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>capabilityCheck(context)
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>plan(scope, cacheState)
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>collect(requestPlan, signal, onProgress)
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>normalize(rawResponse)
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>emit({components, relationships, evidence, warnings, metrics})
+</code></pre></div>
+<p>Collector rules:</p>
+<ul>
+<li>no collector calls <code>fetch</code> or builds authentication independently;</li>
+<li>collectors may fail independently;</li>
+<li>pagination is centralized;</li>
+<li>responses are normalized before persistence;</li>
+<li>raw XML/body retention is opt-in and bounded;</li>
+<li>cancellation stops scheduling new requests;</li>
+<li>destructive calls are not collectors and live behind a separate command boundary.</li>
+</ul>
+<h3 id="74-progressive-scan-pipeline">7.4 Progressive scan pipeline<a class="headerlink" href="#74-progressive-scan-pipeline" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>sequenceDiagram
+    participant U as User
+    participant UI as Workbench UI
+    participant DB as Local graph/cache
+    participant P as Request planner
+    participant SF as Salesforce
+    participant W as Worker
+
+    U-&gt;&gt;UI: Open component or start scan
+    UI-&gt;&gt;DB: Load fresh local summary
+    DB--&gt;&gt;UI: Immediate cached inventory + timestamp
+    UI-&gt;&gt;P: Request lightweight refresh
+    P-&gt;&gt;SF: Bounded inventory/dependency calls
+    SF--&gt;&gt;P: Authorized Salesforce responses
+    P--&gt;&gt;W: Normalized batches
+    W--&gt;&gt;DB: Components, edges, evidence, findings
+    DB--&gt;&gt;UI: Incremental results and coverage status
+    U-&gt;&gt;UI: Request deep analysis
+    UI-&gt;&gt;P: Retrieve selected metadata bodies only</code></pre>
+<h3 id="75-performance-budgets">7.5 Performance budgets<a class="headerlink" href="#75-performance-budgets" title="Permanent link">&para;</a></h3>
+<p>These are engineering targets, not promises about Salesforce response time:</p>
+<table>
+<thead>
+<tr>
+<th>Interaction</th>
+<th>Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Page shell and cached summary</td>
+<td>usable within 1 second on a normal workstation</td>
+</tr>
+<tr>
+<td>Search over 10,000 cached components</td>
+<td>results within 100 ms after debounce</td>
+</tr>
+<tr>
+<td>Cancel feedback</td>
+<td>UI acknowledges within 100 ms and schedules no new work</td>
+</tr>
+<tr>
+<td>Main-thread task</td>
+<td>avoid tasks longer than 50 ms; parse large bodies in a worker</td>
+</tr>
+<tr>
+<td>IndexedDB</td>
+<td>bounded per org, with visible storage usage and Clear local data</td>
+</tr>
+<tr>
+<td>Network concurrency</td>
+<td>default 4, adjustable only through tested planner policy</td>
+</tr>
+<tr>
+<td>Salesforce limits</td>
+<td>display observed consumption and stop before configured budget</td>
+</tr>
+</tbody>
+</table>
+<p>Large-org testing should include at least 1k, 10k, and 50k component fixtures, deep dependency chains, cycles, protected metadata, partial API access, and slow/throttled responses.</p>
+<h3 id="76-security-and-privacy-controls">7.6 Security and privacy controls<a class="headerlink" href="#76-security-and-privacy-controls" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Never copy session IDs, access tokens, refresh tokens, PKCE verifiers, or cookies into the graph, exports, logs, AI context, or error details.</li>
+<li>Keep the existing extension CSP; never use <code>eval</code>, remote scripts, or provider-rendered HTML.</li>
+<li>Render Salesforce metadata and AI output as inert text.</li>
+<li>Sanitize ZIP/XML/JSON imports and impose file/count/depth limits.</li>
+<li>Prevent ZIP path traversal and XML entity expansion.</li>
+<li>Redact credential-like keys and values from evidence.</li>
+<li>Partition caches by stable org context and verify the current session before using them.</li>
+<li>Read-only functionality must degrade independently when a collector lacks permission.</li>
+<li>Any write command requires preview, permission check, explicit confirmation, audit entry, and recoverability guidance.</li>
+<li>Destructive manifests require typed confirmation and a generated backup/retrieve plan.</li>
+<li>Exports include a sensitivity notice and exclude record data by default.</li>
+</ul>
+<h2 id="8-delivery-plan">8. Delivery plan<a class="headerlink" href="#8-delivery-plan" title="Permanent link">&para;</a></h2>
+<h3 id="phase-a-platform-hardening-2-3-sprints">Phase A - Platform hardening (2-3 sprints)<a class="headerlink" href="#phase-a-platform-hardening-2-3-sprints" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Consolidate every new collector behind the capability layer.</li>
+<li>Add schema versioning and migrations to the intelligence IndexedDB.</li>
+<li>Add Web Worker infrastructure and cancel/progress protocol.</li>
+<li>Add graph repository, forward/reverse indexes, and evidence deduplication.</li>
+<li>Add shared scan coverage and freshness UI.</li>
+</ul>
+<p><strong>Gate:</strong> no new direct Salesforce client, bounded storage, cancellation tests, org-isolation tests, and synthetic 10k graph performance tests.</p>
+<h3 id="phase-b-metadata-graph-workspace-3-4-sprints">Phase B - Metadata Graph workspace (3-4 sprints)<a class="headerlink" href="#phase-b-metadata-graph-workspace-3-4-sprints" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Universal metadata search.</li>
+<li>Component 360 profile backed by the common graph.</li>
+<li>Used By / Depends On graph and accessible tree/table alternatives.</li>
+<li>Collector diagnostics and relationship evidence drawer.</li>
+<li>Snapshot export/import v1.</li>
+</ul>
+<p><strong>Gate:</strong> every edge is explainable; partial-source failures do not fail the workspace.</p>
+<h3 id="phase-c-change-intelligence-3-4-sprints">Phase C - Change intelligence (3-4 sprints)<a class="headerlink" href="#phase-c-change-intelligence-3-4-sprints" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Change proposal model.</li>
+<li>Impact paths and transparent scoring.</li>
+<li>Automation collision rules.</li>
+<li>Test recommendations.</li>
+<li>Rollback and verification checklist generator.</li>
+</ul>
+<p><strong>Gate:</strong> deterministic golden fixtures, cycle handling, protected metadata behavior, and zero mutation during simulation.</p>
+<h3 id="phase-d-release-and-developer-intelligence-3-4-sprints">Phase D - Release and developer intelligence (3-4 sprints)<a class="headerlink" href="#phase-d-release-and-developer-intelligence-3-4-sprints" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Deployment Readiness Workbench.</li>
+<li>Apex coverage/test map.</li>
+<li>Validation-only integration and failure explanation.</li>
+<li>Package and destructive manifest generation.</li>
+</ul>
+<p><strong>Gate:</strong> writes disabled by default, validation tested, deployment responses preserved, and confirmation/security tests complete.</p>
+<h3 id="phase-e-governance-and-administration-3-4-sprints">Phase E - Governance and administration (3-4 sprints)<a class="headerlink" href="#phase-e-governance-and-administration-3-4-sprints" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Security Exposure Explorer.</li>
+<li>Data Quality and Schema Health.</li>
+<li>UI Surface Map.</li>
+<li>Governance policy packs.</li>
+</ul>
+<p><strong>Gate:</strong> FLS/CRUD semantics validated against real orgs; row-level visibility is never inferred from CRUD/FLS alone.</p>
+<h3 id="phase-f-history-compare-and-documentation-2-3-sprints">Phase F - History, compare, and documentation (2-3 sprints)<a class="headerlink" href="#phase-f-history-compare-and-documentation-2-3-sprints" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Org Change Timeline.</li>
+<li>Local multi-org snapshot comparison.</li>
+<li>Living Documentation export.</li>
+<li>Troubleshooting evidence bundles.</li>
+</ul>
+<p><strong>Gate:</strong> snapshot schema migration, checksum, import hardening, and explicit observation-gap behavior.</p>
+<h2 id="9-later-ai-agent-with-backend">9. Later AI agent with backend<a class="headerlink" href="#9-later-ai-agent-with-backend" title="Permanent link">&para;</a></h2>
+<p>The AI agent should be added only after the deterministic graph, evidence, and change models are production-ready.</p>
+<h3 id="91-recommended-architecture-remote-reasoning-local-salesforce-execution">9.1 Recommended architecture: remote reasoning, local Salesforce execution<a class="headerlink" href="#91-recommended-architecture-remote-reasoning-local-salesforce-execution" title="Permanent link">&para;</a></h3>
+<p>The recommended first backend design does <strong>not</strong> send the Salesforce session token to the backend.</p>
+<pre class="mermaid"><code>flowchart LR
+    USER[User] --&gt; EXT[Browser extension]
+    EXT --&gt; PACK[Evidence packager + redactor]
+    PACK --&gt; API[AI backend API gateway]
+    API --&gt; AGENT[Agent orchestrator]
+    AGENT --&gt; POLICY[Policy and tool registry]
+    AGENT --&gt; LLM[LLM provider router]
+    POLICY --&gt; CALL[Proposed tool call]
+    CALL --&gt; EXT
+    EXT --&gt; CONSENT[Local consent and policy check]
+    CONSENT --&gt; SFCONN[Existing sfConn]
+    SFCONN --&gt; SALESFORCE[Salesforce]
+    SALESFORCE --&gt; EXT
+    EXT --&gt; PACK
+    AGENT --&gt; AUDIT[(Tenant-scoped audit store)]</code></pre>
+<p>Benefits:</p>
+<ul>
+<li>the backend never becomes a Salesforce credential vault in the first agent release;</li>
+<li>Salesforce calls run with the currently authenticated user's permissions;</li>
+<li>the extension can show and approve every tool call;</li>
+<li>deterministic local services remain reusable when AI is unavailable;</li>
+<li>less customer metadata needs to leave the browser.</li>
+</ul>
+<p>Tradeoff: the browser must remain open while an investigation runs. Scheduled monitoring and unattended jobs require a later server-side Salesforce connection.</p>
+<h3 id="92-agent-modes">9.2 Agent modes<a class="headerlink" href="#92-agent-modes" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Behavior</th>
+<th>Write access</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Explain</td>
+<td>Summarize selected verified evidence and answer bounded questions</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Investigate</td>
+<td>Request additional allowlisted read-only tools through the extension</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Plan</td>
+<td>Produce a change proposal, impact report, package plan, tests, and rollback steps</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Validate</td>
+<td>Ask the extension to run deterministic checks or Metadata API validation</td>
+<td>Explicit per-run approval</td>
+</tr>
+<tr>
+<td>Act</td>
+<td>Execute a reviewed deployment or configuration change</td>
+<td>Later; step-up authentication and per-action approval</td>
+</tr>
+</tbody>
+</table>
+<p>Do not start with Act mode.</p>
+<h3 id="93-initial-allowlisted-tools">9.3 Initial allowlisted tools<a class="headerlink" href="#93-initial-allowlisted-tools" title="Permanent link">&para;</a></h3>
+<p>All tools return structured evidence and limitations, not prose.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Execution location</th>
+<th>Risk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>search_components</code></td>
+<td>Local graph</td>
+<td>Low</td>
+</tr>
+<tr>
+<td><code>get_component_profile</code></td>
+<td>Local graph</td>
+<td>Low</td>
+</tr>
+<tr>
+<td><code>get_dependency_paths</code></td>
+<td>Local graph</td>
+<td>Low</td>
+</tr>
+<tr>
+<td><code>get_flow_analysis</code></td>
+<td>Local deterministic service</td>
+<td>Low</td>
+</tr>
+<tr>
+<td><code>get_permission_trace</code></td>
+<td>Local deterministic service</td>
+<td>Sensitive read</td>
+</tr>
+<tr>
+<td><code>get_change_history</code></td>
+<td>Local snapshots/audit evidence</td>
+<td>Sensitive read</td>
+</tr>
+<tr>
+<td><code>refresh_component_evidence</code></td>
+<td>Extension -&gt; Salesforce</td>
+<td>Read, consumes API</td>
+</tr>
+<tr>
+<td><code>simulate_change</code></td>
+<td>Local change engine</td>
+<td>Low</td>
+</tr>
+<tr>
+<td><code>build_deployment_plan</code></td>
+<td>Local</td>
+<td>Low</td>
+</tr>
+<tr>
+<td><code>validate_deployment</code></td>
+<td>Extension -&gt; Salesforce</td>
+<td>High-cost, no commit</td>
+</tr>
+<tr>
+<td><code>deploy_change</code></td>
+<td>Extension or server connection</td>
+<td>Destructive/high; later only</td>
+</tr>
+</tbody>
+</table>
+<p>Never provide a generic <code>execute_soql</code>, <code>call_rest_url</code>, <code>run_apex</code>, or <code>deploy_xml</code> tool to the model. Generic tools make scope enforcement and review unreliable.</p>
+<h3 id="94-backend-services">9.4 Backend services<a class="headerlink" href="#94-backend-services" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>API gateway</strong> - HTTPS, request-size limits, origin/extension allowlist, rate limits, abuse protection.</li>
+<li><strong>Identity service</strong> - backend account identity separate from the Salesforce browser session; short-lived access tokens and refresh rotation.</li>
+<li><strong>Agent orchestrator</strong> - bounded steps, time, tokens, tool calls, and retries.</li>
+<li><strong>Policy engine</strong> - tenant policy, tool allowlist, argument schema validation, data classification, approval requirements.</li>
+<li><strong>Provider router</strong> - provider abstraction, model allowlist, timeout/cost budget, no provider fallback that changes data residency silently.</li>
+<li><strong>Job/stream service</strong> - resumable run state and server-sent events or WebSocket streaming.</li>
+<li><strong>Audit service</strong> - immutable run, prompt-template version, tool, approval, and result-hash records.</li>
+<li><strong>Tenant database</strong> - encrypted and tenant-partitioned; stores accounts, policies, agent runs, approvals, and compact evidence hashes.</li>
+<li><strong>Optional vector index</strong> - only for explicitly uploaded/sanitized documentation; never index Salesforce tokens or raw record exports.</li>
+<li><strong>Key management</strong> - managed KMS, key rotation, envelope encryption, and separated production credentials.</li>
+</ol>
+<h3 id="95-when-server-side-salesforce-oauth-becomes-necessary">9.5 When server-side Salesforce OAuth becomes necessary<a class="headerlink" href="#95-when-server-side-salesforce-oauth-becomes-necessary" title="Permanent link">&para;</a></h3>
+<p>Add a dedicated Salesforce Connected App and server-side token vault only for:</p>
+<ul>
+<li>scheduled scans while the browser is closed;</li>
+<li>alerts and continuous monitoring;</li>
+<li>multi-user shared workspaces;</li>
+<li>server-side deployment pipelines;</li>
+<li>cross-org automated comparison.</li>
+</ul>
+<p>Requirements:</p>
+<ul>
+<li>Authorization Code with PKCE where applicable;</li>
+<li>least-privilege scopes and read-only connection by default;</li>
+<li>encrypted refresh tokens in a secrets vault, never application logs or the main database in plaintext;</li>
+<li>organization and user binding on every job;</li>
+<li>revocation and disconnect workflow;</li>
+<li>tenant isolation tests;</li>
+<li>per-tool permission enforcement in addition to OAuth scopes;</li>
+<li>an explicit data processing, retention, residency, and deletion policy.</li>
+</ul>
+<h3 id="96-agent-request-lifecycle">9.6 Agent request lifecycle<a class="headerlink" href="#96-agent-request-lifecycle" title="Permanent link">&para;</a></h3>
+<ol>
+<li>User selects a component, finding, incident, or proposed change.</li>
+<li>Extension creates a bounded evidence manifest containing IDs, summaries, freshness, confidence, and limitations.</li>
+<li>Redactor removes secrets, raw state, unsupported fields, and oversized text.</li>
+<li>Backend classifies the request and chooses an agent mode.</li>
+<li>Model may propose an allowlisted tool call.</li>
+<li>Policy engine validates arguments and returns the proposal to the extension.</li>
+<li>Extension shows meaningful consent for sensitive or Salesforce-consuming reads.</li>
+<li>Extension executes through existing services and <code>sfConn</code>.</li>
+<li>Structured results return to the backend with provenance.</li>
+<li>Final answer is validated locally: cited evidence IDs must exist; unsupported claims are separated.</li>
+<li>User can export the answer and evidence; persistence is opt-in.</li>
+</ol>
+<h3 id="97-prompt-injection-and-data-exfiltration-defenses">9.7 Prompt-injection and data-exfiltration defenses<a class="headerlink" href="#97-prompt-injection-and-data-exfiltration-defenses" title="Permanent link">&para;</a></h3>
+<p>Salesforce labels, descriptions, Flow text, Apex comments, documentation, and record values are untrusted input.</p>
+<ul>
+<li>Separate instructions from evidence with a typed JSON envelope.</li>
+<li>Never let retrieved content define tools, policies, URLs, or recipients.</li>
+<li>Validate every tool call against a fixed JSON schema.</li>
+<li>Reject tool arguments containing cross-org identifiers not present in the run context.</li>
+<li>Require evidence citations for confirmed claims.</li>
+<li>Cap traversal depth, result count, context bytes, steps, time, and cost.</li>
+<li>Do not render model HTML or execute model code.</li>
+<li>Red-team indirect prompt injection, malicious metadata names/descriptions, oversized graphs, and cross-tenant retrieval.</li>
+<li>Provide a visible <code>AI-generated</code> label, model/provider, evidence coverage, and unknowns.</li>
+</ul>
+<h3 id="98-ai-evaluation-gates">9.8 AI evaluation gates<a class="headerlink" href="#98-ai-evaluation-gates" title="Permanent link">&para;</a></h3>
+<p>The agent is not production-ready until it passes:</p>
+<ul>
+<li>deterministic answer tests over versioned Salesforce fixtures;</li>
+<li>evidence citation precision and recall targets;</li>
+<li>unsupported-claim rate target;</li>
+<li>permission and tenant-isolation tests;</li>
+<li>prompt-injection and data-exfiltration tests;</li>
+<li>tool-selection and argument-validation tests;</li>
+<li>cancellation, timeout, rate-limit, and provider-outage tests;</li>
+<li>human review for admin, developer, security, and release scenarios;</li>
+<li>cost and latency budgets per mode;</li>
+<li>zero unapproved write operations.</li>
+</ul>
+<h2 id="10-suggested-repository-structure">10. Suggested repository structure<a class="headerlink" href="#10-suggested-repository-structure" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>addon/
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  components/
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    IntelligenceWorkspace.js
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    EvidenceDrawer.js
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    FreshnessBadge.js
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    ScanCoverage.js
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    ChangeProposalPanel.js
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>  shared/
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>    graph-model.js
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>    graph-repository.js
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>    graph-service.js
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>    snapshot-model.js
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>    finding-model.js
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>    change-model.js
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>    impact-service.js
+<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>    collector-registry.js
+<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>    policy-engine.js
+<a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>  collectors/
+<a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>    tooling-dependency-collector.js
+<a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a>    flow-collector.js
+<a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a>    apex-collector.js
+<a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a>    formula-collector.js
+<a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a>    layout-collector.js
+<a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a>    permission-collector.js
+<a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a>    audit-collector.js
+<a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a>  workers/
+<a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a>    intelligence-worker.js
+<a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a>    intelligence-worker-client.js
+<a id="__codelineno-1-29" name="__codelineno-1-29" href="#__codelineno-1-29"></a>  change-intelligence.html
+<a id="__codelineno-1-30" name="__codelineno-1-30" href="#__codelineno-1-30"></a>  change-intelligence.js
+<a id="__codelineno-1-31" name="__codelineno-1-31" href="#__codelineno-1-31"></a>  change-intelligence.css
+<a id="__codelineno-1-32" name="__codelineno-1-32" href="#__codelineno-1-32"></a>tests/
+<a id="__codelineno-1-33" name="__codelineno-1-33" href="#__codelineno-1-33"></a>  unit/
+<a id="__codelineno-1-34" name="__codelineno-1-34" href="#__codelineno-1-34"></a>    graph-service.test.mjs
+<a id="__codelineno-1-35" name="__codelineno-1-35" href="#__codelineno-1-35"></a>    impact-service.test.mjs
+<a id="__codelineno-1-36" name="__codelineno-1-36" href="#__codelineno-1-36"></a>    collector-registry.test.mjs
+<a id="__codelineno-1-37" name="__codelineno-1-37" href="#__codelineno-1-37"></a>    policy-engine.test.mjs
+<a id="__codelineno-1-38" name="__codelineno-1-38" href="#__codelineno-1-38"></a>  e2e/
+<a id="__codelineno-1-39" name="__codelineno-1-39" href="#__codelineno-1-39"></a>    metadata-graph.spec.js
+<a id="__codelineno-1-40" name="__codelineno-1-40" href="#__codelineno-1-40"></a>    change-intelligence.spec.js
+<a id="__codelineno-1-41" name="__codelineno-1-41" href="#__codelineno-1-41"></a>  performance/
+<a id="__codelineno-1-42" name="__codelineno-1-42" href="#__codelineno-1-42"></a>    graph-large-org.test.mjs
+</code></pre></div>
+<p>Existing feature services should migrate incrementally to the graph. Do not rewrite all working pages at once.</p>
+<h2 id="11-definition-of-production-ready">11. Definition of production-ready<a class="headerlink" href="#11-definition-of-production-ready" title="Permanent link">&para;</a></h2>
+<p>A new intelligence feature is production-ready only when:</p>
+<ol>
+<li>Salesforce APIs and required permissions are documented.</li>
+<li>Capability-unavailable and partial-success behavior is tested.</li>
+<li>Every conclusion has evidence, freshness, confidence, and limitations.</li>
+<li>Cache data is bounded, org-scoped, versioned, and clearable.</li>
+<li>Loading is progressive, cancellable, and usable in a large-org fixture.</li>
+<li>Keyboard and screen-reader flows work.</li>
+<li>Raw Salesforce errors remain available without exposing secrets.</li>
+<li>Unit, browser, regression, and performance tests pass.</li>
+<li>Real-org acceptance covers admin and restricted-user sessions.</li>
+<li>Security review covers injection, imports/exports, credentials, cross-org cache isolation, and write confirmation.</li>
+<li>Documentation explains how to use the feature and what it cannot prove.</li>
+<li>No existing Inspector authentication or Salesforce client was duplicated.</li>
+</ol>
+<h2 id="12-recommended-order-and-immediate-next-project">12. Recommended order and immediate next project<a class="headerlink" href="#12-recommended-order-and-immediate-next-project" title="Permanent link">&para;</a></h2>
+<p>Do not begin with the backend agent.</p>
+<p>The immediate next project should be:</p>
+<blockquote>
+<p><strong>Unified Metadata Graph 2.0 + Change Impact Simulator MVP</strong></p>
+</blockquote>
+<p>MVP scope:</p>
+<ul>
+<li>reuse Flow Intelligence, Dependencies Explorer, Permission Analysis, Likely Unused, and Metadata 360 evidence;</li>
+<li>add the graph repository and worker;</li>
+<li>support CustomObject, CustomField, Flow, ApexClass, ApexTrigger, ValidationRule, Layout, FlexiPage, PermissionSet, and Profile;</li>
+<li>show Used By, Depends On, path evidence, freshness, and unknowns;</li>
+<li>simulate deactivate/delete/field-change proposals without mutation;</li>
+<li>generate an impact report, test checklist, and package candidate;</li>
+<li>exclude AI from acceptance criteria.</li>
+</ul>
+<p>This creates the trusted context that later documentation, troubleshooting, deployment, governance, and AI agents all require.</p>
+<h2 id="13-success-measures">13. Success measures<a class="headerlink" href="#13-success-measures" title="Permanent link">&para;</a></h2>
+<p>Measure product value without collecting customer org metadata remotely:</p>
+<ul>
+<li>time from opening the extension to identifying a component's direct consumers;</li>
+<li>percentage of displayed relationships with viewable evidence;</li>
+<li>percentage of scans that complete partially rather than fail entirely;</li>
+<li>cached search and graph interaction latency;</li>
+<li>number of potentially missing package dependencies found before validation;</li>
+<li>number of permission results with complete source traces;</li>
+<li>false-certainty defects (<code>unused</code>, <code>safe</code>, or <code>denied</code> without sufficient evidence) - target zero;</li>
+<li>user-triggered exports and repeat usage, using privacy-preserving local counters unless telemetry is explicitly introduced and consented to;</li>
+<li>agent unsupported-claim and unapproved-write rates - target zero for both before release.</li>
+</ul>
+<h2 id="14-sources-and-platform-constraints">14. Sources and platform constraints<a class="headerlink" href="#14-sources-and-platform-constraints" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://www.sweep.io/">Sweep - agentic metadata layer, dependency mapping, impact analysis, governance, and documentation</a></li>
+<li><a href="https://e.sweep.io/salesforce">Sweep Salesforce metadata analysis overview</a></li>
+<li><a href="https://developer.salesforce.com/docs/platform/api-rest/guide/resources-list.html">Salesforce REST API resource reference</a></li>
+<li><a href="https://developer.salesforce.com/docs/platform/data-models/guide/profiles-and-permissions-management.html">Salesforce profiles and permissions data model</a></li>
+<li><a href="https://resources.docs.salesforce.com/latest/latest/en-us/sfdc/pdf/api_tooling.pdf">Salesforce Tooling API reference</a></li>
+<li><a href="https://developer.salesforce.com/blogs/2025/09/take-a-deep-dive-into-metadata-api-deployments">Salesforce Metadata API deployment lifecycle</a></li>
+<li><a href="https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_project_deploy_validate.html">Salesforce validate-only deployment command and semantics</a></li>
+<li><a href="https://developer.salesforce.com/docs/platform/salesforce-app-limits-cheatsheet/guide/salesforce-app-limits-platform-metadata.html">Salesforce Metadata API limits</a></li>
+<li><a href="https://developer.salesforce.com/blogs/2020/04/a-deep-dive-into-source-tracked-projects">Salesforce source tracking and SourceMember</a></li>
+<li><a href="https://help.salesforce.com/s/articleView?id=admin_monitorsetup.htm&amp;language=en_US&amp;type=5">Salesforce Setup Audit Trail</a></li>
+<li><a href="https://developer.salesforce.com/docs/platform/graphql/guide/query-objectinfo.html">Salesforce GraphQL object metadata</a></li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 2025 <a href="https://github.com/tprouvot" target="_blank" rel="noopener">Thomas Prouvot</a>
+
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/tprouvot" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M202.1 328.7c0 20.9-10.9 55.1-36.7 55.1s-36.7-34.2-36.7-55.1 10.9-55.1 36.7-55.1 36.7 34.2 36.7 55.1M496 278.2c0 31.9-3.2 65.7-17.5 95-37.9 76.6-142.1 74.8-216.7 74.8-75.8 0-186.2 2.7-225.6-74.8-14.6-29-20.2-63.1-20.2-95 0-41.9 13.9-81.5 41.5-113.6-5.2-15.8-7.7-32.4-7.7-48.8 0-21.5 4.9-32.3 14.6-51.8 45.3 0 74.3 9 108.8 36 29-6.9 58.8-10 88.7-10 27 0 54.2 2.9 80.4 9.2 34-26.7 63-35.2 107.8-35.2 9.8 19.5 14.6 30.3 14.6 51.8 0 16.4-2.6 32.7-7.7 48.2 27.5 32.4 39 72.3 39 114.2m-64.3 50.5c0-43.9-26.7-82.6-73.5-82.6-18.9 0-37 3.4-56 6-14.9 2.3-29.8 3.2-45.1 3.2-15.2 0-30.1-.9-45.1-3.2-18.7-2.6-37-6-56-6-46.8 0-73.5 38.7-73.5 82.6 0 87.8 80.4 101.3 150.4 101.3h48.2c70.3 0 150.6-13.4 150.6-101.3m-82.6-55.1c-25.8 0-36.7 34.2-36.7 55.1s10.9 55.1 36.7 55.1 36.7-34.2 36.7-55.1-10.9-55.1-36.7-55.1"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://www.linkedin.com/in/thomasprouvot/" target="_blank" rel="noopener" title="www.linkedin.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3M135.4 416H69V202.2h66.5V416zM102.2 96a38.5 38.5 0 1 1 0 77 38.5 38.5 0 1 1 0-77m282.1 320h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9z"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.instant", "navigation.path", "navigation.top", "search.suggest", "search.highlight", "content.tabs.link", "content.code.annotation", "content.code.copy"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="https://unpkg.com/mermaid@10.6.1/dist/mermaid.min.js"></script>
+      
+        <script src="../../javascripts/mermaid-config.js"></script>
+      
+    
+  </body>
+</html>
