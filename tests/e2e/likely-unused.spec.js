@@ -7,8 +7,7 @@ test.describe("Likely Unused Metadata", () => {
   const {mockHost, mockToken, apiVersion} = TEST_CONSTANTS;
   let failRefresh;
   let inventoryRequests;
-  let aiRequests;
-  let aiEvidenceContext;
+  let inventoryDelayMs;
 
   const records = {
     CustomObject: [{
@@ -53,8 +52,7 @@ test.describe("Likely Unused Metadata", () => {
   test.beforeEach(async ({context}) => {
     failRefresh = false;
     inventoryRequests = 0;
-    aiRequests = 0;
-    aiEvidenceContext = null;
+    inventoryDelayMs = 0;
     records.ApexClass[0].Name = "OrderService";
     await injectSessionData(context, {host: mockHost, token: mockToken, version: apiVersion});
     await context.route("**/*", async route => {
@@ -65,24 +63,11 @@ test.describe("Likely Unused Metadata", () => {
         await route.continue();
         return;
       }
-      if (url.includes("/einstein/prompt-templates/ContextualExplain/generations")) {
-        aiRequests += 1;
-        const body = request.postDataJSON();
-        aiEvidenceContext = JSON.parse(body.inputParams.valueMap["Input:EvidenceContext"].value);
-        const evidenceId = aiEvidenceContext.verifiedStructuredEvidence.evidence[0].id;
-        await fulfillSuccess(route, {requestId: "unused-ai-1",
-          generations: [{text: `<contextualExplain>${JSON.stringify({
-            answer: "The field is referenced by a verified Flow dependency.",
-            confirmed: [{statement: "A Flow dependency references this field.", evidenceIds: [evidenceId]}],
-            inferred: [],
-            unknown: ["Runtime and external usage remain unknown."]
-          })}</contextualExplain>`}]});
-        return;
-      }
       if (url.includes("/query/") && !url.includes("/tooling/")) {
         const query = decodeURIComponent((url.split("q=")[1] || "").split("&")[0]);
         if (/FROM FlowDefinitionView\b/i.test(query)) {
           inventoryRequests += 1;
+          if (inventoryDelayMs) await new Promise(resolve => setTimeout(resolve, inventoryDelayMs));
           if (failRefresh) {
             await route.fulfill({status: 503,
               contentType: "application/json",
@@ -99,6 +84,7 @@ test.describe("Likely Unused Metadata", () => {
           .find(name => new RegExp(`FROM ${name}\\b`, "i").test(query));
         if (type) {
           inventoryRequests += 1;
+          if (inventoryDelayMs) await new Promise(resolve => setTimeout(resolve, inventoryDelayMs));
           if (failRefresh && !/\bWHERE\b/i.test(query)) {
             await route.fulfill({status: 503,
               contentType: "application/json",
@@ -126,67 +112,100 @@ test.describe("Likely Unused Metadata", () => {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`chrome-extension://${extensionId}/likely-unused.html?host=${mockHost}`);
-    await expect(page.getByRole("heading", {name: "Likely Unused Metadata", exact: true})).toBeVisible();
+    await expect(page.locator(".sfir-header__title")).toContainText("Likely Unused Metadata");
     await expect(page.getByText(`${expectedCount} matching components`, {exact: false})).toBeVisible();
+    await expect(page.locator(".likely-unused__detail")).toHaveCount(0);
     return errors;
   }
 
   test("loads seven live metadata types and renders explainable classifications", async ({page, extensionId}) => {
     const errors = await openPage(page, extensionId);
+    await expect(page.getByRole("heading", {name: "Meta-Data Insights", exact: true})).toBeVisible();
+    await expect(page.getByText("Total Metadata", {exact: true})).toBeVisible();
+    await expect(page.getByText("7 discovered", {exact: true})).toBeVisible();
     await expect(page.getByText("Account.Legacy__c", {exact: true}).first()).toBeVisible();
     await page.getByText("Account.Legacy__c", {exact: true}).first().click();
     await expect(page.locator(".likely-unused__detail .likely-unused__badge")).toHaveText("Referenced");
+    await expect(page.locator(".likely-unused__detail-grid .likely-unused__fact > span"))
+      .toHaveText(["Type", "Confidence", "Status", "Object", "Package state"]);
+    await expect(page.getByRole("heading", {name: "Limitations", exact: true})).toHaveCount(0);
+    await expect(page.getByText("No incoming reference was detected in the evaluated evidence, but important evidence remains unavailable.", {exact: true})).toHaveCount(0);
     await expect(page.getByText("Flow: Order_Flow", {exact: true})).toBeVisible();
     await expect(page.getByText("Salesforce inventory: Custom Fields", {exact: true})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Evidence coverage", exact: true})).toBeVisible();
     await expect(page.locator(".likely-unused__evidence-counts").getByText("1", {exact: true}).first()).toBeVisible();
     await expect(page.getByText("External integration usage", {exact: true})).toBeVisible();
     await expect(page.getByText("Runtime usage", {exact: true})).toBeVisible();
-    await expect(page.getByRole("button", {name: "Explain Finding"})).toBeEnabled();
-    await page.getByRole("button", {name: "Explain Finding"}).click();
-    await expect(page.getByText("Contextual AI Explain", {exact: true})).toBeVisible();
-    await expect(page.getByText(/Runtime usage/, {exact: false}).first()).toBeVisible();
-    await expect(page.getByText(/Only the context shown below is sent to Salesforce AI/, {exact: false})).toBeVisible();
-    const aiPanel = page.locator(".contextual-ai__panel");
-    await aiPanel.getByRole("button", {name: "Explain", exact: true}).click();
-    await expect(aiPanel).toContainText("The field is referenced by a verified Flow dependency.");
-    expect(aiRequests).toBe(1);
-    expect(JSON.stringify(aiEvidenceContext)).not.toContain(mockToken);
-    await expect(page.getByRole("button", {name: "Deep Analysis"})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Deep Analysis"})).toHaveCount(0);
+    await expect(page.getByRole("link", {name: "Open in Salesforce"})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: "Copy Evidence"})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: "Explain Finding"})).toHaveCount(0);
+    const impact = page.locator(".likely-unused__impact");
+    await expect(impact.getByRole("link", {name: "Analyze Impact"}))
+      .toHaveAttribute("href", /dependencies-explorer\.html/);
     expect(inventoryRequests).toBeGreaterThanOrEqual(7);
     expect(errors).toEqual([]);
+  });
+
+  test("shows only a clean spinner while the initial analysis loads", async ({page, extensionId}) => {
+    inventoryDelayMs = 300;
+    await page.goto(`chrome-extension://${extensionId}/likely-unused.html?host=${mockHost}`);
+    await expect(page.locator(".likely-unused__loading .slds-spinner")).toBeVisible();
+    await expect(page.locator(".likely-unused__progress")).toHaveCount(0);
+    await expect(page.getByText("Saving the completed analysis locally...", {exact: true})).toHaveCount(0);
+    await expect(page.getByText("7 matching components", {exact: false})).toBeVisible();
   });
 
   test("search and filters operate locally without new Salesforce requests", async ({page, extensionId}) => {
     await openPage(page, extensionId);
     const initialRequests = inventoryRequests;
+    await expect(page.locator(".likely-unused__filters")).toHaveCSS("position", "sticky");
     const typeFilter = page.locator(".likely-unused__field").filter({hasText: "Type"}).locator("select");
+    const statusFilter = page.locator(".likely-unused__field").filter({hasText: "Status"}).locator("select");
+    const classificationFilter = page.locator(".likely-unused__field").filter({hasText: "Classification"}).locator("select");
+    const insights = page.locator(".likely-unused__source-status");
+    const totalMetadata = insights.locator(".likely-unused__source-item").filter({hasText: "Total Metadata"});
+    const customFieldMetadata = insights.locator(".likely-unused__source-item").filter({hasText: "Custom Field"});
+    const nativeDependencies = insights.locator(".likely-unused__source-item").filter({hasText: "Native Dependencies"});
+    await expect(statusFilter.locator("option")).toHaveText(["All", "Active", "Inactive"]);
+    await expect(classificationFilter.locator("option")).toHaveText(["All", "Used", "Unused"]);
     await typeFilter.selectOption("CustomObject");
     await expect(page.getByText("Invoice", {exact: true}).first()).toBeVisible();
     await expect(page.getByText("1 matching components", {exact: false})).toBeVisible();
+    await expect(totalMetadata).toContainText("1 discovered");
+    await expect(customFieldMetadata).toContainText("0 discovered");
+    await expect(nativeDependencies).toContainText("0 relationships");
     await typeFilter.selectOption("All");
     await page.getByPlaceholder("Search metadata...").fill("legacy check");
+    const suggestions = page.getByRole("listbox", {name: "Metadata suggestions"});
+    await expect(suggestions).toBeVisible();
+    await expect(suggestions.getByRole("option", {name: /Legacy Check/})).toBeVisible();
     await expect(page.getByText("1 matching components", {exact: false})).toBeVisible();
-    await expect(page.getByText("Account.Legacy Check", {exact: true}).first()).toBeVisible();
+    await expect(totalMetadata).toContainText("1 discovered");
+    await expect(nativeDependencies).toContainText("0 relationships");
     expect(inventoryRequests).toBe(initialRequests);
-    await page.locator(".likely-unused__field").filter({hasText: "Classification"}).locator("select").selectOption("Referenced");
+    await suggestions.getByRole("option", {name: /Legacy Check/}).click();
+    await expect(page.locator(".likely-unused__detail")).toContainText("Account.Legacy Check");
+    await classificationFilter.selectOption("Used");
     await expect(page.getByText("No candidates match the current filters.")).toBeVisible();
+    await expect(totalMetadata).toContainText("0 discovered");
   });
 
-  test("deep analysis strengthens only an inspected inactive candidate and exposes impact", async ({page, extensionId}) => {
+  test("candidate selection runs deep analysis automatically and exposes impact", async ({page, extensionId}) => {
     await openPage(page, extensionId);
     await page.getByPlaceholder("Search metadata...").fill("legacy check");
     await page.getByText("Account.Legacy Check", {exact: true}).first().click();
-    await page.getByRole("button", {name: "Deep Analysis"}).click();
     await expect(page.locator(".likely-unused__detail .likely-unused__badge")).toHaveText("Likely Unused");
-    await expect(page.getByText("Used by: 0 · Depends on: 1", {exact: true})).toBeVisible();
-    await expect(page.getByRole("link", {name: "Analyze Impact"})).toHaveAttribute("href", /dependencies-explorer\.html/);
+    const impact = page.locator(".likely-unused__impact");
+    await expect(impact.locator(".likely-unused__impact-metric").filter({hasText: "Used by"})).toContainText("0");
+    await expect(impact.locator(".likely-unused__impact-metric").filter({hasText: "Depends on"})).toContainText("1");
+    await expect(impact.getByRole("link", {name: "Analyze Impact"})).toHaveAttribute("href", /dependencies-explorer\.html/);
   });
 
   test("failed refresh preserves the previous successful analysis", async ({page, extensionId}) => {
     await openPage(page, extensionId);
     failRefresh = true;
-    await page.getByRole("button", {name: "Refresh Analysis"}).click();
+    await page.getByRole("button", {name: "Refresh data"}).click();
     await expect(page.getByText("Refresh failed; the previous successful analysis is preserved.", {exact: false})).toBeVisible();
     await expect(page.getByText("7 matching components", {exact: false})).toBeVisible();
   });

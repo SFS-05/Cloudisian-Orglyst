@@ -2,15 +2,13 @@
 import {sfConn, apiVersion} from "./inspector.js";
 import {
   SalesforceCapabilityLayer, UnusedMetadataService, UNUSED_MODES,
-  UNUSED_CLASSIFICATIONS, UNUSED_SUPPORTED_TYPES, summarizeUnusedResults,
+  UNUSED_CLASSIFICATIONS, UNUSED_SUPPORTED_TYPES,
   CacheStore, MemoryStorage, NativeIDBStore, IntelligenceRepository,
-  DEFAULT_INTELLIGENCE_STORES, toDebugString, buildLikelyUnusedAIContext,
-  buildAIRequestEnvelope
+  DEFAULT_INTELLIGENCE_STORES, toDebugString
 } from "./shared/index.js";
 import {PageHeader} from "./components/PageHeader.js";
-import {copyToClipboard, UserInfoModel} from "./utils.js";
-import ContextualAiPanel from "./components/ContextualAiPanel.js";
-import {createContextualAIProvider, contextualAIOptionsUrl} from "./contextual-ai.js";
+import {Spinner} from "./components/Spinner.js";
+import {UserInfoModel} from "./utils.js";
 
 const h = React.createElement;
 const params = new URLSearchParams(location.search);
@@ -19,7 +17,6 @@ const orgName = sfHost?.split(".")[0]?.toUpperCase() || "";
 const PAGE_SIZE = 200;
 
 function cssValue(value) { return String(value || "").replaceAll(" ", "-"); }
-function dateTime(value) { return value ? new Date(value).toLocaleString() : "Unavailable"; }
 function normalized(value) { return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase(); }
 function displayType(type) { return String(type || "").replace(/([a-z])([A-Z])/g, "$1 $2"); }
 function evidenceTitle(item) {
@@ -31,33 +28,6 @@ function resultSearchText(result) {
   const component = result.candidate.component;
   return normalized([component.label, component.apiName, component.qualifiedName, component.type,
     result.classification, result.confidence].join(" "));
-}
-
-function salesforceLink(candidate) {
-  if (!sfHost) return null;
-  const base = `https://${sfHost}`;
-  const id = candidate.component.id;
-  const type = candidate.component.type;
-  if (type === "Flow") return `${base}/lightning/setup/Flows/home`;
-  if (type === "CustomObject") {
-    return `${base}/lightning/setup/ObjectManager/${encodeURIComponent(candidate.component.qualifiedName)}/Details/view`;
-  }
-  if (type === "ApexClass" && id) return `${base}/lightning/setup/ApexClasses/page?address=${encodeURIComponent(`/${id}`)}`;
-  if (type === "ApexTrigger" && id) return `${base}/lightning/setup/ApexTriggers/page?address=${encodeURIComponent(`/${id}`)}`;
-  if (type === "CustomField") {
-    const object = candidate.parentObject;
-    return object && id ? `${base}/lightning/setup/ObjectManager/${encodeURIComponent(object)}/FieldsAndRelationships/${id}/view`
-      : `${base}/lightning/setup/ObjectManager/home`;
-  }
-  if (type === "ValidationRule") {
-    return candidate.parentObject ? `${base}/lightning/setup/ObjectManager/${encodeURIComponent(candidate.parentObject)}/ValidationRules/view`
-      : `${base}/lightning/setup/ObjectManager/home`;
-  }
-  if (type === "Layout") {
-    return candidate.parentObject ? `${base}/lightning/setup/ObjectManager/${encodeURIComponent(candidate.parentObject)}/PageLayouts/view`
-      : `${base}/lightning/setup/ObjectManager/home`;
-  }
-  return null;
 }
 
 function dependenciesLink(candidate) {
@@ -85,25 +55,18 @@ class App extends React.Component {
       confidence: "All",
       evidence: "All",
       search: "",
+      searchOpen: false,
+      searchActiveIndex: -1,
       shown: PAGE_SIZE,
-      userInfoLoading: false,
-      copyState: "",
-      aiOpen: false,
-      aiContext: null,
-      aiQuestion: "",
-      aiResponse: null,
-      aiError: null,
-      aiGenerating: false
+      userInfoLoading: false
     };
     this.userInfoModel = null;
-    this.aiProvider = null;
-    this.aiController = null;
     this.controller = null;
     this.mounted = false;
   }
 
   componentDidMount() { this.mounted = true; this.initialize(); }
-  componentWillUnmount() { this.mounted = false; this.controller?.abort(); this.aiController?.abort(); }
+  componentWillUnmount() { this.mounted = false; this.controller?.abort(); }
 
   trackUserInfo = promise => {
     if (this.mounted) this.setState({userInfoLoading: true});
@@ -122,7 +85,6 @@ class App extends React.Component {
       await capabilities.getSession(sfHost);
       if (!this.mounted) return;
       this.userInfoModel = new UserInfoModel(this.trackUserInfo);
-      this.aiProvider = createContextualAIProvider(sfHost);
       let repository = null;
       try {
         const store = new NativeIDBStore({name: "sfir_intelligence", version: 1, stores: DEFAULT_INTELLIGENCE_STORES});
@@ -157,7 +119,7 @@ class App extends React.Component {
       });
       if (!this.mounted) return;
       const selectedKey = next.results.some(item => item.componentKey === this.state.selectedKey)
-        ? this.state.selectedKey : next.results[0]?.componentKey || null;
+        ? this.state.selectedKey : null;
       this.setState({report: next,
         selectedKey,
         loading: false,
@@ -173,8 +135,6 @@ class App extends React.Component {
     }
   };
 
-  setMode = mode => this.setState({mode}, () => this.runScan(false));
-
   selected() {
     return this.state.report?.results.find(item => item.componentKey === this.state.selectedKey) || null;
   }
@@ -183,19 +143,32 @@ class App extends React.Component {
     const selected = this.selected();
     if (!selected) return;
     this.controller?.abort();
-    this.controller = new AbortController();
+    const controller = new AbortController();
+    this.controller = controller;
     this.setState({deepLoading: true, refreshError: null, progress: null});
     try {
       const deep = await this.state.service.deepAnalyze(selected, {
-        signal: this.controller.signal,
-        onProgress: progress => this.mounted && this.setState({progress})
+        signal: controller.signal,
+        onProgress: progress => this.mounted && this.controller === controller && this.setState({progress})
       });
-      if (!this.mounted) return;
+      if (!this.mounted || this.controller !== controller) return;
       const results = this.state.report.results.map(item => item.componentKey === deep.componentKey ? deep : item);
       this.setState({report: {...this.state.report, results}, deepLoading: false, progress: null});
     } catch (error) {
-      if (this.mounted) this.setState({deepLoading: false, refreshError: error, progress: null});
+      if (!this.mounted || this.controller !== controller) return;
+      const refreshError = error?.category === "cancelled" ? null : error;
+      this.setState({deepLoading: false, refreshError, progress: null});
     }
+  };
+
+  selectCandidate = (result, nextState = {}) => {
+    const alreadyLoading = this.state.selectedKey === result.componentKey && this.state.deepLoading;
+    this.setState({...nextState, selectedKey: result.componentKey}, () => {
+      const selected = this.selected();
+      if (!alreadyLoading && selected?.componentKey === result.componentKey && selected.mode !== UNUSED_MODES.DEEP) {
+        this.deepAnalyze();
+      }
+    });
   };
 
   filteredResults() {
@@ -203,7 +176,10 @@ class App extends React.Component {
     return (report?.results || []).filter(result => {
       if (type !== "All" && result.candidate.component.type !== type) return false;
       if (status !== "All" && result.candidate.status !== status) return false;
-      if (classification !== "All" && result.classification !== classification) return false;
+      if (classification === "Used"
+        && ![UNUSED_CLASSIFICATIONS.REFERENCED, UNUSED_CLASSIFICATIONS.LIKELY_USED].includes(result.classification)) return false;
+      if (classification === "Unused"
+        && ![UNUSED_CLASSIFICATIONS.POSSIBLY_UNUSED, UNUSED_CLASSIFICATIONS.LIKELY_UNUSED].includes(result.classification)) return false;
       if (confidence !== "All" && result.confidence !== confidence) return false;
       if (evidence === "Referenced" && !result.impact.usedBy.length) return false;
       if (evidence === "No detected references" && result.impact.usedBy.length) return false;
@@ -212,56 +188,50 @@ class App extends React.Component {
     });
   }
 
-  copyEvidence = async () => {
-    const result = this.selected();
-    if (!result) return;
-    const payload = {
-      component: result.candidate.component.qualifiedName,
-      type: result.candidate.component.type,
-      classification: result.classification,
-      confidence: result.confidence,
-      reason: result.reason,
-      analyzedAt: new Date(result.analyzedAt).toISOString(),
-      evidence: result.evidence.map(item => ({source: item.source, type: item.sourceType, payload: item.payload, limitations: item.limitations})),
-      missingEvidence: result.missingEvidence,
-      limitations: result.limitations
-    };
-    await copyToClipboard(JSON.stringify(payload, null, 2));
-    this.setState({copyState: "Copied"});
-    setTimeout(() => this.mounted && this.setState({copyState: ""}), 1500);
+  applySearch = event => {
+    event?.preventDefault();
+    this.setState({
+      selectedKey: null,
+      searchOpen: Boolean(normalized(this.state.search)),
+      searchActiveIndex: -1,
+      shown: PAGE_SIZE
+    });
   };
 
-  openAI = () => {
-    const selected = this.selected();
-    if (!selected) return;
-    const aiContext = buildLikelyUnusedAIContext(selected);
-    this.setState({aiOpen: true,
-      aiContext,
-      aiQuestion: "Why is this component classified this way, and what evidence is missing?",
-      aiResponse: null,
-      aiError: null});
+  searchSuggestions() {
+    return normalized(this.state.search) ? this.filteredResults().slice(0, 10) : [];
+  }
+
+  selectSearchSuggestion = result => {
+    const component = result.candidate.component;
+    this.selectCandidate(result, {
+      search: component.qualifiedName || component.apiName || component.label,
+      searchOpen: false,
+      searchActiveIndex: -1,
+      shown: PAGE_SIZE
+    });
   };
 
-  closeAI = () => {
-    if (!this.state.aiGenerating) this.setState({aiOpen: false});
-  };
-
-  cancelAI = () => this.aiController?.abort();
-
-  explainAI = async () => {
-    const {aiContext, aiQuestion, aiGenerating} = this.state;
-    if (!this.aiProvider || !aiContext || !aiQuestion.trim() || aiGenerating) return;
-    this.aiController?.abort();
-    this.aiController = new AbortController();
-    this.setState({aiGenerating: true, aiError: null});
-    try {
-      const envelope = buildAIRequestEnvelope(aiContext, aiQuestion);
-      const aiResponse = await this.aiProvider.explain({context: aiContext,
-        envelope,
-        signal: this.aiController.signal});
-      if (this.mounted) this.setState({aiResponse, aiGenerating: false, aiError: null});
-    } catch (aiError) {
-      if (this.mounted) this.setState({aiGenerating: false, aiError});
+  handleSearchKeyDown = event => {
+    const suggestions = this.searchSuggestions();
+    if (event.key === "ArrowDown" && suggestions.length) {
+      event.preventDefault();
+      this.setState({
+        searchOpen: true,
+        searchActiveIndex: Math.min(this.state.searchActiveIndex + 1, suggestions.length - 1)
+      });
+    } else if (event.key === "ArrowUp" && suggestions.length) {
+      event.preventDefault();
+      this.setState({
+        searchOpen: true,
+        searchActiveIndex: Math.max(this.state.searchActiveIndex - 1, 0)
+      });
+    } else if (event.key === "Enter" && this.state.searchOpen && this.state.searchActiveIndex >= 0) {
+      event.preventDefault();
+      this.selectSearchSuggestion(suggestions[this.state.searchActiveIndex]);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      this.setState({searchOpen: false, searchActiveIndex: -1});
     }
   };
 
@@ -278,37 +248,80 @@ class App extends React.Component {
   renderFilters() {
     const field = (label, control) => h("div", {className: "likely-unused__field"}, h("label", null, label), control);
     const select = (value, values, onChange) => h("select", {value, onChange}, values.map(item => h("option", {key: item, value: item}, displayType(item))));
-    const statuses = [...new Set((this.state.report?.results || []).map(item => item.candidate.status))].sort();
+    const setFilter = key => event => this.setState({[key]: event.target.value,
+      selectedKey: null,
+      searchOpen: false,
+      searchActiveIndex: -1,
+      shown: PAGE_SIZE});
+    const statuses = [...new Set((this.state.report?.results || []).map(item => item.candidate.status))]
+      .filter(status => normalized(status) !== "unavailable")
+      .sort();
+    const suggestions = this.searchSuggestions();
+    const suggestionListId = "likely-unused-search-suggestions";
     return h("section", {className: "likely-unused__card likely-unused__filters", "aria-label": "Analysis filters"},
-      field("Type", select(this.state.type, ["All", ...UNUSED_SUPPORTED_TYPES], event => this.setState({type: event.target.value, shown: PAGE_SIZE}))),
-      field("Status", select(this.state.status, ["All", ...statuses], event => this.setState({status: event.target.value, shown: PAGE_SIZE}))),
-      field("Classification", select(this.state.classification, ["All", ...Object.values(UNUSED_CLASSIFICATIONS)], event => this.setState({classification: event.target.value, shown: PAGE_SIZE}))),
-      field("Confidence", select(this.state.confidence, ["All", "high", "medium", "low"], event => this.setState({confidence: event.target.value, shown: PAGE_SIZE}))),
-      field("Evidence", select(this.state.evidence, ["All", "Referenced", "No detected references", "Missing source"], event => this.setState({evidence: event.target.value, shown: PAGE_SIZE}))),
-      field("Search", h("input", {type: "search", value: this.state.search, placeholder: "Search metadata...", onChange: event => this.setState({search: event.target.value, shown: PAGE_SIZE})}))
+      field("Type", select(this.state.type, ["All", ...UNUSED_SUPPORTED_TYPES], setFilter("type"))),
+      field("Status", select(this.state.status, ["All", ...statuses], setFilter("status"))),
+      field("Classification", select(this.state.classification, ["All", "Used", "Unused"], setFilter("classification"))),
+      field("Confidence", select(this.state.confidence, ["All", "high", "medium", "low"], setFilter("confidence"))),
+      field("Evidence", select(this.state.evidence, ["All", "Referenced", "No detected references", "Missing source"], setFilter("evidence"))),
+      field("Search", h("form", {className: "likely-unused__search-controls", onSubmit: this.applySearch},
+        h("div", {className: "likely-unused__search-input"},
+          h("input", {type: "search", value: this.state.search, placeholder: "Search metadata...",
+            role: "combobox",
+            "aria-autocomplete": "list",
+            "aria-expanded": this.state.searchOpen,
+            "aria-controls": suggestionListId,
+            "aria-activedescendant": this.state.searchActiveIndex >= 0
+              ? `likely-unused-search-option-${this.state.searchActiveIndex}` : undefined,
+            onFocus: () => {
+              if (normalized(this.state.search)) this.setState({searchOpen: true});
+            },
+            onBlur: () => this.setState({searchOpen: false, searchActiveIndex: -1}),
+            onKeyDown: this.handleSearchKeyDown,
+            onChange: event => this.setState({search: event.target.value,
+              selectedKey: null,
+              searchOpen: Boolean(normalized(event.target.value)),
+              searchActiveIndex: -1,
+              shown: PAGE_SIZE})}),
+          this.state.searchOpen ? h("div", {id: suggestionListId,
+            className: "likely-unused__suggestions",
+            role: "listbox",
+            "aria-label": "Metadata suggestions"},
+          suggestions.length ? suggestions.map((result, index) => {
+            const component = result.candidate.component;
+            return h("button", {type: "button",
+              id: `likely-unused-search-option-${index}`,
+              key: result.componentKey,
+              className: `likely-unused__suggestion ${index === this.state.searchActiveIndex ? "is-active" : ""}`,
+              role: "option",
+              "aria-selected": index === this.state.searchActiveIndex,
+              onMouseDown: event => event.preventDefault(),
+              onMouseEnter: () => this.setState({searchActiveIndex: index}),
+              onClick: () => this.selectSearchSuggestion(result)},
+            h("strong", null, component.label || component.apiName),
+            h("span", null, `${component.qualifiedName || component.apiName} · ${displayType(component.type)}`));
+          }) : h("div", {className: "likely-unused__suggestion-empty"}, "No matching metadata")) : null),
+        h("button", {type: "submit", className: "likely-unused__icon-button", title: "Find metadata", "aria-label": "Find metadata"},
+          h("svg", {className: "slds-icon slds-icon_x-small", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#search"}))),
+        h("button", {type: "button", className: "likely-unused__icon-button", title: "Refresh data", "aria-label": "Refresh data", disabled: this.state.loading, onClick: () => this.runScan(true)},
+          h("svg", {className: "slds-icon slds-icon_x-small", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#refresh"})))))
     );
-  }
-
-  renderSummary() {
-    const summary = summarizeUnusedResults(this.state.report?.results || []);
-    const items = [
-      ["Analyzed", summary.analyzed], ["Likely Unused", summary[UNUSED_CLASSIFICATIONS.LIKELY_UNUSED]],
-      ["Possibly Unused", summary[UNUSED_CLASSIFICATIONS.POSSIBLY_UNUSED]],
-      ["Referenced", summary[UNUSED_CLASSIFICATIONS.REFERENCED]],
-      ["Likely Used", summary[UNUSED_CLASSIFICATIONS.LIKELY_USED]],
-      ["Insufficient Evidence", summary[UNUSED_CLASSIFICATIONS.INSUFFICIENT_EVIDENCE]]
-    ];
-    return h("section", {className: "likely-unused__card likely-unused__summary", "aria-label": "Analysis summary"},
-      items.map(([label, count]) => h("div", {className: "likely-unused__metric", key: label}, h("span", null, label), h("strong", null, count || 0))));
   }
 
   renderSourceStatus() {
     const report = this.state.report;
-    const states = UNUSED_SUPPORTED_TYPES.map(type => ({type, ...(report.sourceStates?.[type] || {state: "unavailable", count: 0})}));
-    return h("section", {className: "likely-unused__card likely-unused__source-status", "aria-label": "Evidence source status"},
-      h("div", null, h("h2", null, "Salesforce evidence coverage"),
-        h("p", {className: "likely-unused__muted"}, "Unavailable sources reduce confidence and never count as zero usage.")),
+    const filtered = this.filteredResults();
+    const states = UNUSED_SUPPORTED_TYPES.map(type => {
+      const source = report.sourceStates?.[type] || {state: "unavailable"};
+      return {...source, type, count: filtered.filter(result => result.candidate.component.type === type).length};
+    });
+    const nativeDependencies = filtered.reduce((total, result) => total + (result.evidenceCounts?.nativeDependencies || 0), 0);
+    return h("section", {className: "likely-unused__card likely-unused__source-status", "aria-label": "Metadata insights"},
+      h("h2", null, "Meta-Data Insights"),
       h("div", {className: "likely-unused__source-grid"},
+        h("div", {className: "likely-unused__source-item"},
+          h("strong", null, "Total Metadata"),
+          h("span", null, `${filtered.length} discovered`)),
         states.map(item => h("div", {className: "likely-unused__source-item", key: item.type},
           h("strong", null, displayType(item.type)),
           h("span", null, item.state === "available" ? `${item.count} discovered` : "Unavailable"),
@@ -316,10 +329,8 @@ class App extends React.Component {
         h("div", {className: "likely-unused__source-item"},
           h("strong", null, "Native Dependencies"),
           h("span", null, report.dependencyState?.state === "available"
-            ? `${report.dependencyState.count} relationships` : "Unavailable"),
-          report.dependencyState?.error ? h("small", null, report.dependencyState.error.message) : null)),
-      h("p", {className: "likely-unused__muted likely-unused__history"},
-        `Snapshot comparison: ${report.comparison?.added?.length || 0} added · ${report.comparison?.removed?.length || 0} removed since the previous local observation.`)
+            ? `${nativeDependencies} relationships` : "Unavailable"),
+          report.dependencyState?.error ? h("small", null, report.dependencyState.error.message) : null))
     );
   }
 
@@ -334,7 +345,7 @@ class App extends React.Component {
         return h("button", {type: "button",
           key: result.componentKey,
           className: `likely-unused__result ${this.state.selectedKey === result.componentKey ? "is-selected" : ""}`,
-          onClick: () => this.setState({selectedKey: result.componentKey})},
+          onClick: () => this.selectCandidate(result)},
         h("span", {className: "likely-unused__result-name"}, h("strong", null, component.label || component.apiName),
           h("span", null, `${component.apiName} · ${displayType(component.type)}`)),
         h("span", {className: "likely-unused__result-meta"},
@@ -351,7 +362,6 @@ class App extends React.Component {
     if (!result) return h("div", {className: "likely-unused__detail likely-unused__empty"}, "Select a candidate to inspect its evidence.");
     const candidate = result.candidate;
     const component = candidate.component;
-    const link = salesforceLink(candidate);
     const evidence = result.evidence.filter(item => item.sourceType !== "aggregate"
       || item.payload?.incomingReferences
       || item.payload?.available === false
@@ -363,10 +373,8 @@ class App extends React.Component {
         h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification)),
       h("div", {className: "likely-unused__detail-grid"},
         [["Type", displayType(component.type)], ["Confidence", displayType(result.confidence)], ["Status", candidate.status],
-          ["Object", candidate.parentObject || "Not applicable"], ["Package state", candidate.packageState],
-          ["Analysis", displayType(result.mode)], ["Analyzed", dateTime(result.analyzedAt)], ["Freshness", result.freshness]]
+          ["Object", candidate.parentObject || "Not applicable"], ["Package state", candidate.packageState]]
           .map(([label, value]) => h("div", {className: "likely-unused__fact", key: label}, h("span", null, label), h("strong", null, value)))),
-      h("p", null, result.reason),
       h("section", {className: "likely-unused__section"}, h("h3", null, "Evidence coverage"),
         h("div", {className: "likely-unused__evidence-counts"}, [
           ["Native dependencies", result.evidenceCounts.nativeDependencies],
@@ -375,33 +383,35 @@ class App extends React.Component {
           ["Validation references", result.evidenceCounts.validationReferences],
           ["Layout references", result.evidenceCounts.layoutReferences]
         ].map(([label, count]) => h("div", {key: label}, h("span", null, label), h("strong", null, count))))),
-      h("div", {className: "likely-unused__actions", style: {marginTop: ".8rem"}},
-        h("button", {type: "button", className: "slds-button slds-button_brand", disabled: this.state.deepLoading, onClick: this.deepAnalyze}, this.state.deepLoading ? "Analyzing..." : "Deep Analysis"),
-        h("a", {className: "slds-button slds-button_neutral", href: dependenciesLink(candidate), target: "_blank", rel: "noopener noreferrer"}, "Analyze Impact"),
-        link ? h("a", {className: "slds-button slds-button_neutral", href: link, target: "_blank", rel: "noopener noreferrer"}, "Open in Salesforce") : null,
-        h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copyEvidence}, this.state.copyState || "Copy Evidence"),
-        h("button", {
-          type: "button",
-          className: "slds-button slds-button_neutral",
-          onClick: this.openAI,
-          title: "Explain this evidence-backed finding with Salesforce AI"
-        }, "Explain Finding")),
       h("section", {className: "likely-unused__section"}, h("h3", null, "Evidence"),
         h("ul", {className: "likely-unused__evidence"}, evidence.length ? evidence.map(item => h("li", {key: item.id},
           h("strong", null, evidenceTitle(item)),
           h("small", null, `Source: ${item.source || "Unavailable"}`))) : h("li", null, "No positive references were detected in the evaluated sources."))),
-      h("section", {className: "likely-unused__section"}, h("h3", null, "Impact"),
-        h("p", null, `Used by: ${result.impact.usedBy.length} · Depends on: ${result.impact.dependsOn.length}`),
-        result.impact.incomplete ? h("p", {className: "likely-unused__muted"}, "Impact analysis is incomplete because one or more static, runtime, or external sources are unavailable.") : null),
+      h("section", {className: "likely-unused__section likely-unused__impact", "aria-busy": this.state.deepLoading},
+        h("div", {className: "likely-unused__impact-heading"},
+          h("h3", null, "Impact"),
+          h("a", {className: "slds-button slds-button_neutral likely-unused__impact-action",
+            href: dependenciesLink(candidate), target: "_blank", rel: "noopener noreferrer"},
+          h("svg", {className: "slds-button__icon slds-button__icon_left", "aria-hidden": "true"},
+            h("use", {xlinkHref: "symbols.svg#link"})),
+          "Analyze Impact")),
+        h("div", {className: "likely-unused__impact-grid"}, [
+          ["Used by", result.impact.usedBy.length],
+          ["Depends on", result.impact.dependsOn.length]
+        ].map(([label, count]) => h("div", {className: "likely-unused__impact-metric", key: label},
+          h("span", null, label), h("strong", null, count)))),
+        this.state.deepLoading
+          ? h("p", {className: "likely-unused__impact-note", role: "status"}, "Updating analysis...")
+          : result.impact.incomplete
+            ? h("p", {className: "likely-unused__impact-note"}, "Some static, runtime, or external sources are unavailable.")
+            : null),
       h("section", {className: "likely-unused__section"}, h("h3", null, "Unknown / Missing Evidence"),
-        h("ul", {className: "likely-unused__evidence"}, result.missingEvidence.map((item, index) => h("li", {key: `${item.source}:${index}`}, h("strong", null, item.source), h("small", null, item.state))))),
-      h("section", {className: "likely-unused__section"}, h("h3", null, "Limitations"),
-        h("ul", {className: "likely-unused__limitations"}, result.limitations.map(item => h("li", {key: item}, item))))
+        h("ul", {className: "likely-unused__evidence"}, result.missingEvidence.map((item, index) => h("li", {key: `${item.source}:${index}`}, h("strong", null, item.source), h("small", null, item.state)))))
     );
   }
 
   render() {
-    const {loading, deepLoading, error, refreshError, report, userInfoLoading, progress} = this.state;
+    const {loading, deepLoading, error, refreshError, report, userInfoLoading} = this.state;
     return h("main", {className: "likely-unused"},
       h(PageHeader, {pageTitle: "Likely Unused Metadata",
         orgName,
@@ -410,51 +420,18 @@ class App extends React.Component {
         spinnerCount: Number(loading) + Number(deepLoading) + Number(userInfoLoading),
         ...this.userProps()}),
       h("div", {className: "likely-unused__page"},
-        h("section", {className: "likely-unused__card"},
-          h("div", {className: "likely-unused__hero"},
-            h("div", null, h("h1", null, "Likely Unused Metadata"),
-              h("p", {className: "likely-unused__muted"}, "Find metadata that may be cleanup candidates based on currently available evidence."),
-              h("p", {className: "likely-unused__muted"}, this.state.mode === UNUSED_MODES.QUICK
-                ? "Quick Scan loads broad inventories and native dependencies without downloading every metadata body."
-                : "Deep Mode enables richer, on-demand definition inspection for the selected candidate.")),
-            h("div", {className: "likely-unused__actions"},
-              h("div", {className: "likely-unused__mode", "aria-label": "Analysis mode"},
-                h("button", {type: "button", className: this.state.mode === UNUSED_MODES.QUICK ? "is-active" : "", disabled: loading, onClick: () => this.setMode(UNUSED_MODES.QUICK)}, "Quick Scan"),
-                h("button", {type: "button", className: this.state.mode === UNUSED_MODES.DEEP ? "is-active" : "", disabled: loading, onClick: () => this.setMode(UNUSED_MODES.DEEP)}, "Deep Mode")),
-              h("button", {type: "button", className: "slds-button slds-button_brand", disabled: loading, onClick: () => this.runScan(true)}, "Refresh Analysis"),
-              loading ? h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.controller?.abort()}, "Cancel") : null)),
-          this.renderProgress()),
-        h("div", {className: "likely-unused__card likely-unused__notice"},
-          h("strong", null, "Evidence-based candidates only. "), "No classification authorizes deletion. External and runtime usage cannot be ruled out."),
         refreshError ? h("div", {className: "likely-unused__card likely-unused__notice likely-unused__notice--error"},
           h("strong", null, "Refresh failed; the previous successful analysis is preserved. "), refreshError.message) : null,
         error ? h("section", {className: "likely-unused__card likely-unused__empty"}, h("h2", null, "Unable to analyze metadata"),
           h("p", null, error.message || "Salesforce did not return metadata inventories."),
           h("details", null, h("summary", null, "Technical details"), h("pre", null, toDebugString(error))),
           h("button", {type: "button", className: "slds-button slds-button_brand", onClick: () => this.runScan(false)}, "Retry")) : null,
-        report ? [this.renderFilters(), this.renderSummary(), this.renderSourceStatus(),
-          h("section", {className: "likely-unused__card likely-unused__workspace", key: "workspace"}, this.renderList(), this.renderDetail()),
-          h("div", {className: "likely-unused__card likely-unused__footer-note", key: "freshness"},
-            `${report.cacheState === "fresh" ? "Fresh local cache" : (report.cacheState === "stale" ? "Stale preserved analysis" : "Live Salesforce")} · Last analyzed ${dateTime(report.analyzedAt)} · Historical observation began ${dateTime(report.comparison?.historicalObservationBegan)}`)] : null,
-        loading && !report && !error ? h("section", {className: "likely-unused__card likely-unused__empty", role: "status"},
-          progress?.stage === "classify" ? "Evaluating live Salesforce evidence..."
-          : progress?.stage === "persist" ? "Saving the completed analysis locally..."
-          : "Loading live Salesforce metadata inventories...") : null),
-      h(ContextualAiPanel, {
-        open: this.state.aiOpen,
-        context: this.state.aiContext,
-        question: this.state.aiQuestion,
-        onQuestionChange: aiQuestion => this.setState({aiQuestion}),
-        onExplain: this.explainAI,
-        onCancel: this.cancelAI,
-        onClose: this.closeAI,
-        onViewEvidence: () => this.setState({aiOpen: false}),
-        response: this.state.aiResponse,
-        error: this.state.aiError,
-        generating: this.state.aiGenerating,
-        providerName: this.aiProvider?.name,
-        settingsUrl: contextualAIOptionsUrl(sfHost)
-      })
+        report ? this.renderProgress() : null,
+        report ? [this.renderFilters(), this.renderSourceStatus(),
+          h("section", {className: `likely-unused__card likely-unused__workspace ${this.selected() ? "" : "likely-unused__workspace--list-only"}`, key: "workspace"},
+            this.renderList(), this.selected() ? this.renderDetail() : null)] : null,
+        loading && !report && !error ? h("div", {className: "likely-unused__loading"},
+          h(Spinner, {size: "large", type: "brand", text: "Loading metadata"})) : null)
     );
   }
 }
