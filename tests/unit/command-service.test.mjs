@@ -208,8 +208,10 @@ describe("Command: Salesforce search", () => {
     assert.equal(by(RESULT_GROUPS.USERS)[0].detail, "john@x.test · Sales · inactive");
     assert.deepEqual(params(by(RESULT_GROUPS.USERS)[0].href), {host, user: "005000000000002AAA"});
     assert.deepEqual(by(RESULT_GROUPS.USERS)[0].alt[0].action, {type: "tool", kind: "users", userId: "005000000000002AAA"}, "user tools");
-    assert.deepEqual(by(RESULT_GROUPS.RECORDS)[0].alt[0].action.type, "preview", "record preview");
-    assert.deepEqual(by(RESULT_GROUPS.RECORDS)[0].alt[1].action,
+    assert.deepEqual(by(RESULT_GROUPS.RECORDS)[0].alt[0].action, {type: "record360", recordId: "001000000000002AAA", objectApiName: "Account"},
+      "Record 360 first");
+    assert.deepEqual(by(RESULT_GROUPS.RECORDS)[0].alt[1].action.type, "preview", "record preview");
+    assert.deepEqual(by(RESULT_GROUPS.RECORDS)[0].alt[2].action,
       {type: "tool", kind: "sobject", recordId: "001000000000002AAA", objectApiName: "Account"}, "record tools");
     assert.deepEqual(params(by(RESULT_GROUPS.FLOWS)[0].href), {host, flowId: "301000000000001AAA", flowDefId: "300000000000001AAA"});
     assert.deepEqual(by(RESULT_GROUPS.PERMISSIONS).map(item => item.label), ["Sales Ops", "Sales Bundle"], "profile-owned sets are left out");

@@ -87,7 +87,7 @@ class Settings(BaseSettings):
         frozen=True,
         env_ignore_empty=True,
         hide_input_in_errors=True,
-    )
+    ) 
 
     environment: Literal["development", "test", "production"] = "development"
     # "salesforce": each person signs in with their own Salesforce account and

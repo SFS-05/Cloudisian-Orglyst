@@ -78,7 +78,7 @@ const SETS = {
 function objectRow(parent, object, values) {
   return {Id: `110${parent.slice(3, 15)}${object.slice(0, 3)}`,
     ParentId: parent,
-    SObjectType: object,
+    SobjectType: object,
     PermissionsRead: false,
     PermissionsCreate: false,
     PermissionsEdit: false,
@@ -153,13 +153,13 @@ function fakeCapabilities({fail = {}, userId = ids.john, assignments = null, una
   const fields = [
     {Id: "01k000000000001AAA",
       ParentId: ids.profileSet,
-      SObjectType: "Account",
+      SobjectType: "Account",
       Field: "Account.AnnualRevenue",
       PermissionsRead: true,
       PermissionsEdit: false},
     {Id: "01k000000000002AAA",
       ParentId: ids.accountEditor,
-      SObjectType: "Account",
+      SobjectType: "Account",
       Field: "Account.Secret__c",
       PermissionsRead: true,
       PermissionsEdit: true}
@@ -197,9 +197,9 @@ function fakeCapabilities({fail = {}, userId = ids.john, assignments = null, una
   ]});
   cap.getMutingPermissionSets = async () => guard("muting", {records: [{Id: ids.muting, MasterLabel: "Sales Ops muting"}]});
   cap.getObjectPermissions = async (batch, options = {}) => guard("objects", {records: objects.filter(row => batch.includes(row.ParentId)
-    && (!options.objectApiNames || options.objectApiNames.includes(row.SObjectType)))});
+    && (!options.objectApiNames || options.objectApiNames.includes(row.SobjectType)))});
   cap.getFieldPermissions = async (batch, options = {}) => guard("fields", {records: fields.filter(row => batch.includes(row.ParentId)
-    && (!options.objectApiNames || options.objectApiNames.includes(row.SObjectType)))});
+    && (!options.objectApiNames || options.objectApiNames.includes(row.SobjectType)))});
   cap.describeObject = async name => guard("describeObject", {name,
     fields: [
       {name: "Id", label: "Record ID", type: "id", permissionable: false, updateable: false, createable: false, nillable: false},
@@ -318,7 +318,7 @@ function fakeCapabilities({fail = {}, userId = ids.john, assignments = null, una
         .find(key => assigned[key].includes(row)),
       Assignee: {Name: "John Smith", Username: "john@example.com", IsActive: true}}))});
   cap.getUsersByProfileIds = async () => guard("profileUsers", {records: []});
-  cap.getObjectPermissionSources = async object => guard("objectSources", {records: objects.filter(row => row.SObjectType === object)});
+  cap.getObjectPermissionSources = async object => guard("objectSources", {records: objects.filter(row => row.SobjectType === object)});
   cap.getSystemPermissionSources = async field => guard("systemSources", {records: Object.values(SETS).filter(row => row[field] === true)});
   cap.userId = userId;
   return cap;

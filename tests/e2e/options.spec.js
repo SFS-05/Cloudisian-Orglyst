@@ -75,7 +75,7 @@ test.describe("Options", () => {
       const groups = await page.locator(".sfir-options-group").allTextContents();
       expect(groups.map(group => group.trim().toLowerCase())).toEqual(["orglyst", "utilities", "advanced"]);
       const sections = await page.locator("a[role='tab']").allTextContents();
-      expect(sections).toEqual(["General", "Command", "Org safety", "AI & Agent", "Data in this browser",
+      expect(sections).toEqual(["General", "Appearance", "Command", "Org safety", "AI & Agent", "Data in this browser",
         "Data Export", "Data Import", "Field Creator", "Download Metadata", "Flow Scanner", "Debug Logs", "REST Explorer", "Inspect",
         "Custom Shortcuts", "API", "Cache", "Backup"]);
       // An internal QA switch of the original project is no longer offered.
@@ -85,6 +85,9 @@ test.describe("Options", () => {
 
     test("Toggle Option - Popup Dark Theme", async ({page, extensionId}) => {
       await initOptionsPage(page, extensionId);
+      // The dark header lives in Appearance (Theme Studio), with the theme and Light / Dark.
+      await page.locator("a[role='tab']:has-text('Appearance')").click();
+      await expect(page.getByRole("group", {name: "Theme"}).getByRole("button", {name: "Ocean"})).toHaveAttribute("aria-pressed", "true");
 
       // Find Popup Dark theme checkbox by key
       const checkbox = page.locator("input#popupDarkTheme");

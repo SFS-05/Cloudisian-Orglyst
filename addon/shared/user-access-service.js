@@ -573,6 +573,14 @@ export class UserAccessService {
     return id;
   }
 
+  /** One user's identity only (name, username, profile, role, manager, last login): one query, no permissions. */
+  async loadIdentity(userId, {signal = null} = {}) {
+    if (!USER_ID.test(String(userId || ""))) throw new TypeError("A Salesforce User Id (005...) is required");
+    const identity = identityOf((await this.capabilities.getUserIdentity(userId, {signal}))?.records?.[0]);
+    if (!identity) throw new SalesforceError(ERROR_CATEGORIES.MALFORMED_RESPONSE, "Salesforce did not return this user.");
+    return identity;
+  }
+
   // --- SearchUsers -----------------------------------------------------------
 
   async searchUsers(term = "", {limit = 25, offset = 0, status = "all", signal = null} = {}) {
@@ -939,14 +947,15 @@ export class UserAccessService {
     const byObject = new Map();
     for (const record of rows) {
       const source = bySource.get(record.ParentId);
-      const name = text(record.SObjectType);
+      // Salesforce's answer spells the field SobjectType; SOQL accepts any spelling, the JSON does not.
+      const name = text(record.SobjectType);
       if (!source || !name) continue;
       const via = source.kind === SOURCE_KINDS.PERMISSION_SET_GROUP ? (source.components || [])
-        .filter(component => componentRows.some(row => row.ParentId === component.id && row.SObjectType === name))
+        .filter(component => componentRows.some(row => row.ParentId === component.id && row.SobjectType === name))
         .map(component => ({id: component.id,
           label: component.label,
           record: componentRows
-            .find(row => row.ParentId === component.id && row.SObjectType === name)})) : [];
+            .find(row => row.ParentId === component.id && row.SobjectType === name)})) : [];
       const current = byObject.get(name) || [];
       current.push({source, record, via});
       byObject.set(name, current);
@@ -1634,7 +1643,7 @@ export class UserAccessService {
       isProfile: detail.IsOwnedByProfile === true,
       systemPermissions: Object.entries(definitions).filter(([, item]) => detail[item.field] === true)
         .map(([key, item]) => ({key, label: item.label, highImpact: Boolean(HIGH_IMPACT_PERMISSIONS[key])})),
-      objects: objects.map(row => ({object: row.SObjectType,
+      objects: objects.map(row => ({object: row.SobjectType,
         ...Object.fromEntries(Object.entries(OBJECT_PERMISSION_FIELDS)
           .map(([key, item]) => [key, row[item.field] === true]))})),
       setupEntities: setup.length,

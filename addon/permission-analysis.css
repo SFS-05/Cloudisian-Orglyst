@@ -189,13 +189,65 @@ body { margin: 0; color: #1f2d36; background: var(--pa-canvas); }
 .ua360__tabs button { flex: 0 0 auto; padding: .45rem .75rem; border: 0; border-radius: .25rem; color: var(--pa-navy); background: transparent; font-weight: 600; cursor: pointer; }
 .ua360__tabs button:hover { background: #e9f5fb; }
 .ua360__tabs button.is-active { color: #fff; background: var(--pa-navy); }
-.ua360__metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .6rem; }
-.ua360__metric { display: block; padding: .75rem .85rem; border: 1px solid var(--pa-light-border); border-radius: .3rem; color: inherit; background: #fbfdfe; text-align: left; }
-button.ua360__metric { cursor: pointer; }
-button.ua360__metric:hover { border-color: var(--pa-blue); background: #f4f9fc; }
-.ua360__metric span { display: block; color: var(--pa-muted); font-size: .68rem; font-weight: 700; text-transform: uppercase; }
-.ua360__metric strong { display: block; margin-top: .2rem; color: var(--pa-navy); font-size: 1.45rem; }
-.ua360__metric small { display: block; color: var(--pa-muted); font-size: .7rem; }
+/* Access summary: a plain-language verdict, then three cards (objects, powerful permissions, setup items). */
+.ua360__verdict { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; margin-bottom: .9rem; padding: .85rem 1rem; border: 1px solid var(--pa-light-border); border-left: 5px solid #10b981; border-radius: .4rem; background: #f6fbf9; }
+.ua360__verdict--full { border-left-color: #c2410c; background: #fff7f1; }
+.ua360__verdict--view { border-left-color: #d97706; background: #fffaf0; }
+.ua360__verdict-text { flex: 1 1 26rem; min-width: 0; }
+.ua360__verdict-text strong { display: block; color: var(--pa-navy); font-size: 1.05rem; }
+.ua360__verdict--full .ua360__verdict-text strong { color: #9a3412; }
+.ua360__verdict--view .ua360__verdict-text strong { color: #92400e; }
+.ua360__verdict-text p { margin-top: .2rem; color: #2f3e49; font-size: .82rem; line-height: 1.45; }
+.ua360__verdict-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ua360__pill { display: inline-flex; align-items: baseline; gap: .35rem; padding: .3rem .65rem; border: 1px solid var(--pa-border); border-radius: 999px; color: var(--pa-navy); background: #fff; font-size: .76rem; font-weight: 700; cursor: pointer; }
+.ua360__pill small { color: var(--pa-muted); font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.ua360__pill:hover { border-color: var(--pa-blue); background: #f4f9fc; }
+.ua360__pill--ok { border-color: #a7e3cb; color: #047857; background: #ecfdf5; }
+.ua360__pill--warn { border-color: #f5d08a; color: #92400e; background: #fffbeb; }
+.ua360__summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+.ua360__summary-card { display: flex; flex-direction: column; gap: .45rem; min-width: 0; padding: .9rem 1rem; border: 1px solid var(--pa-light-border); border-radius: .4rem; background: #fbfdfe; }
+.ua360__summary-head h3 { font-size: .92rem; }
+.ua360__summary-head small { display: block; color: var(--pa-muted); font-size: .72rem; }
+.ua360__summary-big { margin: .1rem 0 .15rem; color: #2f3e49; font-size: .82rem; }
+.ua360__summary-big strong { margin-right: .3rem; color: var(--pa-navy); font-size: 1.6rem; line-height: 1; }
+.ua360__summary-missing { color: #92400e; font-size: .8rem; }
+.ua360__summary-note { color: var(--pa-muted); font-size: .74rem; }
+.ua360__summary-links { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .15rem; font-size: .78rem; }
+.ua360__bars { display: grid; gap: .15rem; margin: 0; padding: 0; list-style: none; }
+.ua360__bar-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; width: 100%; padding: .3rem .35rem; border: 0; border-radius: .3rem; color: inherit; background: none; font: inherit; text-align: left; cursor: pointer; }
+.ua360__bar-row:hover { background: #eef6fb; }
+.ua360__bar-row--plain { grid-template-columns: minmax(0, 1fr) auto; }
+.ua360__bar-row--plain small { grid-column: 1 / -1; margin-top: -.15rem; color: var(--pa-muted); font-size: .7rem; }
+.ua360__bar-label { min-width: 0; color: #2f3e49; font-size: .8rem; }
+.ua360__bar-row strong { color: var(--pa-navy); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.ua360__bar-track { height: .5rem; overflow: hidden; border-radius: 999px; background: #e3edf3; }
+.ua360__bar-fill { display: block; height: 100%; border-radius: inherit; background: var(--pa-blue); }
+.ua360__count-badge { min-width: 1.6rem; padding: .05rem .5rem; border-radius: 999px; color: var(--pa-navy); background: #e3edf3; font-size: .82rem; font-weight: 800; text-align: center; }
+.ua360__count-badge--warn { color: #92400e; background: #fef3c7; }
+.ua360__power-list { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.ua360__power-list button { padding: .15rem .5rem; border: 1px solid #f5d08a; border-radius: 999px; color: #7c3a06; background: #fffbeb; font-size: .72rem; cursor: pointer; }
+.ua360__power-list button:hover { border-color: #d97706; }
+.ua360__summary-card > .ua360__link-button { align-self: flex-start; font-size: .78rem; }
+.ua360__link-button--warn { color: #92400e; }
+
+/* Object access: filter counts, ✓ / — / ? marks, accessible objects first. */
+.ua360__filter-count { margin-left: .15rem; color: var(--pa-muted); font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ua360__filters button.is-active .ua360__filter-count { color: #cfe6f2; }
+.ua360__object-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .75rem; }
+.ua360__object-tools .ua360__filter-input { flex: 1 1 22rem; max-width: 32rem; }
+.ua360__toggle { display: inline-flex; align-items: center; gap: .3rem; color: #2f3e49; font-size: .8rem; cursor: pointer; }
+.ua360__legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin: .6rem 0 .4rem; color: var(--pa-muted); font-size: .74rem; }
+.ua360__legend .ua360__mark { width: 1.25rem; height: 1.25rem; font-size: .72rem; cursor: default; }
+.ua360__mark { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; padding: 0; border: 1px solid transparent; border-radius: 50%; font: inherit; font-size: .85rem; font-weight: 800; line-height: 1; cursor: pointer; }
+.ua360__mark--yes { color: #047857; background: #d1fae5; }
+.ua360__mark--no { color: #93a8b8; background: none; }
+.ua360__mark--unknown { color: #92400e; background: #fef3c7; }
+button.ua360__mark:hover { border-color: var(--pa-blue); }
+.ua360__matrix th.ua360__matrix-mark, .ua360__matrix td.ua360__matrix-mark { width: 5.5rem; text-align: center; }
+.ua360__matrix tr.is-none td:first-child .ua360__link-button { color: #4a6b80; font-weight: 500; }
+.ua360__effective { display: block; color: var(--pa-navy); font-size: .8rem; white-space: normal; }
+.ua360__via { display: block; color: var(--pa-muted); font-size: .7rem; white-space: normal; }
+.ua360__matrix tr.is-none .ua360__effective { color: var(--pa-muted); font-weight: 600; }
 .ua360__areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem; }
 .ua360__area { display: block; padding: .75rem .85rem; border: 1px solid var(--pa-light-border); border-left-width: 4px; border-radius: .3rem; color: inherit; background: #fff; text-align: left; }
 button.ua360__area { cursor: pointer; }
@@ -268,6 +320,7 @@ button.ua360__area { cursor: pointer; }
 .ua360 button:focus-visible, .ua360 a:focus-visible, .ua360 input:focus-visible, .ua360 select:focus-visible { outline: 2px solid var(--pa-blue); outline-offset: 2px; }
 
 @media (max-width: 1100px) {
+  .ua360__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ua360__result { grid-template-columns: 2.5rem minmax(0, 1fr) auto; }
   .ua360__result-facts { grid-column: 2 / -1; }
   .ua360__graph { grid-template-columns: 1fr; }
@@ -275,6 +328,8 @@ button.ua360__area { cursor: pointer; }
 }
 
 @media (max-width: 700px) {
+  .ua360__summary { grid-template-columns: 1fr; }
+  .ua360__bar-row { grid-template-columns: 6rem minmax(0, 1fr) auto; }
   .ua360__search-row { grid-template-columns: 1fr; }
   .ua360__identity { grid-template-columns: auto 1fr; }
   .ua360__header-actions { grid-column: 1 / -1; justify-content: flex-start; }

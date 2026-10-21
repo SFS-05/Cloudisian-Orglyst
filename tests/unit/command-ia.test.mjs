@@ -53,21 +53,26 @@ describe("Utilities: the legacy tools, secondary but complete", () => {
 });
 
 describe("Command: quick actions, explore and recent", () => {
-  test("the same eight quick actions everywhere, aimed at the open page", () => {
-    const ids = ["inspect-record", "analyze-object", "check-access", "find-dependencies", "analyze-impact", "explain-ai", "metadata-360", "ask-agent"];
+  test("the same eight quick actions everywhere, each a full feature aimed at the open page", () => {
+    const ids = ["inspect-record", "analyze-object", "check-access", "find-dependencies", "compare-records", "metadata-360", "explain-ai", "ask-agent"];
     const home = commandTiles({kind: PAGE_KINDS.HOME}, {host});
     const onRecord = commandTiles(record, {host});
     assert.deepEqual(home.map(tile => tile.id), ids);
     assert.deepEqual(onRecord.map(tile => tile.id), ids);
     const tile = (tiles, id) => tiles.find(item => item.id === id);
-    assert.deepEqual(tile(onRecord, "inspect-record").action, {type: "object-action", name: "clickAllDataBtn"});
-    assert.deepEqual(tile(home, "inspect-record").action, {type: "tool", kind: "sobject"});
-    assert.deepEqual(tile(onRecord, "analyze-object").action.component, {type: "CustomObject", q: "Account"});
-    assert.equal(tile(home, "analyze-object").action.component, null);
+    // Inspect record is Record 360 on this record (or its open box without one).
+    assert.deepEqual(tile(onRecord, "inspect-record").action, {type: "record360", recordId: record.recordId, objectApiName: "Account"});
+    assert.deepEqual(tile(home, "inspect-record").action, {type: "record360", recordId: null, objectApiName: null});
+    // Analyze object and Analyze impact are one feature: Object & impact.
+    assert.equal(tile(onRecord, "analyze-object").label, "Object & impact");
+    assert.equal(tile(onRecord, "analyze-object").isNew, true, "the newest feature carries a NEW badge");
+    assert.deepEqual(tile(onRecord, "analyze-object").action, {type: "object-analysis", objectApiName: "Account"});
+    assert.deepEqual(tile(home, "analyze-object").action, {type: "object-analysis", objectApiName: null});
+    assert.equal(home.some(item => item.id === "analyze-impact"), false);
+    assert.deepEqual(tile(onRecord, "compare-records").action, {type: "record360", recordId: record.recordId, objectApiName: "Account", tab: "compare"});
     assert.deepEqual(params(tile(onRecord, "check-access").href), {host, user: "me", tab: "records", record: record.recordId});
     assert.deepEqual(params(tile(home, "check-access").href), {host, user: "me"});
     assert.deepEqual(tile(onRecord, "find-dependencies").action, {type: "explore", component: {type: "CustomObject", q: "Account"}, tab: "Used By"});
-    assert.equal(tile(onRecord, "analyze-impact").action.tab, "Impact");
     assert.equal(tile(onRecord, "explain-ai").action.type, "agent");
     assert.match(tile(onRecord, "explain-ai").action.question, /Account record/);
     assert.deepEqual(params(tile(onRecord, "metadata-360").href), {host, type: "CustomObject", q: "Account"});
@@ -75,7 +80,7 @@ describe("Command: quick actions, explore and recent", () => {
   });
 
   test("without the Agent (store build): six quick actions, none of them opens the Agent", () => {
-    const ids = ["inspect-record", "analyze-object", "check-access", "find-dependencies", "analyze-impact", "metadata-360"];
+    const ids = ["inspect-record", "analyze-object", "check-access", "find-dependencies", "compare-records", "metadata-360"];
     assert.deepEqual(commandTiles({kind: PAGE_KINDS.HOME}, {host, agent: false}).map(tile => tile.id), ids);
     assert.deepEqual(commandTiles(record, {host, agent: false}).map(tile => tile.id), ids);
   });

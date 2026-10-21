@@ -53,7 +53,7 @@ function objectRows() {
   return [
     {Id: "110000000000001",
       ParentId: ids.profileSet,
-      SObjectType: "Account",
+      SobjectType: "Account",
       PermissionsRead: true,
       PermissionsCreate: false,
       PermissionsEdit: false,
@@ -62,7 +62,7 @@ function objectRows() {
       PermissionsModifyAllRecords: false},
     {Id: "110000000000002",
       ParentId: ids.sales,
-      SObjectType: "Account",
+      SobjectType: "Account",
       PermissionsRead: true,
       PermissionsCreate: true,
       PermissionsEdit: true,
@@ -71,7 +71,7 @@ function objectRows() {
       PermissionsModifyAllRecords: false},
     {Id: "110000000000003",
       ParentId: ids.duplicate,
-      SObjectType: "Account",
+      SobjectType: "Account",
       PermissionsRead: true,
       PermissionsCreate: false,
       PermissionsEdit: true,
@@ -85,13 +85,13 @@ function fieldRows() {
   return [
     {Id: "111000000000001",
       ParentId: ids.profileSet,
-      SObjectType: "Account",
+      SobjectType: "Account",
       Field: "Account.Secret__c",
       PermissionsRead: true,
       PermissionsEdit: false},
     {Id: "111000000000002",
       ParentId: ids.sales,
-      SObjectType: "Account",
+      SobjectType: "Account",
       Field: "Account.Secret__c",
       PermissionsRead: true,
       PermissionsEdit: true}
@@ -342,7 +342,7 @@ describe("Permission Analysis service", () => {
       IsOwnedByProfile: false}));
     const objects = sources.map((source, index) => ({Id: `110${String(index).padStart(12, "0")}`,
       ParentId: source.Id,
-      SObjectType: "Account",
+      SobjectType: "Account",
       PermissionsRead: true,
       PermissionsEdit: false}));
     const cap = fakeCapabilities({sources, objects, assignments: []});

@@ -134,8 +134,8 @@ export default class InvestigationCenter extends React.Component {
     const examples = this.lib?.INVESTIGATION_EXAMPLES || [];
     return h("section", {className: "sfi-workspace sfi-investigations", "aria-label": "Investigation Center"},
       h("div", {className: "sfi-workspace__bar"},
-        h("button", {type: "button", className: "sfi-back", onClick: this.props.onBack, "aria-label": "Back to Command"},
-          h(Icon, {name: "back", size: 13}), h("span", {className: "sfi-back__label"}, "Command")),
+        h("button", {type: "button", className: "sfi-back", onClick: this.props.onBack, "aria-label": `Back to ${this.props.backLabel || "Command"}`},
+          h(Icon, {name: "back", size: 13}), h("span", {className: "sfi-back__label"}, this.props.backLabel || "Command")),
         h("h2", {className: "sfi-workspace__title"}, h(Icon, {name: "investigate", size: 14}), "Investigation Center")),
       h("form", {className: "sfi-inv__form", onSubmit: this.run},
         h("label", {className: "sfi-workspace__lede", htmlFor: "sfi-inv-question"},

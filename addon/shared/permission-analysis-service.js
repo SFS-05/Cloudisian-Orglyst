@@ -658,12 +658,12 @@ export class PermissionAnalysisService {
     });
     const sourceMap = new Map(sources.map(item => [item.permissionSetId, item]));
     const objectArtifacts = this._permissionRows(objectRows, sourceMap, OBJECT_PERMISSION_FIELDS,
-      row => objectTarget(row.SObjectType, this.orgId, retrievedAt), "ObjectPermissions", retrievedAt);
+      row => objectTarget(row.SobjectType, this.orgId, retrievedAt), "ObjectPermissions", retrievedAt);
     const fieldArtifacts = this._permissionRows(fieldRows, sourceMap, FIELD_PERMISSION_FIELDS,
       row => fieldTarget(row.Field, this.orgId, retrievedAt), "FieldPermissions", retrievedAt);
     evidence.push(...objectArtifacts.evidence, ...fieldArtifacts.evidence);
     relationships.push(...objectArtifacts.relationships, ...fieldArtifacts.relationships);
-    const objectNames = [...new Set(objectRows.map(item => item.SObjectType).filter(Boolean))];
+    const objectNames = [...new Set(objectRows.map(item => item.SobjectType).filter(Boolean))];
     if (objectFilter && !objectNames.includes(objectFilter)) objectNames.push(objectFilter);
     const objectCoverage = states.objectPermissions.state === "available"
       && states.assignments.state === "available" && states.profile.state === "available"
@@ -730,7 +730,7 @@ export class PermissionAnalysisService {
 
   async _analyzeObject(objectApiName, options) {
     return this._analyzeResource(PERMISSION_MODES.OBJECT, objectApiName, OBJECT_PERMISSION_FIELDS,
-      "getObjectPermissionSources", (row, retrievedAt) => objectTarget(row.SObjectType, this.orgId, retrievedAt),
+      "getObjectPermissionSources", (row, retrievedAt) => objectTarget(row.SobjectType, this.orgId, retrievedAt),
       "ObjectPermissions", options);
   }
 

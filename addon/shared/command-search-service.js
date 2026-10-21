@@ -114,7 +114,8 @@ export class CommandSearchService {
         detail: `${item.name}${item.custom ? " · custom" : ""}`,
         href: extensionLink("inspect", {objectType: item.name}, this.host),
         explore: {type: "CustomObject", q: item.name},
-        alt: [{label: "Tools", action: {type: "tool", kind: "sobject", objectApiName: item.name}},
+        alt: [{label: "Impact", action: {type: "object-analysis", objectApiName: item.name}},
+          {label: "Tools", action: {type: "tool", kind: "sobject", objectApiName: item.name}},
           {label: "Access", href: extensionLink("permission-analysis", {mode: "object", subject: item.name}, this.host)}]}));
   }
 
@@ -173,7 +174,8 @@ export class CommandSearchService {
       detail: `${sobject.label || sobject.name} record`,
       href: salesforceLink(this.host, `/${id}`),
       external: true,
-      alt: [{label: "Preview", action: {type: "preview", recordId: id, objectApiName: sobject.name}},
+      alt: [{label: "Record 360", action: {type: "record360", recordId: id, objectApiName: sobject.name}},
+        {label: "Preview", action: {type: "preview", recordId: id, objectApiName: sobject.name}},
         {label: "Tools", action: {type: "tool", kind: "sobject", recordId: id, objectApiName: sobject.name}},
         {label: "All data", href: extensionLink("inspect", {objectType: sobject.name, recordId: id}, this.host)}]}];
   }
@@ -199,7 +201,8 @@ export class CommandSearchService {
         detail: `${type}${text(record.Subject) ? ` · ${record.Subject}` : ""}`,
         href: salesforceLink(this.host, `/${record.Id}`),
         external: true,
-        alt: [{label: "Preview", action: {type: "preview", recordId: record.Id, objectApiName: type}},
+        alt: [{label: "Record 360", action: {type: "record360", recordId: record.Id, objectApiName: type}},
+          {label: "Preview", action: {type: "preview", recordId: record.Id, objectApiName: type}},
           {label: "Tools", action: {type: "tool", kind: "sobject", recordId: record.Id, objectApiName: type}},
           {label: "All data", href: extensionLink("inspect", {objectType: type, recordId: record.Id}, this.host)}]};
     }).slice(0, 6);

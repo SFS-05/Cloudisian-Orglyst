@@ -599,11 +599,11 @@ test.describe("Popup", () => {
     });
   });
 
-  test.describe("Shortcut keys from Command", () => {
+  test.describe("Shortcut keys from Search", () => {
     test("A opens Objects and runs Show all data once the record is selected", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId, null);
       const popup = page.frameLocator(".insext-popup");
-      await expect(popup.getByRole("tab", {name: "Command", exact: true})).toHaveAttribute("aria-selected", "true");
+      await expect(popup.getByRole("tab", {name: "Search", exact: true})).toHaveAttribute("aria-selected", "true");
       // What button.js sends when the popup opens on an Account record page.
       await page.evaluate(locationHref => document.querySelector(".insext-popup").contentWindow
         .postMessage({insextUpdateRecordId: true, locationHref, isFieldsPresent: false}, "*"),

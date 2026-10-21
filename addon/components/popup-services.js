@@ -29,6 +29,8 @@ export async function servicesFor(sfHost, sfConn, apiVersion) {
       command: new engines.CommandSearchService({capabilities, host: sfHost, pageService: page}),
       // Record edits carry the same optional headers as "Show all data" edits (Options > Rest Header).
       preview: new engines.RecordPreviewService({capabilities, host: sfHost, updateHeaders: updateHeaders()}),
+      record360: new engines.Record360Service({capabilities, host: sfHost}),
+      objectAnalysis: new engines.ObjectAnalysisService({capabilities, pageService: page}),
       monitor: null,
       risks: null,
       cacheStore,
