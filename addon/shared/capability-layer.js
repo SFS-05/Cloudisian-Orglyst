@@ -43,6 +43,16 @@ const SAFE_METADATA_RETRY_METHODS = new Set([
 
 // Permissions* fields per PermissionSet query: keeps the GET URL well under
 // Salesforce's limit even with 200 Ids in the same statement.
+/** The suffixes of custom objects' API names (custom objects and settings, metadata types, events, external and big objects). */
+const CUSTOM_SUFFIX = /__(?:c|mdt|e|x|b)$/i;
+
+/** A custom field's API name from its Tooling DeveloperName, which has neither the namespace nor __c. */
+export function customFieldApiName(developerName, namespace = null) {
+  const name = String(developerName || "");
+  if (!name || /__c$/i.test(name)) return name || null;
+  return `${namespace && !name.startsWith(`${namespace}__`) ? `${namespace}__` : ""}${name}__c`;
+}
+
 const SYSTEM_PERMISSION_FIELD_CHUNK = 80;
 const MAX_SYSTEM_PERMISSION_FIELDS = 3000;
 
@@ -719,6 +729,7 @@ export class SalesforceCapabilityLayer {
     ], {...options, allPages: true}, "unused-custom-fields", "unused-custom-fields");
     const objectIds = [...new Set((result.records || []).map(record => record.TableEnumOrId)
       .filter(value => typeof value === "string" && /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(value)))];
+    const objectName = objectIds.length ? await this._customObjectApiName(options) : null;
     const objectNames = new Map();
     for (let offset = 0; offset < objectIds.length; offset += 100) {
       const ids = objectIds.slice(offset, offset + 100);
@@ -727,27 +738,53 @@ export class SalesforceCapabilityLayer {
         {key: `unused-custom-field-objects:${ids.join(",")}`, ...options}
       );
       for (const object of objects.records || []) {
-        const name = object.NamespacePrefix
-          ? `${object.NamespacePrefix}__${object.DeveloperName}` : object.DeveloperName;
-        if (name) objectNames.set(object.Id, name);
+        if (object.DeveloperName) objectNames.set(object.Id, objectName(object.DeveloperName, object.NamespacePrefix));
       }
     }
     return {
       ...result,
       records: (result.records || []).map(record => ({
         ...record,
+        // The field's API name, which DeveloperName is not: it has neither the namespace nor __c.
+        QualifiedApiName: customFieldApiName(record.DeveloperName, record.NamespacePrefix),
         EntityDefinition: objectNames.has(record.TableEnumOrId)
           ? {QualifiedApiName: objectNames.get(record.TableEnumOrId)} : record.EntityDefinition
       }))
     };
   }
 
-  listCustomObjects(options = {}) {
-    return this._queryToolingWithFieldFallback([
+  async listCustomObjects(options = {}) {
+    const result = await this._queryToolingWithFieldFallback([
       "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, ManageableState, DeploymentStatus, LastModifiedDate FROM CustomObject ORDER BY DeveloperName",
       "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, ManageableState FROM CustomObject ORDER BY DeveloperName",
       "SELECT Id, DeveloperName, NamespacePrefix FROM CustomObject ORDER BY DeveloperName"
     ], {...options, allPages: true}, "unused-custom-objects", "unused-custom-objects");
+    const objectName = await this._customObjectApiName(options);
+    return {...result,
+      records: (result.records || []).map(record => ({...record,
+        QualifiedApiName: record.DeveloperName ? objectName(record.DeveloperName, record.NamespacePrefix) : null}))};
+  }
+
+  /**
+   * The API name of a custom object from its Tooling DeveloperName, which has neither the namespace
+   * nor the suffix. The org's object list says which suffix it has (__c, __mdt, __e, __x, __b);
+   * without that list, __c.
+   */
+  async _customObjectApiName(options = {}) {
+    let names = [];
+    try {
+      names = ((await this.describeGlobal({signal: options.signal || null}))?.sobjects || []).map(item => item.name)
+        .filter(name => CUSTOM_SUFFIX.test(name || ""));
+    } catch (error) {
+      if (error?.category === ERROR_CATEGORIES.CANCELLED) throw error;
+      names = [];
+    }
+    const byBase = new Map(names.map(name => [name.replace(CUSTOM_SUFFIX, "").toLowerCase(), name]));
+    return (developerName, namespace = null) => {
+      const base = namespace && !developerName.startsWith(`${namespace}__`) ? `${namespace}__${developerName}` : developerName;
+      if (CUSTOM_SUFFIX.test(base)) return base;
+      return byBase.get(base.toLowerCase()) || `${base}__c`;
+    };
   }
 
   listApexClasses(options = {}) {

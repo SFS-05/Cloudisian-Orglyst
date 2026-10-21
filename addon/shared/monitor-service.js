@@ -121,12 +121,21 @@ async function part(loader) {
   }
 }
 
-function meter(limit) {
+/** A limit from REST /limits: used, the maximum, what is left (never below 0) and the percentage used (can pass 100). */
+export function meter(limit) {
   const max = Number(limit?.Max);
   const remaining = Number(limit?.Remaining);
   if (!Number.isFinite(max) || !Number.isFinite(remaining) || max <= 0) return null;
   const used = Math.max(0, max - remaining);
-  return {used, max, percent: Math.round(used / max * 1000) / 10};
+  return {used, max, remaining: Math.max(0, remaining), percent: Math.round(used / max * 1000) / 10};
+}
+
+const UNUSED_SAMPLE = 8;
+
+/** A component's own Metadata 360 page: objects and fields by API name, the others by their Id. */
+export function metadata360ComponentLink(component, host) {
+  const byName = component.type === "CustomObject" || component.type === "CustomField" || !component.id;
+  return extensionLink("metadata-360", {type: component.type, q: byName ? component.apiName : component.id}, host);
 }
 
 function granted(record, prefix = "") {
@@ -442,14 +451,28 @@ export class MonitorService {
     if (!snapshot) return {scanned: false, reason: "No Likely Unused scan has run for this org in this browser yet."};
     const keys = (snapshot.componentKeys || []).slice(0, 5000);
     const counts = {};
+    // The first unused components, each with its own page (the full list is Unused Metadata).
+    const samples = [];
     for (const key of keys) {
       const result = await this.repository.getAnalysisResult(`likely-unused:${key}`);
       if (result?.conclusion) counts[result.conclusion] = (counts[result.conclusion] || 0) + 1;
+      if (samples.length < UNUSED_SAMPLE && ["Likely Unused", "Possibly Unused"].includes(result?.conclusion)) {
+        const component = await this.repository.getComponent(key);
+        if (component?.type && component.apiName) {
+          samples.push({key,
+            type: component.type,
+            name: component.label || component.apiName,
+            apiName: component.apiName,
+            conclusion: result.conclusion,
+            href: metadata360ComponentLink(component, this.host)});
+        }
+      }
     }
     return {scanned: true,
       scannedAt: snapshot.retrievedAt,
       analyzed: keys.length,
       counts,
+      samples,
       evidence: "Last Likely Unused scan saved in this browser"};
   }
 }

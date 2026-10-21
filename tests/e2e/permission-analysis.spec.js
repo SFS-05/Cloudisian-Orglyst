@@ -243,12 +243,13 @@ test.describe("Permission Analysis", () => {
           done: true});
           return;
         }
+        const jane = user(ids.jane, "Jane Inactive", "jane@example.test", false, "Sales Representative");
         if (/FROM User\b/i.test(query) && /Name LIKE|Username LIKE|Email LIKE/i.test(query)) {
-          await fulfillSuccess(route, {records: [user(ids.john, johnName)], totalSize: 1, done: true});
+          await fulfillSuccess(route, {records: [/jane/i.test(query) ? jane : user(ids.john, johnName)], totalSize: 1, done: true});
           return;
         }
         if (/FROM User\b/i.test(query) && /WHERE Id =/i.test(query)) {
-          await fulfillSuccess(route, {records: [user(ids.john, johnName)], totalSize: 1, done: true});
+          await fulfillSuccess(route, {records: [query.includes(ids.jane) ? jane : user(ids.john, johnName)], totalSize: 1, done: true});
           return;
         }
         if (/FROM User\b/i.test(query) && /ProfileId IN/i.test(query)) {
@@ -274,7 +275,12 @@ test.describe("Permission Analysis", () => {
           return;
         }
         if (/FROM ObjectPermissions\b/i.test(query)) {
-          if (failObjectPermissions) {
+          if (failObjectPermissions === "denied") {
+            // Salesforce refusing the query for this user (a permission it lacks).
+            await route.fulfill({status: 400,
+              contentType: "application/json",
+              body: JSON.stringify([{errorCode: "INSUFFICIENT_ACCESS", message: "insufficient access rights on cross-reference id"}])});
+          } else if (failObjectPermissions) {
             await route.fulfill({status: 503,
               contentType: "application/json",
               body: JSON.stringify([{errorCode: "SERVER_UNAVAILABLE", message: "object permission refresh failed"}])});
@@ -375,7 +381,7 @@ test.describe("Permission Analysis", () => {
     await objectFilters.getByRole("button", {name: /^All \d/}).click();
     const account = page.locator(".ua360__matrix tr", {hasText: "Account"});
     await expect(account.getByRole("button", {name: "Edit: Granted"})).toHaveText("✓");
-    await expect(account.getByRole("button", {name: "Delete: Not Granted"})).toHaveText("—");
+    await expect(account.getByRole("button", {name: "Delete: Not Granted"})).toHaveText("✕");
     await expect(account).toContainText("via Standard User, Sales Admin");
     await expect(account).toContainText("Read / Create / Edit / View All");
     await account.locator("td").nth(3).getByRole("button").click();
@@ -531,6 +537,66 @@ test.describe("Permission Analysis", () => {
     await expect(page.getByRole("tab", {name: "Objects", exact: true})).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("group", {name: "Filter objects"}).getByRole("button", {name: /^No access/})).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".ua360__matrix tbody tr")).toHaveCount(3);
+  });
+
+  test("Object, Field and System permission searches suggest while you type (QA TC_PERM_08)", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await page.getByRole("tab", {name: /Object/}).click();
+    // No Enter and no button: the suggestions come as the typing pauses.
+    await page.getByLabel("Permission analysis search").fill("Acc");
+    await expect(page.getByRole("option", {name: /Account/})).toBeVisible();
+    await page.getByRole("option", {name: /Account/}).click();
+    await expect(page.locator(".permission-analysis__selection")).toContainText("Account");
+  });
+
+  test("the access profile says how many permissions of each area are granted, by whom, and what triggers the level (QA TC_PERM_07)", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    const data = page.locator(".ua360__area").filter({has: page.locator("span", {hasText: /^Data access$/})});
+    await expect(data).toContainText("Elevated");
+    await expect(data).toContainText(/· \d+ of \d+ granted/);
+    await expect(data).toContainText("From 1 permission set");
+    await expect(data).toHaveAttribute("title", /^Elevated: \d+ of the \d+ permissions checked in this area (is|are) granted\. Any one of them makes it Elevated\./);
+    await page.getByRole("tab", {name: "Risk", exact: true}).click();
+    await expect(page.locator(".ua360__area-reasons")).toContainText("Granted by Permission Set: Sales Admin.");
+  });
+
+  test("a matrix cell says why it is not granted, and a refused request says Access denied (QA TC_PERM_04)", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    await page.getByRole("tab", {name: "Objects", exact: true}).click();
+    const account = page.locator(".ua360__matrix tr", {hasText: "Account"});
+    const del = account.getByRole("button", {name: "Delete: Not Granted"});
+    await expect(del).toHaveText("✕");
+    await expect(del).toHaveAttribute("title", /^Delete: not granted\. .+ report it as off\./);
+    await expect(account.getByRole("button", {name: "Edit: Granted"})).toHaveAttribute("title", /^Edit: granted by Permission Set: Sales Admin/);
+    await expect(page.locator(".ua360__legend").first()).toContainText("could not be checked");
+
+    failObjectPermissions = "denied";
+    await page.getByRole("button", {name: "Refresh User Access"}).click();
+    await page.getByRole("tab", {name: "Objects", exact: true}).click();
+    const alert = page.locator(".ua360__error").first();
+    await expect(alert).toContainText("Access denied.");
+    await expect(alert).toContainText("View Setup and Configuration");
+    await expect(alert.getByRole("button", {name: "Retry"})).toBeVisible();
+  });
+
+  test("comparing two users gives tables: at a glance, then each difference with a mark per user (QA TC_PERM_08)", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    await page.getByRole("tab", {name: "Compare", exact: true}).click();
+    await page.getByLabel("Find another user to compare with").fill("Jane");
+    const choice = page.locator(".ua360__chip--button", {hasText: "Jane"}).first();
+    await expect(choice).toBeVisible();
+    await choice.click();
+    await expect(page.getByRole("heading", {name: /^At a glance/})).toBeVisible();
+    const glance = page.locator(".ua360__compare-table").first();
+    for (const row of ["Profile", "Permission sets", "System permissions granted", "Objects they can read"]) {
+      await expect(glance.locator("tr", {hasText: row})).toHaveCount(1);
+    }
+    await expect(page.getByRole("heading", {name: /^System permissions that differ/})).toBeVisible();
+    await expect(page.getByRole("heading", {name: /^Object access that differs/})).toBeVisible();
+    await expect(page.locator(".ua360__list")).toHaveCount(0);
   });
 
   test("a failed refresh keeps the last successful analysis", async ({page, extensionId}) => {

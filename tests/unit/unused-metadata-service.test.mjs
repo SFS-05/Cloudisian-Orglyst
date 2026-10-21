@@ -20,8 +20,9 @@ const ids = {
 
 function inventories(overrides = {}) {
   return {
-    CustomObject: [{Id: ids.object, DeveloperName: "Invoice__c", MasterLabel: "Invoice", DeploymentStatus: "Deployed"}],
-    CustomField: [{Id: ids.field, DeveloperName: "Legacy__c", TableEnumOrId: "Account"}],
+    // As the capability layer returns them: Tooling DeveloperName without __c, and the real API name beside it.
+    CustomObject: [{Id: ids.object, DeveloperName: "Invoice", QualifiedApiName: "Invoice__c", MasterLabel: "Invoice", DeploymentStatus: "Deployed"}],
+    CustomField: [{Id: ids.field, DeveloperName: "Legacy", QualifiedApiName: "Legacy__c", TableEnumOrId: "Account"}],
     Flow: [{DurableId: ids.flow,
       ApiName: "Order_Flow",
       Label: "Order Flow",

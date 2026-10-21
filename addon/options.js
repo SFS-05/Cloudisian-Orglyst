@@ -242,10 +242,10 @@ class OptionsTabSelector extends React.Component {
           {option: BrowserDataOption, props: {key: "browserData", search: "privacy clear history recent pinned investigations snapshots change tracking storage"}}
         ]
       },
-      // --- Utilities ------------------------------------------------------------------------
+      // --- Tools ----------------------------------------------------------------------------
       {
         id: "data-export",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Data Export",
         title: "Data Export",
         description: "SOQL queries and exports.",
@@ -277,7 +277,7 @@ class OptionsTabSelector extends React.Component {
       },
       {
         id: "data-import",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Data Import",
         title: "Data Import",
         description: "Inserts, updates, upserts and deletes.",
@@ -289,7 +289,7 @@ class OptionsTabSelector extends React.Component {
       },
       {
         id: "field-creator",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Field Creator",
         title: "Field Creator",
         description: "Creating fields in bulk.",
@@ -311,7 +311,7 @@ class OptionsTabSelector extends React.Component {
       },
       {
         id: "metadata",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Download Metadata",
         title: "Download Metadata",
         description: "Retrieving metadata as a package.",
@@ -333,7 +333,7 @@ class OptionsTabSelector extends React.Component {
       },
       {
         id: "flow-scanner",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Flow Scanner",
         title: flowScannerTitle,
         description: "Configure which Flow Scanner rules are enabled and their settings. Only enabled rules will be used when scanning flows.",
@@ -386,7 +386,7 @@ class OptionsTabSelector extends React.Component {
       {
         id: "logs-viewer",
         aliases: ["enable-logs"],
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Debug Logs",
         title: "Debug Logs",
         description: "Enabling debug logs for a user (User tools) and reading them (Logs Viewer).",
@@ -406,7 +406,7 @@ class OptionsTabSelector extends React.Component {
       },
       {
         id: "rest-explore",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "REST Explorer",
         title: "REST Explorer",
         description: "Sending REST requests.",
@@ -423,7 +423,7 @@ class OptionsTabSelector extends React.Component {
       },
       {
         id: "show-all",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Inspect",
         title: "Inspect (Show all data)",
         description: "Every field and value of one record.",
@@ -433,7 +433,7 @@ class OptionsTabSelector extends React.Component {
       },
       {
         id: "custom-shortcuts",
-        group: "Utilities",
+        group: "Tools",
         tabTitle: "Custom Shortcuts",
         title: "Custom Shortcuts",
         description: "Your own links in Shortcuts (S), next to the Setup pages.",
@@ -457,7 +457,7 @@ class OptionsTabSelector extends React.Component {
               key: this.sfHost + Constants.CLIENT_ID,
               inputSize: "5",
               tooltip: "For orgs with API Access Control. Your admin creates a connected app (or External Client App) with PKCE and the callback URL "
-                + getRedirectUri("data-export.html") + ", then you paste its Consumer Key here. Generate Access Token then appears in Utilities.",
+                + getRedirectUri("data-export.html") + ", then you paste its Consumer Key here. Then type \"token\" in the popup's Search to Generate Access Token.",
               actionButton: {
                 label: "Delete Token",
                 title: "Delete the connected app generated token",

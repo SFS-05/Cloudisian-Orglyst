@@ -71,9 +71,9 @@ test.describe("Options", () => {
     test("Verify Tabs Exist", async ({page, extensionId}) => {
       await initOptionsPage(page, extensionId);
 
-      // Sections in the sidebar, grouped: Orglyst, Utilities (the general-purpose tools), Advanced.
+      // Sections in the sidebar, grouped: Orglyst, Tools (the general-purpose tools), Advanced.
       const groups = await page.locator(".sfir-options-group").allTextContents();
-      expect(groups.map(group => group.trim().toLowerCase())).toEqual(["orglyst", "utilities", "advanced"]);
+      expect(groups.map(group => group.trim().toLowerCase())).toEqual(["orglyst", "tools", "advanced"]);
       const sections = await page.locator("a[role='tab']").allTextContents();
       expect(sections).toEqual(["General", "Appearance", "Command", "Org safety", "AI & Agent", "Data in this browser",
         "Data Export", "Data Import", "Field Creator", "Download Metadata", "Flow Scanner", "Debug Logs", "REST Explorer", "Inspect",

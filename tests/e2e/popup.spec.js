@@ -372,13 +372,12 @@ test.describe("Popup", () => {
     if (tool) await openTool(page, tool);
   }
 
-  /** Command > Utilities: where the data, metadata, developer and org tools live now. */
-  async function openUtilities(page) {
+  /** The data, metadata, developer and org tools: found by name in Search, in its Tools group. */
+  async function findTool(page, name) {
     const popup = page.frameLocator(".insext-popup");
-    await popup.getByRole("tab", {name: "Command", exact: true}).click();
-    const toggle = popup.getByRole("button", {name: /^Utilities/});
-    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-    return popup.getByRole("region", {name: "Utilities"});
+    await popup.getByRole("tab", {name: "Search", exact: true}).click();
+    await popup.getByRole("combobox", {name: "Search Salesforce or ask a question"}).fill(name);
+    return popup.locator(".sfi-group", {has: popup.locator(".sfi-group__title", {hasText: "Tools"})}).getByRole("link", {name: new RegExp(name)}).first();
   }
 
   async function waitForObjectsTabToLoad(page) {
@@ -408,15 +407,13 @@ test.describe("Popup", () => {
     test("Verify Main Sections Exist", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
       const popup = page.frameLocator(".insext-popup");
-      // The original tool lists are no longer a section under every view: they are Command > Utilities.
-      for (const heading of ["Data & Metadata", "Platform Tools", "Management"]) {
+      // The original tool lists are no longer a section: no Utilities either; each tool is found by name in Search.
+      for (const heading of ["Data & Metadata", "Platform Tools", "Management", "Utilities"]) {
         await expect(popup.getByText(heading, {exact: true})).toHaveCount(0);
       }
-      const utilities = await openUtilities(page);
-      for (const group of ["Data", "Metadata", "Developer", "Org"]) await expect(utilities.getByRole("heading", {name: group, exact: true})).toBeVisible();
       for (const name of ["Data Export", "Data Import", "Field Creator", "Download Metadata", "Dependencies Explorer", "Logs Viewer",
         "REST Explorer", "Event Monitor"]) {
-        await expect(utilities.getByRole("link", {name: new RegExp(name)})).toBeVisible();
+        await expect(await findTool(page, name)).toBeVisible();
       }
       // The intelligence features are their own section.
       await popup.getByRole("tab", {name: "Intelligence", exact: true}).click();
@@ -440,14 +437,14 @@ test.describe("Popup", () => {
 
     test("Click Data Export Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-      const exportLink = (await openUtilities(page)).getByRole("link", {name: /Data Export/});
+      const exportLink = await findTool(page, "Data Export");
       await expect(exportLink).toBeVisible();
       expect(await exportLink.getAttribute("href")).toContain("data-export.html");
     });
 
     test("Click Data Import Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-      const importLink = (await openUtilities(page)).getByRole("link", {name: /Data Import/});
+      const importLink = await findTool(page, "Data Import");
       await expect(importLink).toBeVisible();
       expect(await importLink.getAttribute("href")).toContain("data-import.html");
     });
@@ -463,7 +460,7 @@ test.describe("Popup", () => {
       ]);
     });
 
-    for (const [name, pageName, heading] of [["Flow Intelligence", "flow-intelligence", null], ["Metadata 360", "metadata-360", "Metadata 360"],
+    for (const [name, pageName, heading] of [["Flow Intelligence", "flow-intelligence", null], ["Dependency Explorer", "dependencies-explorer", null],
       ["Unused Metadata", "likely-unused", "Likely Unused Metadata"], ["Permission Analysis", "permission-analysis", "Permission Analysis"]]) {
       test(`${name} is in Intelligence and opens its dedicated page`, async ({page, extensionId}) => {
         await initPopupPage(page, extensionId, null);
@@ -476,20 +473,20 @@ test.describe("Popup", () => {
           link.click()
         ]);
         if (heading) await expect(page.getByRole("heading", {name: heading, exact: true}).first()).toBeVisible();
-        else await expect(page.locator("text=Flow Intelligence").first()).toBeVisible();
+        else await expect(page).toHaveTitle(new RegExp(`^${name === "Dependency Explorer" ? "Dependencies Explorer" : name}`));
       });
     }
 
     test("Click REST Explorer Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-      const restLink = (await openUtilities(page)).getByRole("link", {name: /REST Explorer/});
+      const restLink = await findTool(page, "REST Explorer");
       await expect(restLink).toBeVisible();
       expect(await restLink.getAttribute("href")).toContain("rest-explore.html");
     });
 
     test("Click Event Monitor Link", async ({page, extensionId}) => {
       await initPopupPage(page, extensionId);
-      const eventLink = (await openUtilities(page)).getByRole("link", {name: /Event Monitor/});
+      const eventLink = await findTool(page, "Event Monitor");
       await expect(eventLink).toBeVisible();
       expect(await eventLink.getAttribute("href")).toContain("event-monitor.html");
     });

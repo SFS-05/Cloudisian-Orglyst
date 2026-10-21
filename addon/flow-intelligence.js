@@ -7,7 +7,10 @@ import {
   buildFlowAIContext,
   buildAIRequestEnvelope,
   ERROR_CATEGORIES,
-  toDebugString
+  toDebugString,
+  flowAccessSources,
+  objectAutomation,
+  flowRunSettings
 } from "./shared/index.js";
 import {PageHeader} from "./components/PageHeader.js";
 import {copyToClipboard, UserInfoModel} from "./utils.js";
@@ -27,6 +30,7 @@ const TABS = [
   ["diagram", "Diagram"],
   ["tree", "Tree"],
   ["dependencies", "Dependencies"],
+  ["access", "Access & automation"],
   ["impact", "Impact"],
   ["risks", "Risks"],
   ["report", "Report"]
@@ -405,6 +409,7 @@ class App extends React.Component {
       if (!this.userInfoModel) {
         this.userInfoModel = new UserInfoModel(this.trackUserInfo);
       }
+      this.capabilities = capability;
       const service = new FlowIntelligenceService({
         capabilities: capability,
         orgId: sfHost,
@@ -628,7 +633,33 @@ class App extends React.Component {
   }
 
   selectTab(tab) {
-    this.setState({tab});
+    this.setState({tab}, () => this.loadContext());
+  }
+
+  componentDidUpdate() {
+    // Another flow while Access & automation is open: read its access and automation.
+    this.loadContext();
+  }
+
+  /** The flow's definition and trigger object: what Access & automation is read for. */
+  contextKey(result = this.state.result) {
+    const definitionId = result?.model?.identity?.definitionId || this.state.selectedDefinition?.DurableId || null;
+    return result && !result.inventoryOnly ? `${definitionId}:${result.model.start.triggerObject}` : null;
+  }
+
+  /** Who can run the flow and what else runs on its object, read once per flow when the tab opens. */
+  async loadContext() {
+    const {tab, result, context} = this.state;
+    const key = this.contextKey();
+    if (tab !== "access" || !key || !this.capabilities || context?.key === key) return;
+    const definitionId = result.model.identity.definitionId || this.state.selectedDefinition?.DurableId;
+    const objectApiName = /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(result.model.start.triggerObject || "") ? result.model.start.triggerObject : null;
+    this.setState({context: {key, loading: true}});
+    const settle = promise => promise.then(value => ({value, error: null}), error => ({value: null, error}));
+    const [access, automation] = await Promise.all([settle(flowAccessSources(this.capabilities, definitionId)),
+      objectApiName ? settle(objectAutomation(this.capabilities, objectApiName)) : Promise.resolve({value: null, error: null})]);
+    if (!this.mounted || this.contextKey() !== key) return;
+    this.setState({context: {key, loading: false, access: access.value, accessError: access.error, automation: automation.value, automationError: automation.error}});
   }
 
   openAI() {
@@ -1356,6 +1387,61 @@ class App extends React.Component {
     );
   }
 
+  /** Who can run the flow, in which context, and the other automation on its object (from Salesforce). */
+  renderAccess(result) {
+    if (result.inventoryOnly) {
+      return h("div", {className: "flow-intelligence__inline-empty"}, "Access and automation need the Flow definition, which is not available for this Flow.");
+    }
+    const context = this.state.context?.key === this.contextKey() ? this.state.context : null;
+    if (!context || context.loading) {
+      return h("div", {className: "flow-intelligence__inline-empty", role: "status"}, "Reading access and automation from Salesforce...");
+    }
+    const run = flowRunSettings(result.model.rawMetadata);
+    const trigger = String(result.model.start.triggerType || "");
+    const automatic = /^Record|Scheduled|PlatformEvent/i.test(trigger);
+    const sources = context.access || [];
+    const setupLink = source => (source.setupId && sfHost
+      ? `https://${sfHost}/lightning/setup/${source.kind === "Profile" ? "EnhancedProfiles" : "PermSets"}/page?address=${encodeURIComponent(`/${source.setupId}`)}`
+      : null);
+    const who = run.restricted === true
+      ? "Only the profiles and permission sets below can run it: the flow requires extra permission to run."
+      : (automatic ? `It starts by itself (${readableApiValue(trigger)}), for whoever causes the change; no one runs it by hand.`
+      : "Anyone with the Run Flows permission (or a Flow User license) can run it.");
+    const automation = context.automation;
+    const list = (title, part, item) => h("section", {className: "flow-intelligence__dependency-group"},
+      h("h3", null, h("span", null, title), h("span", {className: "flow-intelligence__count"}, part?.value ? part.value.length : "–")),
+      part?.error ? h("p", {className: "flow-intelligence__muted"}, `Unavailable: ${part.error.message}`)
+      : (part?.value?.length ? h("ul", null, part.value.map(entry => h("li", {key: entry.id || entry.name, className: "flow-intelligence__dependency-item"}, item(entry))))
+      : h("p", {className: "flow-intelligence__muted"}, "None on this object.")));
+    const state = active => h("span", {className: `flow-intelligence__run-state flow-intelligence__run-state--${active ? "active" : "inactive"}`}, active ? "Active" : "Inactive");
+    return h("div", null,
+      h("section", {className: "flow-intelligence__dependency-group flow-intelligence__access"},
+        h("h3", null, h("span", null, "Who can run this flow", h("span", {className: "flow-intelligence__source-badge"}, "Salesforce"))),
+        h("div", {className: "flow-intelligence__facts"},
+          [["Runs in", run.runsAs], ["Restricted to listed profiles and permission sets", run.restricted == null ? "Not set in this version" : (run.restricted ? "Yes" : "No")]]
+            .map(([name, value]) => h("div", {className: "flow-intelligence__fact", key: name}, h("span", null, name), h("strong", null, value)))),
+        h("p", null, who),
+        context.accessError ? h("p", {className: "flow-intelligence__muted"}, `Profiles and permission sets: unavailable (${context.accessError.message}).`)
+        : (sources.length ? h("ul", {className: "flow-intelligence__access-list"}, sources.map(source => h("li", {key: source.id},
+          h("span", {className: "flow-intelligence__source-badge"}, source.kind), h("strong", null, source.name),
+          setupLink(source) ? h("a", {href: setupLink(source), target: "_blank", rel: "noopener noreferrer"}, "Open in Setup") : null)))
+        : h("p", {className: "flow-intelligence__muted"}, "No profile or permission set lists this flow (SetupEntityAccess)."))),
+      automation ? h("div", null,
+        h("div", {className: "flow-intelligence__logic-note"},
+          h("strong", null, `Other automation on ${automation.label}: `),
+          "when a record is saved, Salesforce runs before-save flows, before triggers, validation rules, after triggers, workflow rules, then after-save flows."),
+        h("div", {className: "flow-intelligence__groups"},
+          list("Record-triggered flows", automation.flows, flow => [
+            h("a", {key: "name", href: `flow-intelligence.html?${new URLSearchParams({host: sfHost || "", flowDefId: flow.id})}`}, flow.label),
+            flow.id === (result.model.identity.definitionId || this.state.selectedDefinition?.DurableId) ? h("small", {key: "this"}, " · this flow") : null,
+            h("small", {key: "trigger"}, ` · ${readableApiValue(flow.trigger)} `), h("span", {key: "state"}, state(flow.active))]),
+          list("Apex triggers", automation.triggers, trigger => [h("strong", {key: "name"}, trigger.name), " ", h("span", {key: "state"}, state(trigger.active))]),
+          list("Workflow rules", automation.workflowRules, rule => h("strong", null, rule.name)),
+          list("Validation rules", automation.validationRules, rule => [h("strong", {key: "name"}, rule.name), " ", h("span", {key: "state"}, state(rule.active))])))
+      : (context.automationError ? h("p", {className: "flow-intelligence__muted"}, `Object automation: unavailable (${context.automationError.message}).`)
+      : h("p", {className: "flow-intelligence__muted"}, "This flow does not start from a record change, so there is no object automation to compare.")));
+  }
+
   renderImpact(result) {
     const usedBy = result.nativeDependencies?.usedBy || [];
     const staticTargets = REFERENCE_GROUPS.flatMap(([group, label]) =>
@@ -1435,6 +1521,7 @@ class App extends React.Component {
     if (tab === "diagram") content = this.renderDiagram(result);
     if (tab === "tree") content = this.renderLogic(result);
     if (tab === "dependencies") content = this.renderDependencies(result);
+    if (tab === "access") content = this.renderAccess(result);
     if (tab === "impact") content = this.renderImpact(result);
     if (tab === "risks") content = this.renderRisks(result);
     if (tab === "report") content = this.renderReport(result);

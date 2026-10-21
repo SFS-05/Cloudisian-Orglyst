@@ -240,7 +240,7 @@ body { margin: 0; color: #1f2d36; background: var(--pa-canvas); }
 .ua360__legend .ua360__mark { width: 1.25rem; height: 1.25rem; font-size: .72rem; cursor: default; }
 .ua360__mark { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; padding: 0; border: 1px solid transparent; border-radius: 50%; font: inherit; font-size: .85rem; font-weight: 800; line-height: 1; cursor: pointer; }
 .ua360__mark--yes { color: #047857; background: #d1fae5; }
-.ua360__mark--no { color: #93a8b8; background: none; }
+.ua360__mark--no { color: #a4566a; background: #fbf1f3; }
 .ua360__mark--unknown { color: #92400e; background: #fef3c7; }
 button.ua360__mark:hover { border-color: var(--pa-blue); }
 .ua360__matrix th.ua360__matrix-mark, .ua360__matrix td.ua360__matrix-mark { width: 5.5rem; text-align: center; }
@@ -336,3 +336,17 @@ button.ua360__area { cursor: pointer; }
   .ua360__result { grid-template-columns: 2.5rem minmax(0, 1fr); }
 }
 .ua360__search--compact { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem 1.25rem; }
+
+/* Access profile areas: the numbers behind the level. */
+.ua360__area-count { color: var(--pa-muted); font-size: .78rem; font-style: normal; font-weight: 600; }
+.ua360__area-sources { color: var(--pa-navy) !important; font-weight: 600; }
+.ua360__area-reasons li + li { margin-top: .35rem; }
+
+/* Compare users: tables, the differing rows marked. */
+.ua360__compare-block { margin-top: 1rem; }
+.ua360__compare-block h3 { margin-bottom: .4rem; }
+.ua360__compare-table th[scope="row"] { color: var(--pa-navy); font-weight: 600; text-align: left; }
+.ua360__compare-table td { text-align: center; }
+.ua360__compare-table thead th:not(:first-child) { text-align: center; }
+.ua360__compare-table tr.is-different td, .ua360__compare-table tr.is-different th { background: #fffbeb; }
+.ua360__error-detail { display: block; margin-top: .25rem; color: var(--pa-muted); font-size: .8rem; }

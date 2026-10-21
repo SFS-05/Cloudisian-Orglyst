@@ -16,6 +16,7 @@ const params = new URLSearchParams(location.search);
 const sfHost = params.get("host");
 const orgName = sfHost?.split(".")[0]?.toUpperCase() || "";
 const modes = [PERMISSION_MODES.USER, PERMISSION_MODES.OBJECT, PERMISSION_MODES.FIELD, PERMISSION_MODES.PERMISSION];
+const SUGGEST_DELAY_MS = 350;
 // Deep links (e.g. from the popup's This Page): ?mode=object|field|permission&subject=<API name>,
 // or ?user=<User Id>&tab=<User Access 360 tab>&record=<record Id>.
 const linkedMode = modes.includes(params.get("mode")) ? params.get("mode") : PERMISSION_MODES.USER;
@@ -114,6 +115,7 @@ class App extends React.Component {
       aiGenerating: false
     };
     this.controller = null;
+    this.suggestTimer = null;
     this.userInfoModel = null;
     this.aiProvider = null;
     this.aiController = null;
@@ -127,6 +129,7 @@ class App extends React.Component {
 
   componentWillUnmount() {
     this.mounted = false;
+    clearTimeout(this.suggestTimer);
     this.controller?.abort();
     this.aiController?.abort();
   }
@@ -203,6 +206,11 @@ class App extends React.Component {
       searchComplete: false});
     try {
       const results = await service.search(mode, query);
+      // Typing went on while Salesforce answered: this answer is for an older query.
+      if (this.mounted && (this.state.query !== query || this.state.mode !== mode)) {
+        this.setState({searching: false});
+        return results;
+      }
       if (this.mounted) {
         this.setState({
           suggestions: mode === PERMISSION_MODES.USER ? [] : results,
@@ -257,8 +265,22 @@ class App extends React.Component {
     }
   };
 
+  /** Suggestions while typing: Salesforce is searched once the typing pauses (two letters or more). */
+  onQueryChange = event => {
+    const query = event.target.value;
+    this.setState({query,
+      userDirectory: this.state.mode === PERMISSION_MODES.USER ? [] : this.state.userDirectory,
+      searchComplete: false});
+    clearTimeout(this.suggestTimer);
+    if (query.trim().length >= 2) this.suggestTimer = setTimeout(() => this.state.query === query && this.search(), SUGGEST_DELAY_MS);
+    else this.setState({suggestions: []});
+  };
+
   onSearchKey = event => {
-    if (event.key === "Enter") this.search();
+    if (event.key === "Enter") {
+      clearTimeout(this.suggestTimer);
+      this.search();
+    }
     if (event.key === "Escape") {
       this.setState({query: "",
         suggestions: [],
@@ -369,9 +391,7 @@ class App extends React.Component {
             value: this.state.query,
             placeholder: config.placeholder,
             "aria-label": "Permission analysis search",
-            onChange: event => this.setState({query: event.target.value,
-              userDirectory: this.state.mode === PERMISSION_MODES.USER ? [] : this.state.userDirectory,
-              searchComplete: false}),
+            onChange: this.onQueryChange,
             onKeyDown: this.onSearchKey}),
           this.state.mode !== PERMISSION_MODES.USER && this.state.suggestions.length
             ? h("div", {className: "permission-analysis__suggestions", role: "listbox"},
@@ -393,7 +413,7 @@ class App extends React.Component {
           className: "slds-button slds-button_neutral",
           onClick: () => this.controller?.abort()}, "Cancel") : null),
       h("p", {className: "permission-analysis__search-hint"}, config.hint,
-        " Select a suggestion to run the analysis."),
+        " Suggestions appear as you type; select one to run the analysis."),
       this.state.selected ? h("div", {className: "permission-analysis__selection", role: "status"},
         h("span", null, this.state.mode === PERMISSION_MODES.USER ? "User access profile" : "Current selection"),
         h("strong", null, this.state.selected.label || this.state.selected.apiName),

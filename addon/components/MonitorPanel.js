@@ -189,8 +189,8 @@ export default class MonitorPanel extends React.PureComponent {
           holders != null ? `${holders} with Modify All Data` : null),
       tile(MONITOR_FOCUS.METADATA, "Metadata", "layers", "metadata", metadata ? `${metadata.items.length} changed` : null,
         metadata ? `${created} new${audit ? ` · ${deleted} deleted` : ""}` : null),
-      tile(MONITOR_FOCUS.DATA, "Data / API", "gauge", "limits", limits?.api ? `API ${limits.api.percent}%` : null,
-        limits?.dataStorage ? `Storage ${limits.dataStorage.percent}%` : null)
+      tile(MONITOR_FOCUS.DATA, "Data / API", "gauge", "limits", limits?.api ? `API ${limits.api.percent}% used` : null,
+        limits?.dataStorage ? `Storage ${limits.dataStorage.percent}% used` : null)
     ];
   }
 
@@ -406,31 +406,48 @@ export default class MonitorPanel extends React.PureComponent {
         h("small", null, `${when(event.at)}${event.by ? ` by ${event.by}` : ""} · SetupAuditTrail`))))
       : h("p", {className: "sfi-muted"}, "No deletions recorded.")) : this.sourceState("audit"),
       h("h4", {className: "sfi-sub"}, "Potentially unused"),
-      !unused ? this.sourceState("unused") : (unused.scanned
-        ? h("p", {className: "sfi-facts"}, `${(unused.counts["Likely Unused"] || 0) + (unused.counts["Possibly Unused"] || 0)} of ${unused.analyzed} `
-          + `components without evidence of use · scan of ${new Date(unused.scannedAt).toLocaleDateString()} `,
-        h("a", {href: `likely-unused.html?${new URLSearchParams({host: this.props.sfHost})}`, target: this.props.linkTarget}, "Open"))
-        : h("p", {className: "sfi-muted"}, `${unused.reason} `,
-          h("a", {href: `likely-unused.html?${new URLSearchParams({host: this.props.sfHost})}`, target: this.props.linkTarget}, "Run a scan"))));
+      !unused ? this.sourceState("unused") : (unused.scanned ? this.renderUnused(unused)
+      : h("p", {className: "sfi-muted"}, `${unused.reason} `,
+        h("a", {href: `likely-unused.html?${new URLSearchParams({host: this.props.sfHost})}`, target: this.props.linkTarget}, "Run a scan"))));
+  }
+
+  /** The last scan's unused components: each opens its own Metadata 360 page; the full list is Unused Metadata. */
+  renderUnused(unused) {
+    const total = (unused.counts["Likely Unused"] || 0) + (unused.counts["Possibly Unused"] || 0);
+    const samples = unused.samples || [];
+    return h("div", null,
+      h("p", {className: "sfi-facts"}, `${total} of ${unused.analyzed} components without evidence of use · scan of ${new Date(unused.scannedAt).toLocaleDateString()}`),
+      samples.length ? h("ul", {className: "sfi-events"}, samples.map(item => h("li", {key: item.key},
+        h("span", {className: "sfi-signal sfi-signal--review-recommended"}, item.conclusion),
+        h("strong", null, item.name), h("span", null, item.type.replace(/([a-z])([A-Z])/g, "$1 $2")),
+        h("a", {className: "sfi-events__open", href: item.href, target: this.props.linkTarget, title: `${item.apiName} in Metadata 360`}, "Open")))) : null,
+      total ? h("a", {className: "sfi-open", href: `likely-unused.html?${new URLSearchParams({host: this.props.sfHost})}`, target: this.props.linkTarget},
+        `See all ${total} in Unused Metadata`) : null);
   }
 
   renderData() {
     const limits = this.value("limits");
     if (!limits) return this.sourceState("limits");
-    const meterRow = (label, value) => h("li", {key: label, className: "sfi-meter"},
+    // Salesforce's own numbers from REST /limits: used of the maximum, and what is left.
+    const meterRow = (label, value, format, left) => h("li", {key: label, className: "sfi-meter"},
       h("span", null, label),
       value ? h("span", {className: "sfi-meter__track",
         role: "meter",
         "aria-valuemin": 0,
         "aria-valuemax": 100,
         "aria-valuenow": value.percent,
-        "aria-label": `${label} ${value.percent}%`},
+        "aria-label": `${label} ${value.percent}% used`},
       h("span", {className: `sfi-meter__bar${value.percent >= 90 ? " is-high" : (value.percent >= 80 ? " is-warn" : "")}`,
         style: {width: `${Math.min(100, value.percent)}%`}})) : null,
-      h("strong", null, value ? `${value.percent}%` : "Not reported"));
+      h("strong", null, value ? `${value.percent}%` : "Not reported"),
+      value ? h("small", {className: "sfi-meter__numbers"}, `${format(value.used)} of ${format(value.max)} used · ${format(value.remaining)} ${left}`) : null);
+    const calls = number => number.toLocaleString();
+    const megabytes = number => (number >= 1024 ? `${(number / 1024).toLocaleString(undefined, {maximumFractionDigits: 1})} GB`
+      : `${number.toLocaleString()} MB`);
     return h("div", null,
-      h("ul", {className: "sfi-meters"}, meterRow("Daily API requests", limits.api), meterRow("Data storage", limits.dataStorage),
-        meterRow("File storage", limits.fileStorage)),
+      h("ul", {className: "sfi-meters"}, meterRow("Daily API requests", limits.api, calls, "left in the last 24 hours"),
+        meterRow("Data storage", limits.dataStorage, megabytes, "free"),
+        meterRow("File storage", limits.fileStorage, megabytes, "free")),
       h("p", {className: "sfi-evidence"}, limits.evidence, " · ",
         h("a", {href: `limits.html?${new URLSearchParams({host: this.props.sfHost})}`, target: this.props.linkTarget}, "All limits")),
       h("button", {type: "button", className: "sfi-open sfi-org-link", onClick: () => this.props.onAction({type: "tool", kind: "org"})},

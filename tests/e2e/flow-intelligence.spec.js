@@ -574,6 +574,49 @@ test.describe("Flow Intelligence", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test("Access & automation: who can run the flow (profiles, permission sets) and the other automation on its object", async ({page, extensionId}) => {
+    // Salesforce's answers for this tab; every other request goes on to the routes above.
+    const answers = [
+      [/FROM SetupEntityAccess WHERE SetupEntityId = /i, [{ParentId: "0PS000000000001AAA"}, {ParentId: "0PS000000000002AAA"}]],
+      [/FROM PermissionSet WHERE Id IN/i, [
+        {Id: "0PS000000000001AAA", IsOwnedByProfile: true, ProfileId: "00e000000000001AAA", Profile: {Name: "System Administrator"}, Label: "X00ex"},
+        {Id: "0PS000000000002AAA", IsOwnedByProfile: false, Label: "Flow Runners", Name: "Flow_Runners"}]],
+      [/FROM FlowDefinitionView WHERE TriggerObjectOrEventLabel = 'Account'/i, [
+        {DurableId: flowDefId, ApiName: "Test_Flow", Label: "Test Flow", TriggerType: "RecordAfterSave", IsActive: true},
+        {DurableId: "300000000000009AAA", ApiName: "Account_Defaults", Label: "Account Defaults", TriggerType: "RecordBeforeSave", IsActive: false}]],
+      [/FROM EntityDefinition WHERE QualifiedApiName = 'Account'/i, [{DurableId: "Account"}]],
+      [/FROM ApexTrigger WHERE TableEnumOrId = 'Account'/i, [{Id: "01q000000000001AAA", Name: "AccountTrigger", Status: "Active"}]],
+      [/FROM WorkflowRule WHERE TableEnumOrId = 'Account'/i, [{Id: "01Q000000000001AAA", Name: "Account Owner Alert"}]],
+      [/FROM ValidationRule WHERE EntityDefinition.QualifiedApiName = 'Account'/i, [{Id: "03d000000000001AAA", ValidationName: "Name_Required", Active: true}]]
+    ];
+    await page.route(url => url.href.includes(mockHost), async route => {
+      const url = route.request().url();
+      if (/\/sobjects\/Account\/describe/.test(url)) {
+        await fulfillSuccess(route, {name: "Account", label: "Account", fields: []});
+        return;
+      }
+      const query = new URL(url).searchParams.get("q") || "";
+      const answer = answers.find(([pattern]) => pattern.test(query));
+      if (answer) await fulfillSuccess(route, {records: answer[1], totalSize: answer[1].length, done: true});
+      else await route.fallback();
+    });
+    const pageErrors = await openPage(page, extensionId);
+    await searchAndSelect(page, "Test_Flow", "Test Flow");
+    await page.getByRole("tab", {name: "Access & automation"}).click();
+    const panel = page.locator("#flow-panel-access");
+    await expect(panel).toContainText("Who can run this flow");
+    await expect(panel).toContainText("It starts by itself (Record After Save)");
+    const sources = panel.locator(".flow-intelligence__access-list li");
+    await expect(sources).toHaveText([/Permission set\s*Flow Runners/, /Profile\s*System Administrator/]);
+    await expect(sources.filter({hasText: "System Administrator"}).getByRole("link", {name: "Open in Setup"}))
+      .toHaveAttribute("href", `https://${mockHost}/lightning/setup/EnhancedProfiles/page?address=%2F00e000000000001AAA`);
+    await expect(panel).toContainText("Other automation on Account");
+    await expect(panel.getByRole("link", {name: "Account Defaults"})).toHaveAttribute("href", `flow-intelligence.html?host=${mockHost}&flowDefId=300000000000009AAA`);
+    await expect(panel).toContainText("this flow");
+    for (const name of ["AccountTrigger", "Account Owner Alert", "Name_Required"]) await expect(panel).toContainText(name);
+    expect(pageErrors).toEqual([]);
+  });
+
   test("shows an honest unavailable state when Salesforce exposes no templates", async ({page, extensionId}) => {
     const pageErrors = await openPage(page, extensionId);
     await page.getByRole("tab", {name: "Templates (0)"}).click();

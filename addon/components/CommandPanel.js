@@ -6,10 +6,10 @@
  * One engine behind two tabs (the "mode" prop). Search is the universal box;
  * empty, it shows Recent (viewed, analyzed, changed, pinned). Command is the
  * Quick actions (each opens a full feature on the open page: Record 360,
- * Object & impact, access, dependencies, record compare, Metadata 360), the
+ * Object & impact, access, dependencies, record compare, Metadata 360) and the
  * dashboard of the open Salesforce page ("On this page"; the popup header has
- * your own profile), and, folded away, the Utilities (data, metadata,
- * developer and org tools). Each tab keeps its own open workspace.
+ * your own profile). The data, metadata and developer tools are found by
+ * name in Search. Each tab keeps its own open workspace.
  * Typing shows instant results (questions, workspaces, recent items, Setup
  * pages), then Salesforce groups as each one arrives. Every result opens an
  * existing feature; components also open in Org Explorer 360, records preview
@@ -21,6 +21,7 @@ import {
 } from "../shared/command-catalog.js";
 import {PAGE_KINDS, detectPageContext} from "../shared/page-context.js";
 import {servicesFor, monitorFor, sessionState, localList} from "./popup-services.js";
+import {allUtilities} from "../shared/utility-catalog.js";
 import {Icon, AgentOrb} from "./PopupIcons.js";
 import ThisPagePanel from "./ThisPagePanel.js";
 import RecordPreview from "./RecordPreview.js";
@@ -90,6 +91,8 @@ export default class CommandPanel extends React.PureComponent {
     this.state = {
       query: sessionState.get("commandQuery", ""),
       remote: {},
+      // The term the Salesforce groups in `remote` belong to.
+      remoteTerm: null,
       active: -1,
       recent,
       analyzed,
@@ -100,8 +103,7 @@ export default class CommandPanel extends React.PureComponent {
       // null: open on a Salesforce page, closed on Home, until the user chooses.
       contextOpen: storedFlag(CONTEXT_OPEN_KEY, null),
       recentTab: sessionState.get("commandRecentTab", recent.length || !analyzed.length ? "viewed" : "analyzed"),
-      changed: null,
-      utilitiesOpen: sessionState.get("commandUtilitiesOpen", false)
+      changed: null
     };
     this.timer = null;
     this.controller = null;
@@ -191,14 +193,14 @@ export default class CommandPanel extends React.PureComponent {
       const {command} = await servicesFor(sfHost, sfConn, apiVersion);
       if (signal.aborted) return;
       const planned = command.plan(term, this.pageContext()).map(([group]) => group);
-      this.setState({remote: Object.fromEntries(planned.map(group => [group, {loading: true, items: [], error: null}]))});
+      this.setState({remote: Object.fromEntries(planned.map(group => [group, {loading: true, items: [], error: null}])), remoteTerm: term});
       await command.search(term, {context: this.pageContext(),
         signal,
         onGroup: (group, {items, error}) => {
           if (this.mounted && !signal.aborted) this.setState(state => ({remote: {...state.remote, [group]: {loading: false, items, error}}}));
         }});
     } catch (error) {
-      if (this.mounted && !signal.aborted) this.setState({remote: {[RESULT_GROUPS.RECORDS]: {loading: false, items: [], error}}});
+      if (this.mounted && !signal.aborted) this.setState({remote: {[RESULT_GROUPS.RECORDS]: {loading: false, items: [], error}}, remoteTerm: term});
     }
   }
 
@@ -208,7 +210,7 @@ export default class CommandPanel extends React.PureComponent {
     const {sfHost, setupLinks, agentUrl, agent} = this.props;
     const context = this.pageContext();
     const local = [...contextResults(query, {context, host: sfHost}), ...routeQuestion(query, {context, host: sfHost, agentUrl, agent}),
-      ...localResults(query, {host: sfHost, setupLinks}), ...recentResults(query, [...recent, ...analyzed])];
+      ...localResults(query, {host: sfHost, setupLinks, toolLinks: this.toolLinks()}), ...recentResults(query, [...recent, ...analyzed])];
     const byGroup = new Map();
     for (const item of local) byGroup.set(item.group, {items: [...(byGroup.get(item.group)?.items || []), item], loading: false, error: null});
     for (const [group, value] of Object.entries(remote)) {
@@ -223,10 +225,21 @@ export default class CommandPanel extends React.PureComponent {
       .filter(group => group.items.length || group.loading || group.error);
   }
 
+  /** The popup's links to the tools (with the open page's context) and their keys, by tool id. */
+  toolLinks() {
+    return Object.fromEntries(allUtilities(this.props.utilities).map(item => [item.id, {href: item.href, shortcut: item.shortcut}]));
+  }
+
+  /** True once every search has answered and none found a match (an always-offered fallback is not one). */
+  foundNothing(groups) {
+    return !groups.some(group => group.loading || group.items.some(item => !item.fallback));
+  }
+
   onKeyDown = event => {
     // Typing here must never trigger the popup's single-key shortcuts.
     event.stopPropagation();
-    const items = this.groups().flatMap(group => group.items);
+    const groups = this.groups();
+    const items = this.foundNothing(groups) ? [] : groups.flatMap(group => group.items);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!items.length) return;
@@ -252,7 +265,7 @@ export default class CommandPanel extends React.PureComponent {
     } else if (action.type === "explore") {
       this.setView({kind: "explore", initial: {component: action.component || null, tab: action.tab || null, searchType: action.searchType || "All"}});
     } else if (action.type === "investigate") {
-      this.setView({kind: "investigate", initial: {question: action.question || "", open: action.open || null}});
+      this.setView({kind: "investigate", initial: {question: action.question || "", open: action.open || null, run: action.run}});
     } else if (action.type === "record360") {
       this.setView({kind: "record360", initial: {recordId: action.recordId || null, objectApiName: action.objectApiName || null, tab: action.tab || "fields"}});
     } else if (action.type === "object-analysis") {
@@ -436,9 +449,12 @@ export default class CommandPanel extends React.PureComponent {
   renderResults() {
     const groups = this.groups();
     let index = 0;
-    if (!groups.length) {
-      return h("p", {className: "sfi-empty"}, this.props.isPopupExpanded ? "No matches yet. Try a name, an API name, or a question."
-        : "Open the popup on a Salesforce page to search.");
+    if (!this.props.isPopupExpanded) return h("p", {className: "sfi-empty"}, "Open the popup on a Salesforce page to search.");
+    if (this.foundNothing(groups)) {
+      // Salesforce has not been asked yet (the pause after typing): not a "no results" yet.
+      if (this.state.remoteTerm !== this.state.query.trim()) return h("p", {className: "sfi-loading", role: "status"}, "Searching…");
+      // Every search has answered and none found anything: say so, and offer the Investigation Center.
+      return this.renderNoResults(groups.filter(group => group.error), groups.flatMap(group => group.items).filter(item => item.fallback));
     }
     return h("div", {className: "sfi-results", id: "sfi-command-results", role: "listbox", "aria-label": "Command results"},
       groups.map(group => h("section", {key: group.group, className: "sfi-group", "aria-label": group.group},
@@ -446,6 +462,27 @@ export default class CommandPanel extends React.PureComponent {
           group.loading ? h("span", {className: "sfi-group__status", role: "status"}, "Searching…") : null),
         group.error ? h("p", {className: "sfi-group__error"}, `Unavailable: ${group.error.message}`) : null,
         group.items.length ? h("ul", {className: "sfi-group__list"}, group.items.map(item => this.renderItem(item, index++))) : null)));
+  }
+
+  /** No result anywhere: a clear message, what to try, and the Investigation Center with the search as its question. */
+  renderNoResults(failed, fallbacks = []) {
+    const term = this.state.query.trim();
+    return h("section", {className: "sfi-no-results", role: "status", "aria-label": "No results"},
+      h("span", {className: "sfi-no-results__icon", "aria-hidden": "true"}, h(Icon, {name: "search", size: 22})),
+      h("h3", {className: "sfi-no-results__title"}, "No results found"),
+      h("p", {className: "sfi-no-results__text"}, `Nothing in this org matches “${term}”.`),
+      h("p", {className: "sfi-no-results__hint"}, "Check the spelling, or try a record name, an API name such as Account.Industry, or a question."),
+      h("button", {type: "button",
+        className: "sfi-action sfi-action--primary sfi-no-results__action",
+        onClick: () => this.act({type: "investigate", question: `Where is "${term}" used in this org?`, run: false})},
+      h(Icon, {name: "investigate", size: 14}), "Investigate it in the Investigation Center"),
+      h("p", {className: "sfi-no-results__hint"}, "The Investigation Center checks metadata, dependencies and access, and keeps the answer."),
+      fallbacks.map(item => h("a", {key: item.key,
+        className: "sfi-no-results__more",
+        href: item.href,
+        rel: "noopener",
+        target: linkTarget(item.href, this.props.sfHost, this.props.linkTarget)}, `Or ${item.label.charAt(0).toLowerCase()}${item.label.slice(1)}`)),
+      failed.length ? h("p", {className: "sfi-group__error"}, `Not searched: ${failed.map(group => `${group.group} (${group.error.message})`).join("; ")}`) : null);
   }
 
   /** An entry in a short list: a link or an action button. */
@@ -522,36 +559,6 @@ export default class CommandPanel extends React.PureComponent {
       h("div", {role: "tabpanel", "aria-label": tabs.find(([id]) => id === tab)[1]}, body));
   }
 
-  renderUtilities() {
-    const {utilities = [], linkTarget: target, onUtility} = this.props;
-    const open = this.state.utilitiesOpen;
-    const count = utilities.reduce((sum, group) => sum + group.items.length, 0);
-    if (!count) return null;
-    return h("section", {className: `sfi-utilities${open ? " is-open" : ""}`, "aria-label": "Utilities"},
-      h("button", {type: "button",
-        className: "sfi-disclosure sfi-utilities__toggle",
-        "aria-expanded": open ? "true" : "false",
-        "aria-controls": "sfi-utilities-list",
-        onClick: () => {
-          sessionState.set("commandUtilitiesOpen", !open);
-          this.setState({utilitiesOpen: !open});
-        }},
-      h(Icon, {name: "chevron", size: 12, className: `sfi-disclosure__chevron${open ? " is-open" : ""}`}),
-      h(Icon, {name: "wrench", size: 13, className: "sfi-utilities__icon"}),
-      h("span", {className: "sfi-disclosure__title"}, "Utilities"),
-      h("span", {className: "sfi-disclosure__meta"}, open ? `${count} tools` : "Data Export, Import, Logs, Metadata…")),
-      open ? h("div", {id: "sfi-utilities-list", className: "sfi-utilities__groups"}, utilities.map(group => h("div", {key: group.id, className: "sfi-utilities__group"},
-        h("h4", null, group.label),
-        h("ul", null, group.items.map(item => h("li", {key: item.id},
-          h("a", {href: item.href,
-            target: item.external ? linkTarget(item.href, this.props.sfHost, target) : target,
-            rel: "noopener",
-            title: item.detail,
-            onClick: item.action ? event => onUtility?.(item, event) : undefined},
-          h("span", null, item.label),
-          item.shortcut ? h("kbd", {title: `Shortcut: ${item.shortcut}`}, item.shortcut) : null))))))) : null);
-  }
-
   /** Quick actions: each opens a full feature, aimed at the page that is open. */
   renderQuickActions(context) {
     const {sfHost, linkTarget: target, agent} = this.props;
@@ -570,13 +577,12 @@ export default class CommandPanel extends React.PureComponent {
       })));
   }
 
-  /** Command: the actions on the open page, then the tools. */
+  /** Command: the actions on the open page, and its dashboard. */
   renderHome() {
     const context = this.pageContext();
     return h("div", {className: "sfi-home"},
       this.renderQuickActions(context),
-      this.renderContext(context),
-      this.renderUtilities());
+      this.renderContext(context));
   }
 
   renderView() {

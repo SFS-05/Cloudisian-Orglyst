@@ -17,6 +17,11 @@ const params = new URLSearchParams(location.search);
 const sfHost = params.get("host");
 const orgName = sfHost?.split(".")[0]?.toUpperCase() || "";
 const PAGE_SIZE = 200;
+/** The classification filter's two groupings: what has no evidence of use (the default), and everything analyzed. */
+const UNUSED_VIEW = "Unused candidates";
+const ALL_VIEW = "All analyzed";
+// ?view=all opens every analyzed component; otherwise the page opens on the unused candidates.
+const initialClassification = params.get("view") === "all" ? ALL_VIEW : UNUSED_VIEW;
 
 function cssValue(value) { return String(value || "").replaceAll(" ", "-"); }
 function dateTime(value) { return value ? new Date(value).toLocaleString() : "Unavailable"; }
@@ -60,6 +65,26 @@ function salesforceLink(candidate) {
   return null;
 }
 
+/** The component's own Metadata 360 page: objects and fields by API name, the others by their Id. */
+function metadata360Link(candidate) {
+  const component = candidate.component;
+  const byName = component.type === "CustomObject" || component.type === "CustomField" || !component.id;
+  const args = new URLSearchParams({host: sfHost || "", type: component.type, q: byName ? component.apiName : component.id});
+  return `metadata-360.html?${args}`;
+}
+
+function isUnusedCandidate(result) {
+  return result.classification === UNUSED_CLASSIFICATIONS.LIKELY_UNUSED || result.classification === UNUSED_CLASSIFICATIONS.POSSIBLY_UNUSED;
+}
+
+/** Each value with how many results have it, in the order given; values no result has are left out. */
+function presentValues(results, valueOf, order = null) {
+  const counts = new Map();
+  for (const result of results) counts.set(valueOf(result), (counts.get(valueOf(result)) || 0) + 1);
+  const values = order ? order.filter(value => counts.has(value)) : [...counts.keys()].sort();
+  return values.map(value => [value, counts.get(value)]);
+}
+
 function dependenciesLink(candidate) {
   const args = new URLSearchParams({host: sfHost || "", metadataType: candidate.component.type});
   if (candidate.component.id) args.set("metadataItemId", candidate.component.id);
@@ -81,9 +106,8 @@ class App extends React.Component {
       mode: UNUSED_MODES.QUICK,
       type: "All",
       status: "All",
-      classification: "All",
+      classification: initialClassification,
       confidence: "All",
-      evidence: "All",
       search: "",
       shown: PAGE_SIZE,
       userInfoLoading: false,
@@ -199,15 +223,13 @@ class App extends React.Component {
   };
 
   filteredResults() {
-    const {report, type, status, classification, confidence, evidence, search} = this.state;
+    const {report, type, status, classification, confidence, search} = this.state;
     return (report?.results || []).filter(result => {
       if (type !== "All" && result.candidate.component.type !== type) return false;
       if (status !== "All" && result.candidate.status !== status) return false;
-      if (classification !== "All" && result.classification !== classification) return false;
+      if (classification === UNUSED_VIEW && !isUnusedCandidate(result)) return false;
+      if (![UNUSED_VIEW, ALL_VIEW].includes(classification) && result.classification !== classification) return false;
       if (confidence !== "All" && result.confidence !== confidence) return false;
-      if (evidence === "Referenced" && !result.impact.usedBy.length) return false;
-      if (evidence === "No detected references" && result.impact.usedBy.length) return false;
-      if (evidence === "Missing source" && !result.missingEvidence.some(item => /Unavailable|Unknown/i.test(item.state))) return false;
       return !normalized(search) || resultSearchText(result).includes(normalized(search));
     });
   }
@@ -275,17 +297,26 @@ class App extends React.Component {
     );
   }
 
+  /** Filters that offer only what this scan found, each with its count; Status only when it tells components apart. */
   renderFilters() {
-    const field = (label, control) => h("div", {className: "likely-unused__field"}, h("label", null, label), control);
-    const select = (value, values, onChange) => h("select", {value, onChange}, values.map(item => h("option", {key: item, value: item}, displayType(item))));
-    const statuses = [...new Set((this.state.report?.results || []).map(item => item.candidate.status))].sort();
+    const results = this.state.report?.results || [];
+    const field = (label, control) => h("div", {className: "likely-unused__field"}, h("label", {htmlFor: `likely-unused-${label}`}, label), control);
+    const select = (label, value, options, onChange) => h("select", {id: `likely-unused-${label}`, value, onChange},
+      options.map(([option, text]) => h("option", {key: option, value: option}, text)));
+    const counted = (values, label = displayType) => values.map(([value, count]) => [value, `${label(value)} (${count})`]);
+    const set = key => event => this.setState({[key]: event.target.value, shown: PAGE_SIZE});
+    const statuses = presentValues(results, result => result.candidate.status).filter(([status]) => status !== "Unavailable");
+    const unused = results.filter(isUnusedCandidate).length;
     return h("section", {className: "likely-unused__card likely-unused__filters", "aria-label": "Analysis filters"},
-      field("Type", select(this.state.type, ["All", ...UNUSED_SUPPORTED_TYPES], event => this.setState({type: event.target.value, shown: PAGE_SIZE}))),
-      field("Status", select(this.state.status, ["All", ...statuses], event => this.setState({status: event.target.value, shown: PAGE_SIZE}))),
-      field("Classification", select(this.state.classification, ["All", ...Object.values(UNUSED_CLASSIFICATIONS)], event => this.setState({classification: event.target.value, shown: PAGE_SIZE}))),
-      field("Confidence", select(this.state.confidence, ["All", "high", "medium", "low"], event => this.setState({confidence: event.target.value, shown: PAGE_SIZE}))),
-      field("Evidence", select(this.state.evidence, ["All", "Referenced", "No detected references", "Missing source"], event => this.setState({evidence: event.target.value, shown: PAGE_SIZE}))),
-      field("Search", h("input", {type: "search", value: this.state.search, placeholder: "Search metadata...", onChange: event => this.setState({search: event.target.value, shown: PAGE_SIZE})}))
+      field("Show", select("Show", this.state.classification, [[UNUSED_VIEW, `${UNUSED_VIEW} (${unused})`], [ALL_VIEW, `${ALL_VIEW} (${results.length})`],
+        ...counted(presentValues(results, result => result.classification, Object.values(UNUSED_CLASSIFICATIONS)), value => value)], set("classification"))),
+      field("Type", select("Type", this.state.type, [["All", `All types (${results.length})`],
+        ...counted(presentValues(results, result => result.candidate.component.type, UNUSED_SUPPORTED_TYPES))], set("type"))),
+      statuses.length > 1 ? field("Status", select("Status", this.state.status, [["All", "Any status"], ...counted(statuses)], set("status"))) : null,
+      field("Confidence", select("Confidence", this.state.confidence, [["All", "Any confidence"],
+        ...counted(presentValues(results, result => result.confidence, ["high", "medium", "low"]), value => `${value[0].toUpperCase()}${value.slice(1)}`)],
+      set("confidence"))),
+      field("Search", h("input", {type: "search", value: this.state.search, placeholder: "Search metadata...", onChange: set("search")}))
     );
   }
 
@@ -328,7 +359,8 @@ class App extends React.Component {
     const visible = filtered.slice(0, this.state.shown);
     return h("div", {className: "likely-unused__list"},
       h("div", {className: "likely-unused__list-header"}, h("h2", null, "Candidates"),
-        h("p", {className: "likely-unused__muted"}, `${filtered.length} matching components · classifications describe evidence, not deletion safety.`)),
+        h("p", {className: "likely-unused__muted"}, `${filtered.length} ${this.state.classification === UNUSED_VIEW ? "components with no evidence of use"
+        : "matching components"} · classifications describe evidence, not deletion safety.`)),
       h("div", {className: "likely-unused__results"}, visible.length ? visible.map(result => {
         const component = result.candidate.component;
         return h("button", {type: "button",
@@ -340,7 +372,8 @@ class App extends React.Component {
         h("span", {className: "likely-unused__result-meta"},
           h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification),
           h("small", null, `${displayType(result.confidence)} confidence`)));
-      }) : h("div", {className: "likely-unused__empty"}, "No candidates match the current filters.")),
+      }) : h("div", {className: "likely-unused__empty"}, this.state.classification === UNUSED_VIEW && !this.state.search
+        ? "No component is without evidence of use in this scan. Choose “All analyzed” to see every component." : "No candidates match the current filters.")),
       filtered.length > visible.length ? h("div", {className: "likely-unused__footer-note"},
         h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.setState({shown: this.state.shown + PAGE_SIZE})}, `Show more (${filtered.length - visible.length} remaining)`)) : null
     );
@@ -362,9 +395,11 @@ class App extends React.Component {
         h("div", null, h("h2", null, component.label || component.apiName), h("div", {className: "likely-unused__identity"}, component.qualifiedName)),
         h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification)),
       h("div", {className: "likely-unused__detail-grid"},
-        [["Type", displayType(component.type)], ["Confidence", displayType(result.confidence)], ["Status", candidate.status],
-          ["Object", candidate.parentObject || "Not applicable"], ["Package state", candidate.packageState],
-          ["Analysis", displayType(result.mode)], ["Analyzed", dateTime(result.analyzedAt)], ["Freshness", result.freshness]]
+        // Only what Salesforce returned: a fact it did not return is left out, not shown as a placeholder.
+        [["Type", displayType(component.type)], ["API name", component.apiName], ["Confidence", displayType(result.confidence)],
+          ["Status", candidate.status], ["Object", candidate.parentObject], ["Package state", candidate.packageState],
+          ["Analysis", displayType(result.mode)], ["Analyzed", dateTime(result.analyzedAt)]]
+          .filter(([, value]) => value && value !== "Unavailable")
           .map(([label, value]) => h("div", {className: "likely-unused__fact", key: label}, h("span", null, label), h("strong", null, value)))),
       h("p", null, result.reason),
       h("section", {className: "likely-unused__section"}, h("h3", null, "Evidence coverage"),
@@ -377,7 +412,8 @@ class App extends React.Component {
         ].map(([label, count]) => h("div", {key: label}, h("span", null, label), h("strong", null, count))))),
       h("div", {className: "likely-unused__actions", style: {marginTop: ".8rem"}},
         h("button", {type: "button", className: "slds-button slds-button_brand", disabled: this.state.deepLoading, onClick: this.deepAnalyze}, this.state.deepLoading ? "Analyzing..." : "Deep Analysis"),
-        h("a", {className: "slds-button slds-button_neutral", href: dependenciesLink(candidate), target: "_blank", rel: "noopener noreferrer"}, "Analyze Impact"),
+        h("a", {className: "slds-button slds-button_neutral", href: metadata360Link(candidate), target: "_blank", rel: "noopener noreferrer"}, "Open in Metadata 360"),
+        h("a", {className: "slds-button slds-button_neutral", href: dependenciesLink(candidate), target: "_blank", rel: "noopener noreferrer"}, "Dependencies"),
         link ? h("a", {className: "slds-button slds-button_neutral", href: link, target: "_blank", rel: "noopener noreferrer"}, "Open in Salesforce") : null,
         h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: this.copyEvidence}, this.state.copyState || "Copy Evidence"),
         h("button", {

@@ -300,11 +300,13 @@ export class CommandSearchService {
         detail: "Lightning web component",
         href: extensionLink("metadata-360", {type: "LightningWebComponent", q: component.Id}, this.host),
         explore: {type: "LightningWebComponent", q: component.Id}})),
+      // Always offered, so it is not a match: alone, the search found nothing (`fallback`).
       {key: `metadata-search:${term}`,
         group: RESULT_GROUPS.METADATA,
         label: `Search "${term}" in Metadata 360`,
         detail: "Layouts, record types, labels, email templates and more",
-        href: extensionLink("metadata-360", {q: term}, this.host)}
+        href: extensionLink("metadata-360", {q: term}, this.host),
+        fallback: true}
     ];
   }
 }
