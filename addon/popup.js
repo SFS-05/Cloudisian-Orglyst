@@ -12,6 +12,10 @@ import {sessionState} from "./components/popup-services.js";
 import {AGENT_URL_STORAGE_KEY, agentBaseUrl} from "./shared/command-catalog.js";
 import {AGENT_ENABLED} from "./shared/features.js";
 import {buildUtilities, utilityForShortcut} from "./shared/utility-catalog.js";
+import {readAppearance, saveAppearance, applyAppearance, themeById, APPEARANCE_STORAGE_KEY} from "./shared/themes.js";
+import {orgEnvironment} from "./shared/org-environment.js";
+import MyProfile from "./components/MyProfile.js";
+import ThemePicker from "./components/ThemePicker.js";
 
 let p = parent;
 let hideButtonsOption = JSON.parse(localStorage.getItem("hideButtonsOption"));
@@ -20,6 +24,8 @@ const isExtensionPage = document.location.ancestorOrigins?.[0]?.includes(getExte
 const RECENT_ITEMS_RENDERED_COUNT = 100;
 
 let h = React.createElement;
+// The theme and Light / Dark, before the first paint.
+applyAppearance(document.documentElement, readAppearance(localStorage));
 if (typeof browser === "undefined") {
   var browser = chrome;
 }
@@ -152,6 +158,11 @@ class App extends React.PureComponent {
       ),
       toastConfig: null, // Will hold the complete toast configuration
       showToast: false,
+      appearance: readAppearance(localStorage),
+      // The header popover that is open: "theme" or "help".
+      popover: null,
+      // Set once the Organization record is read, so the environment badge can show.
+      orgInfoRead: false,
     };
     this.onContextUrlMessage = this.onContextUrlMessage.bind(this);
     this.onShortcutKey = this.onShortcutKey.bind(this);
@@ -161,6 +172,28 @@ class App extends React.PureComponent {
     this.showToast = this.showToast.bind(this);
     this.getListViewQuery = this.getListViewQuery.bind(this);
     this.hideToast = this.hideToast.bind(this);
+    this.onStorage = this.onStorage.bind(this);
+    this.onPointerDown = this.onPointerDown.bind(this);
+    this.setAppearance = this.setAppearance.bind(this);
+  }
+  /** A theme or Light / Dark chosen here, in another popup or in Options. */
+  onStorage(e) {
+    if (e.key !== APPEARANCE_STORAGE_KEY) return;
+    const appearance = readAppearance(localStorage);
+    applyAppearance(document.documentElement, appearance);
+    this.setState({appearance});
+  }
+  setAppearance(change) {
+    const appearance = saveAppearance(localStorage, change);
+    applyAppearance(document.documentElement, appearance);
+    this.setState({appearance});
+  }
+  togglePopover(name) {
+    this.setState(state => ({popover: state.popover === name ? null : name}));
+  }
+  /** A click outside the open popover closes it. */
+  onPointerDown(e) {
+    if (this.state.popover && !e.target.closest?.(".sfi-popover-anchor")) this.setState({popover: null});
   }
   async onContextRecordChange(e) {
     let {sfHost} = this.props;
@@ -272,10 +305,16 @@ class App extends React.PureComponent {
     });
   }
   onShortcutKey(e) {
-    // Ctrl/Cmd+K: Command search, from anywhere in the popup.
+    // Escape closes an open header popover first.
+    if (e.key === "Escape" && this.state.popover) {
+      e.preventDefault();
+      this.setState({popover: null});
+      return;
+    }
+    // Ctrl/Cmd+K: Search, from anywhere in the popup.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      this.refs.showAllDataBox?.showSection("command", {focus: true});
+      this.refs.showAllDataBox?.showSection("search", {focus: true});
       return;
     }
     // Only trigger shortcuts for single key presses (no modifier keys)
@@ -354,12 +393,16 @@ class App extends React.PureComponent {
     let {sfHost} = this.props;
     addEventListener("message", this.onContextUrlMessage);
     addEventListener("keydown", this.onShortcutKey);
+    addEventListener("storage", this.onStorage);
+    addEventListener("mousedown", this.onPointerDown);
     parent.postMessage({insextLoaded: true}, "*");
-    setOrgInfo(this.props.sfHost);
+    Promise.resolve(setOrgInfo(this.props.sfHost)).catch(() => null).then(() => this.setState({orgInfoRead: true}));
   }
   componentWillUnmount() {
     removeEventListener("message", this.onContextUrlMessage);
     removeEventListener("keydown", this.onShortcutKey);
+    removeEventListener("storage", this.onStorage);
+    removeEventListener("mousedown", this.onPointerDown);
   }
   async handleGenerateTokenClick(e, sfHost, clientId) {
     e.preventDefault();
@@ -405,6 +448,20 @@ class App extends React.PureComponent {
     const url = "#";
     return {...sessionError, url, sfHost, clientId, browser};
   }
+  /** The footer's ? popover: the keyboard shortcuts, and the getting-started guide. */
+  renderHelp() {
+    const mac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
+    const keys = [[mac ? "⌘ K" : "Ctrl K", "Search Salesforce"],
+      [mac ? "Ctrl ⌥ I" : "Alt I", "Open or close Orglyst"],
+      ["← →", "Move between sections"],
+      ["O · U · S · R", "Record, user, shortcut and org tools"],
+      ["Esc", "Close this, or the panel"]];
+    return h("div", {className: "sfi-popover sfi-popover--help", role: "dialog", "aria-label": "Help and keyboard shortcuts"},
+      h("h3", {className: "sfi-help__title"}, "Keyboard shortcuts"),
+      h("dl", {className: "sfi-help__keys"}, keys.map(([key, text]) => h("div", {key: text}, h("dt", null, h("kbd", null, key)), h("dd", null, text)))),
+      h("p", {className: "sfi-help__note"}, "Letter keys also open tools: the letter shows next to each tool in Command › Utilities."),
+      h("a", {className: "sfi-help__link", href: "welcome.html", target: "_blank", rel: "noopener"}, "Getting started guide"));
+  }
   render() {
     let {sfHost, inDevConsole, inLightning, inInspector, addonVersion}
       = this.props;
@@ -430,6 +487,14 @@ class App extends React.PureComponent {
     const clientId = getClientId(sfHost);
     const bannerUrlAction = this.getBannerUrlAction(sessionError, sfHost, clientId, browser);
     const popupTheme = localStorage.getItem("popupDarkTheme") == "true" ? " header-dark" : " header-light";
+    const {appearance, popover} = this.state;
+    const theme = themeById(appearance.theme);
+    let environment = null;
+    try {
+      environment = orgEnvironment(sfHost, {local: localStorage, session: sessionStorage});
+    } catch {
+      environment = null;
+    }
     const utilities = buildUtilities({hostArg: hostArg.toString(),
       exportHref,
       importHref,
@@ -448,13 +513,36 @@ class App extends React.PureComponent {
     this.utilities = utilities;
     return (
       h("div", {},
+        // Header: the brand, the org's environment, and Theme & appearance.
         h("div", {className: "slds-page-header slds-theme_shade popup-header" + popupTheme},
-          h("div", {className: "sfi-brand", title: "Orglyst by Cloudisian, based on Salesforce Inspector Reloaded"},
-            h("img", {className: "sfi-brand__company", src: "images/cloudisian-logo.png", alt: "Cloudisian", width: 94, height: 32}),
-            h("span", {className: "sfi-brand__divider", "aria-hidden": "true"}),
-            h("div", {className: "sfi-brand__product"},
-              h("h1", {className: "sfi-brand__name"}, "Org", h("span", {className: "sfi-brand__accent"}, "lyst")),
-              h("p", {className: "sfi-brand__tagline"}, "Instant Salesforce intelligence")
+          h("div", {className: "sfi-header"},
+            h("div", {className: "sfi-brand", title: "Orglyst by Cloudisian, based on Salesforce Inspector Reloaded"},
+              h("img", {className: "sfi-brand__mark", src: "images/cloudisian-mark.svg", alt: "Cloudisian", width: 40, height: 34}),
+              h("span", {className: "sfi-brand__divider", "aria-hidden": "true"}),
+              h("div", {className: "sfi-brand__product"},
+                h("h1", {className: "sfi-brand__name"}, "Org", h("span", {className: "sfi-brand__accent"}, "lyst")),
+                h("p", {className: "sfi-brand__tagline"}, "Instant Salesforce intelligence")
+              )
+            ),
+            h("div", {className: "sfi-header__tools"},
+              environment ? h("span", {className: `sfi-env sfi-env--${environment.key}`, title: environment.description},
+                h("span", {className: "sfi-env__dot", "aria-hidden": "true"}), environment.label) : null,
+              h("div", {className: "sfi-popover-anchor"},
+                h("button", {type: "button",
+                  className: `sfi-theme-button${popover === "theme" ? " is-open" : ""}`,
+                  "aria-haspopup": "dialog",
+                  "aria-expanded": popover === "theme" ? "true" : "false",
+                  "aria-label": `Theme and appearance: ${theme.label}, ${appearance.mode === "dark" ? "Dark" : "Light"}`,
+                  title: "Theme & appearance",
+                  onClick: () => this.togglePopover("theme")},
+                h("span", {className: "sfi-theme-button__swatch", style: {background: theme.swatch}, "aria-hidden": "true"}),
+                h(Icon, {name: appearance.mode === "dark" ? "moon" : "sun", size: 16}),
+                h(Icon, {name: "chevron", size: 12, className: "sfi-theme-button__chevron"})),
+                popover === "theme" ? h("div", {className: "sfi-popover sfi-popover--theme", role: "dialog", "aria-label": "Theme and appearance"},
+                  h(ThemePicker, {appearance,
+                    onChange: this.setAppearance,
+                    onClose: () => this.setState({popover: null}),
+                    studioHref: `options.html?${hostArg}&selectedTab=appearance`})) : null)
             )
           )
         ),
@@ -569,9 +657,7 @@ class App extends React.PureComponent {
               href: "welcome.html",
               title: "Getting started with Orglyst",
               target: "_blank",
-            },
-            h("svg", {className: "sfi-footer__icon", viewBox: "0 0 52 52", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#info_alt"})),
-            h("span", null, "Docs")),
+            }, "Docs"),
             h("a", {
               id: "optionsBtn",
               ref: "optionsBtn",
@@ -579,9 +665,16 @@ class App extends React.PureComponent {
               href: "options.html?" + hostArg,
               title: "Options",
               target: linkTarget,
-            },
-            h("svg", {className: "sfi-footer__icon", viewBox: "0 0 52 52", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#settings"})),
-            h("span", null, "Settings"))
+            }, "Settings"),
+            h("div", {className: "sfi-popover-anchor"},
+              h("button", {type: "button",
+                className: "sfi-help-button",
+                "aria-haspopup": "dialog",
+                "aria-expanded": popover === "help" ? "true" : "false",
+                "aria-label": "Help and keyboard shortcuts",
+                title: "Help and keyboard shortcuts",
+                onClick: () => this.togglePopover("help")}, "?"),
+              popover === "help" ? this.renderHelp() : null)
           )
         )
       )
@@ -591,11 +684,14 @@ class App extends React.PureComponent {
 
 /** Main tab component */
 const NAV_SECTIONS = Object.freeze([
-  {id: "command", label: "Command", icon: "command", title: "Command: find anything, or do anything (Ctrl/Cmd+K)"},
-  {id: "intelligence", label: "Intelligence", icon: "intelligence", title: "Intelligence: understand Salesforce, with evidence"},
+  {id: "search", label: "Search", icon: "search", title: "Search: records, metadata, Setup pages and tools (Ctrl/Cmd+K)"},
+  {id: "command", label: "Command", icon: "grid", title: "Command: quick actions, this page and utilities"},
+  {id: "intelligence", label: "Intelligence", icon: "sparkles", title: "Intelligence: understand Salesforce, with evidence"},
   {id: "monitor", label: "Monitor", icon: "monitor", title: "Monitor: what changed and what needs attention"},
-  {id: "agent", label: "Agent", icon: "sparkles", title: "Agent: ask, explain, and act"},
-].filter(item => item.id !== "agent" || AGENT_ENABLED));
+]);
+/** The Agent has no tab: its floating button opens it (when it is built in). */
+const SECTIONS = Object.freeze(AGENT_ENABLED
+  ? [...NAV_SECTIONS, {id: "agent", label: "Agent", icon: "sparkles", title: "Agent: ask, explain, and act"}] : NAV_SECTIONS);
 
 /** Titles of the tools views (the original Objects / Users / Shortcuts / Org boxes, without their tab row). */
 const TOOL_TITLES = Object.freeze({sobject: "Record tools", users: "User tools", shortcuts: "Shortcuts", org: "Org details"});
@@ -603,18 +699,18 @@ const TOOL_TITLES = Object.freeze({sobject: "Record tools", users: "User tools",
 /** The section remembered for this browser tab, if any. */
 function rememberedSection() {
   const nav = sessionState.get("nav", null);
-  return NAV_SECTIONS.some(item => item.id === nav?.section) ? nav.section : null;
+  return SECTIONS.some(item => item.id === nav?.section) ? nav.section : null;
 }
 
-/** The section chosen in Options. An old choice of Objects / Users / Shortcuts / Org opens Command. */
+/** The section chosen in Options; Search when none is. An old choice of Objects / Users / Shortcuts / Org opens Search. */
 function defaultSection() {
-  let name = "command";
+  let name = "search";
   try {
-    name = JSON.parse(localStorage.getItem("defaultPopupTab") || "[]").find((tab) => tab.checked)?.name || "command";
+    name = JSON.parse(localStorage.getItem("defaultPopupTab") || "[]").find((tab) => tab.checked)?.name || "search";
   } catch {
-    name = "command";
+    name = "search";
   }
-  return NAV_SECTIONS.some(item => item.id === name) ? name : "command";
+  return SECTIONS.some(item => item.id === name) ? name : "search";
 }
 
 class AllDataBox extends React.PureComponent {
@@ -634,7 +730,7 @@ class AllDataBox extends React.PureComponent {
       section: rememberedSection() || defaultSection(),
       tool: null,
       activeSearchAspect: this.SearchAspectTypes.sobject,
-      commandFocus: 0,
+      searchFocus: 0,
       agentFocus: 0,
       monitorFocus: null,
       monitorFocusToken: 0,
@@ -790,13 +886,13 @@ class AllDataBox extends React.PureComponent {
     return Boolean(this.state.tool);
   }
 
-  /** Shows a primary section; Command focuses its search (click or Ctrl/Cmd+K). */
+  /** Shows a primary section; Search focuses its box (click or Ctrl/Cmd+K). */
   showSection(section, {focus = false} = {}) {
-    if (!NAV_SECTIONS.some(item => item.id === section)) return;
+    if (!SECTIONS.some(item => item.id === section)) return;
     this.setState(state => ({
       section,
       tool: null,
-      commandFocus: section === "command" && focus ? state.commandFocus + 1 : state.commandFocus,
+      searchFocus: section === "search" && focus ? state.searchFocus + 1 : state.searchFocus,
       agentFocus: section === "agent" && focus ? state.agentFocus + 1 : state.agentFocus,
     }));
   }
@@ -919,19 +1015,19 @@ class AllDataBox extends React.PureComponent {
             type: "button",
             role: "tab",
             id: `sfi-nav-${item.id}`,
-            className: "sfi-nav__tab" + (active ? " is-active" : "") + (item.id === "agent" ? " sfi-nav__tab--agent" : ""),
+            className: "sfi-nav__tab" + (active ? " is-active" : ""),
             "aria-selected": active ? "true" : "false",
             "aria-controls": "sfi-panel",
             tabIndex: active ? 0 : -1,
             title: item.title,
-            onClick: () => this.showSection(item.id, {focus: item.id === "command" || item.id === "agent"}),
-          }, item.id === "agent" ? h(AgentOrb, {size: "xs"}) : h(Icon, {name: item.icon, size: 15}), h("span", null, item.label));
+            onClick: () => this.showSection(item.id, {focus: item.id === "search"}),
+          }, h(Icon, {name: item.icon, size: 17}), h("span", null, item.label));
         })));
   }
 
   renderTool() {
     const {tool, section} = this.state;
-    const from = NAV_SECTIONS.find(item => item.id === section);
+    const from = SECTIONS.find(item => item.id === section);
     const subject = tool.kind === "sobject" && tool.objectApiName ? `${tool.objectApiName} tools` : TOOL_TITLES[tool.kind];
     return h("div", {className: "sfi-tool-view"},
       h("div", {className: "sfi-tool-view__bar"},
@@ -947,22 +1043,25 @@ class AllDataBox extends React.PureComponent {
   }
 
   render() {
-    let {section, tool, commandFocus, agentFocus, monitorFocus, monitorFocusToken, monitorSummary} = this.state;
+    let {section, tool, searchFocus, agentFocus, monitorFocus, monitorFocusToken, monitorSummary} = this.state;
     let {sfHost, linkTarget, contextUrl, isPopupExpanded, sfConn, apiVersion} = this.props;
     const agentUrl = agentBaseUrl(localStorage.getItem(AGENT_URL_STORAGE_KEY));
     const shared = {sfHost, sfConn, apiVersion, linkTarget, contextUrl: contextUrl || "", isPopupExpanded, agentUrl, agent: AGENT_ENABLED, onAction: this.onAction};
     let panel;
     if (tool) {
       panel = this.renderTool();
-    } else if (section === "command") {
+    } else if (section === "search" || section === "command") {
+      // Search and Command are one engine: Search is the box and its results, Command the actions on the page.
       panel = h(CommandPanel, {
         ...shared,
+        key: section,
+        mode: section,
         setupLinks,
         utilities: this.props.utilities,
         onUtility: this.props.onUtility,
-        focusToken: commandFocus,
+        focusToken: section === "search" ? searchFocus : 0,
         monitorSummary,
-        onSection: next => this.showSection(next, {focus: next === "agent"}),
+        onSection: next => this.showSection(next, {focus: next === "agent" || next === "search"}),
       });
     } else if (section === "intelligence") {
       panel = h(IntelligencePanel, shared);
@@ -977,9 +1076,20 @@ class AllDataBox extends React.PureComponent {
     } else if (section === "agent" && AGENT_ENABLED) {
       panel = h(AgentPanel, {...shared, focusToken: agentFocus});
     }
+    const tabbed = NAV_SECTIONS.some(item => item.id === section);
     return h("div", {className: "sfi-shell"},
+      h(MyProfile, {sfHost, sfConn, apiVersion, isPopupExpanded, onAction: this.onAction}),
       this.renderNav(),
-      h("div", {id: "sfi-panel", className: "sfi-panel", role: "tabpanel", "aria-labelledby": `sfi-nav-${section}`}, panel));
+      h("div", {id: "sfi-panel",
+        className: "sfi-panel",
+        role: tabbed ? "tabpanel" : "region",
+        "aria-labelledby": tabbed ? `sfi-nav-${section}` : undefined,
+        "aria-label": tabbed ? undefined : "Agent"}, panel),
+      AGENT_ENABLED && section !== "agent" ? h("button", {type: "button",
+        className: "sfi-agent-fab",
+        "aria-label": "Ask the Agent",
+        title: "Agent: ask, explain, and act",
+        onClick: () => this.showSection("agent", {focus: true})}, h(AgentOrb, {size: "lg"})) : null);
   }
 
   renderTools() {

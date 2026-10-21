@@ -1,0 +1,74 @@
+/* Theme & appearance picker (popup header popover, Options > Appearance). */
+.sfi-theme {
+  display: grid;
+  gap: .6rem;
+  width: 17.5rem;
+  padding: .75rem .8rem .7rem;
+  border: 1px solid var(--sfir-n-200);
+  border-radius: 12px;
+  background: var(--sfir-n-0);
+  color: var(--sfir-n-800);
+  box-shadow: 0 10px 30px rgba(11, 44, 61, .18);
+}
+.sfi-theme--large { width: auto; max-width: 34rem; padding: 1.1rem 1.2rem; box-shadow: none; }
+.sfi-theme__head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.sfi-theme__title { margin: 0; font-size: .82rem; font-weight: 750; color: var(--sfir-n-900); }
+.sfi-theme__head small { display: block; color: var(--sfir-n-500); font-size: .62rem; }
+.sfi-theme__close { display: grid; place-items: center; width: 1.6rem !important; height: 1.6rem; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--sfir-n-500); cursor: pointer; }
+.sfi-theme__close:hover { background: var(--sfir-n-100); color: var(--sfir-n-800); }
+.sfi-theme__modes { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem; padding: .2rem; border-radius: 9px; background: var(--sfir-n-100); }
+.sfi-theme__modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  width: auto !important;
+  padding: .4rem .5rem;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--sfir-n-600);
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.sfi-theme__modes button.is-active { background: var(--sfir-n-0); color: var(--sfir-n-900); box-shadow: 0 1px 3px rgba(11, 44, 61, .14); }
+.sfi-theme__grid { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
+.sfi-theme--large .sfi-theme__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sfi-theme__option {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  width: auto !important;
+  min-width: 0;
+  padding: .5rem .55rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--sfir-n-50);
+  color: var(--sfir-n-800);
+  font: inherit;
+  font-size: .7rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.sfi-theme__option:hover { border-color: var(--sfir-n-300); }
+.sfi-theme__option.is-active { border-color: var(--sfir-brand-50); background: var(--sfir-brand-95); color: var(--sfir-brand-30); font-weight: 750; }
+.sfi-theme__option:focus-visible, .sfi-theme__modes button:focus-visible, .sfi-theme__close:focus-visible, .sfi-theme__studio:focus-visible { outline: none; box-shadow: var(--sfir-ring); }
+.sfi-theme__swatch { flex: none; width: .85rem; height: .85rem; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55), 0 0 0 1px rgba(11, 44, 61, .2); }
+.sfi-theme__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfi-theme__check { flex: none; color: var(--sfir-brand-50); }
+.sfi-theme__studio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  padding-top: .55rem;
+  border-top: 1px solid var(--sfir-n-200);
+  color: var(--sfir-brand-50) !important;
+  font-size: .72rem;
+  font-weight: 700;
+  text-decoration: none !important;
+}
+.sfi-theme__studio:hover { color: var(--sfir-brand-40) !important; }

@@ -11,6 +11,7 @@ test.describe("Popup navigation", () => {
   test.describe.configure({mode: "serial"});
   const {mockHost, mockToken, apiVersion, accountRecordId} = TEST_CONSTANTS;
   const me = "005000000000001AAA";
+  const otherAccountId = "001000000000002AAA";
   const jane = "005000000000002AAA";
   const recordUrl = `https://${mockHost.replace(".salesforce.com", ".lightning.force.com")}/lightning/r/Account/${accountRecordId}/view`;
   const now = Date.now();
@@ -105,6 +106,38 @@ test.describe("Popup navigation", () => {
           .map(name => ({name: `Permissions${name}`, type: "boolean", label: name.replace(/([a-z])([A-Z])/g, "$1 $2")}))});
         return;
       }
+      // Record 360: the record's REST resource (and a second Account to compare with).
+      const recordPath = /\/sobjects\/Account\/(001[A-Za-z0-9]{12,15})$/.exec(path);
+      if (recordPath) {
+        const base = {attributes: {type: "Account"},
+          Name: "Acme Corp",
+          AnnualRevenue: 1200000,
+          OwnerId: jane,
+          LastModifiedDate: hoursAgo(20),
+          LastModifiedById: jane,
+          // eslint-disable-next-line camelcase -- a Salesforce field API name
+          Region__c: null};
+        await fulfillSuccess(route, recordPath[1].startsWith(accountRecordId.slice(0, 15))
+          ? {...base, Id: accountRecordId} : {...base, Id: otherAccountId, Name: "Acme Corporation", AnnualRevenue: 900000});
+        return;
+      }
+      if (/\/v[\d.]+\/composite\/?$/.test(path) && route.request().method() === "POST") {
+        const body = route.request().postDataJSON();
+        await fulfillSuccess(route, {compositeResponse: body.compositeRequest.map(request => ({referenceId: request.referenceId,
+          httpStatusCode: 200,
+          body: {totalSize: /FROM%20Contact%20/.test(request.url) ? 4 : 0, done: true, records: []}}))});
+        return;
+      }
+      if (url.includes("/sobjects/Contact/describe")) {
+        await fulfillSuccess(route, {name: "Contact",
+          label: "Contact",
+          fields: [{name: "Id", type: "id"}, {name: "Name", type: "string", nameField: true}, {name: "LastModifiedDate", type: "datetime"}]});
+        return;
+      }
+      if (/\/limits\/recordCount/.test(path)) {
+        await fulfillSuccess(route, {sObjects: [{name: "Account", count: 1234}]});
+        return;
+      }
       if (url.includes("/sobjects/Account/describe/compactLayouts")) {
         await fulfillSuccess(route, {fieldItems: [{layoutComponents: [{value: "AnnualRevenue"}]}]});
         return;
@@ -116,6 +149,7 @@ test.describe("Popup navigation", () => {
           createable: true,
           updateable: true,
           deletable: false,
+          searchable: true,
           fields: [
             {name: "Id", label: "Account ID", type: "id"},
             {name: "Name", label: "Account Name", type: "string", nameField: true, updateable: true},
@@ -123,8 +157,9 @@ test.describe("Popup navigation", () => {
             {name: "OwnerId", label: "Owner ID", type: "reference", relationshipName: "Owner", updateable: true},
             {name: "LastModifiedDate", label: "Last Modified Date", type: "datetime"},
             {name: "LastModifiedById", label: "Last Modified By ID", type: "reference", relationshipName: "LastModifiedBy"},
-            {name: "Region__c", label: "Region", type: "picklist", custom: true, updateable: true}],
-          childRelationships: [{relationshipName: "Contacts", childSObject: "Contact"}]});
+            {name: "Region__c", label: "Region", type: "picklist", custom: true, updateable: true, createable: true, aggregatable: true}],
+          childRelationships: [{relationshipName: "Contacts", childSObject: "Contact", field: "AccountId"},
+            {relationshipName: "Histories", childSObject: "AccountHistory", field: "AccountId"}]});
         return;
       }
       if (url.includes("/tooling/query")) {
@@ -141,7 +176,16 @@ test.describe("Popup navigation", () => {
           return;
         }
         if (/FROM MetadataComponentDependency\b/i.test(query)) {
-          await fulfillSuccess(route, records(/RefMetadataComponentId = '00N000000000001'/.test(query) ? regionUsedBy : []));
+          await fulfillSuccess(route, records(/RefMetadataComponentId (= '00N000000000001'|IN \(.*'00N000000000001AAA')/.test(query) ? regionUsedBy : []));
+          return;
+        }
+        // Object & impact: the object's custom fields.
+        if (/FROM CustomField WHERE TableEnumOrId = 'Account'/i.test(query)) {
+          await fulfillSuccess(route, records([{Id: "00N000000000001AAA", DeveloperName: "Region"}]));
+          return;
+        }
+        if (/FROM ValidationRule WHERE EntityDefinition\.QualifiedApiName = 'Account'/i.test(query)) {
+          await fulfillSuccess(route, records([{Id: "03d000000000001AAA", ValidationName: "Revenue_Positive", Active: true, ErrorMessage: "Revenue cannot be negative"}]));
           return;
         }
         if (/FROM ApexTrigger\b/i.test(query) && /TableEnumOrId/i.test(query) && !/LastModifiedDate =/i.test(query)) {
@@ -175,6 +219,11 @@ test.describe("Popup navigation", () => {
       if (url.includes("/query/")) {
         const query = new URL(url).searchParams.get("q") || "";
         queries.push(query);
+        if (/FROM RecentlyViewed\b/i.test(query)) {
+          await fulfillSuccess(route, records([{Id: otherAccountId, Name: "Acme Corporation", Type: "Account", LastViewedDate: hoursAgo(2)},
+            {Id: "00O000000000001AAA", Name: "Pipeline", Type: "Report", LastViewedDate: hoursAgo(3)}]));
+          return;
+        }
         if (/FROM LoginHistory\b/i.test(query)) {
           await fulfillSuccess(route, records(Array.from({length: 6}, (_, index) => ({UserId: jane,
             LoginTime: hoursAgo(5 + index),
@@ -203,6 +252,11 @@ test.describe("Popup navigation", () => {
           return;
         }
         if (/COUNT_DISTINCT\(AssigneeId\)/i.test(query)) {
+          // Object & impact: active users holding Edit (7) or Read (25) on Account.
+          if (/SobjectType = 'Account'/.test(query)) {
+            await fulfillSuccess(route, records([{n: /PermissionsEdit = true\)$/.test(query) ? 7 : 25}]));
+            return;
+          }
           await fulfillSuccess(route, records([{total: /ModifyAllData/.test(query) ? 2 : 1}]));
           return;
         }
@@ -233,7 +287,10 @@ test.describe("Popup navigation", () => {
             ProfileId: "00e000000000001AAA",
             Profile: {Name: "Standard User", UserLicense: {Name: "Salesforce"}},
             UserRoleId: "00E000000000001AAA",
-            UserRole: {Name: "Sales Manager"}}]));
+            UserRole: {Name: "Sales Manager"},
+            ManagerId: jane,
+            Manager: {Name: "Jane Rep"},
+            LastLoginDate: hoursAgo(2)}]));
           return;
         }
         if (/FROM User\b/i.test(query) && /LIKE/i.test(query)) {
@@ -287,6 +344,28 @@ test.describe("Popup navigation", () => {
             LastModifiedBy: {Name: "Jane Rep"}}]));
           return;
         }
+        if (/FROM AccountHistory\b/i.test(query)) {
+          await fulfillSuccess(route, records([
+            {CreatedDate: hoursAgo(20), CreatedBy: {Name: "Jane Rep"}, Field: "AnnualRevenue", OldValue: 900000, NewValue: 1200000},
+            {CreatedDate: hoursAgo(50), CreatedBy: {Name: "Ada Admin"}, Field: "created", OldValue: null, NewValue: null}]));
+          return;
+        }
+        if (/FROM Contact WHERE AccountId/i.test(query)) {
+          await fulfillSuccess(route, records([{Id: "003000000000001AAA", Name: "Rita Buyer", LastModifiedDate: hoursAgo(3)}]));
+          return;
+        }
+        if (/FROM ObjectPermissions WHERE SobjectType = 'Account'/i.test(query)) {
+          await fulfillSuccess(route, records([{ParentId: "0PS000000000001AAA", Parent: {IsOwnedByProfile: true}, PermissionsRead: true, PermissionsEdit: true},
+            {ParentId: "0PS000000000002AAA", Parent: {IsOwnedByProfile: false}, PermissionsRead: true, PermissionsEdit: true, PermissionsModifyAllRecords: true}]));
+          return;
+        }
+        if (/^SELECT COUNT\(Id\) total/i.test(query)) {
+          // Every counted field: Name always filled, Region__c never, the rest half the time.
+          const row = {total: 10};
+          for (const [, name, alias] of query.matchAll(/COUNT\((\w+)\) (c\d+)/g)) row[alias] = name === "Name" ? 10 : (name === "Region__c" ? 0 : 5);
+          await fulfillSuccess(route, records([row]));
+          return;
+        }
         if (/FROM AccountShare\b/i.test(query)) {
           await fulfillSuccess(route, records([{UserOrGroupId: me, AccountAccessLevel: "Edit", RowCause: "Manual"}]));
           return;
@@ -326,25 +405,33 @@ test.describe("Popup navigation", () => {
   const tab = (popup, name) => popup.getByRole("tab", {name, exact: true});
   const search = popup => popup.getByRole("combobox", {name: "Search Salesforce or ask a question"});
 
-  test("Command is home: search, your dashboard and the way into every section; no Objects / Users / Shortcuts / Org row", async ({page, extensionId}) => {
+  test("Search is home: the brand, My profile, four tabs and the way into every section; no Objects / Users / Shortcuts / Org row", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
 
-    // The brand bar: the Cloudisian logo and the product name, Orglyst.
+    // The brand bar: the Cloudisian mark and the product name, Orglyst; Theme & appearance on the right.
     await expect(popup.getByRole("heading", {name: "Orglyst", exact: true})).toBeVisible();
     const logo = popup.getByRole("img", {name: "Cloudisian"});
     await expect(logo).toBeVisible();
     expect(await logo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
-    for (const name of ["Command", "Intelligence", "Monitor", "Agent"]) await expect(tab(popup, name)).toBeVisible();
-    await expect(tab(popup, "Command")).toHaveAttribute("aria-selected", "true");
+    await expect(popup.getByRole("button", {name: "Theme and appearance: Ocean, Light"})).toBeVisible();
+    // Four tabs; the Agent opens from its own button.
+    for (const name of ["Search", "Command", "Intelligence", "Monitor"]) await expect(tab(popup, name)).toBeVisible();
+    await expect(popup.getByRole("tab", {name: "Agent"})).toHaveCount(0);
+    await expect(popup.getByRole("button", {name: "Ask the Agent"})).toBeVisible();
+    await expect(tab(popup, "Search")).toHaveAttribute("aria-selected", "true");
     await expect(tab(popup, "Monitor")).toHaveAttribute("title", /what changed and what needs attention/);
     await expect(search(popup)).toBeVisible();
-    // No page open: the dashboard is yours, with its actions.
-    const dashboard = popup.getByRole("region", {name: "Your dashboard", exact: true});
-    await expect(dashboard.locator(".tp-hero__eyebrow")).toHaveText("You");
-    await expect(dashboard.getByRole("group", {name: "Actions for this page"}).getByRole("link", {name: "My User Access 360"}))
-      .toHaveAttribute("href", /^permission-analysis\.html\?host=/);
-    await expect(dashboard.getByRole("button", {name: "My user tools"})).toBeVisible();
-    for (const name of ["Quick actions", "Explore"]) await expect(popup.getByRole("region", {name, exact: true})).toHaveCount(0);
+    // My profile, from Salesforce, in place of a dashboard of your own.
+    const profile = popup.getByRole("region", {name: "My profile", exact: true});
+    await expect(profile.locator(".sfi-profile__card", {hasText: "User"})).toContainText("John Admin");
+    await expect(profile.locator(".sfi-profile__card", {hasText: "Role"})).toContainText("Sales Manager");
+    await expect(profile.locator(".sfi-profile__card", {hasText: "Last login"})).toContainText(/Today|Yesterday|,/);
+    await expect(popup.getByRole("region", {name: "Your dashboard", exact: true})).toHaveCount(0);
+    // Command: Quick actions (no Explore), without a page dashboard when no page is open.
+    await tab(popup, "Command").click();
+    await expect(popup.getByRole("region", {name: "Quick actions", exact: true})).toBeVisible();
+    await expect(popup.getByRole("region", {name: "On this page", exact: true})).toHaveCount(0);
+    await expect(popup.getByRole("region", {name: "Explore", exact: true})).toHaveCount(0);
     // The old Objects / Users / Shortcuts / Org row is gone.
     await expect(popup.locator(".slds-tabs_scoped__nav")).toHaveCount(0);
     for (const name of ["Objects", "Users", "Shortcuts", "Org"]) await expect(popup.getByText(name, {exact: true})).toHaveCount(0);
@@ -353,20 +440,68 @@ test.describe("Popup navigation", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Ctrl+K focuses Command search from any section; arrow keys move between sections", async ({page, extensionId}) => {
+  test("My profile unfolds to your username, role, manager and the org's recent Setup changes, which open Monitor", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    const profile = popup.getByRole("region", {name: "My profile", exact: true});
+    await profile.getByRole("button", {name: "Show my profile details"}).click();
+    const facts = profile.locator(".sfi-profile__facts");
+    await expect(facts).toContainText("john@example.test");
+    await expect(facts.locator("div", {hasText: "User role"})).toContainText("Sales Manager");
+    await expect(facts.locator("div", {hasText: "Reporting to"})).toContainText("Jane Rep");
+    const changes = profile.getByRole("button", {name: /Recent changes/});
+    await expect(changes).toContainText(/\d+ changes? in the last 7 days/);
+    expect(queries.some(query => /FROM SetupAuditTrail/.test(query))).toBe(true);
+    await changes.click();
+    await expect(tab(popup, "Monitor")).toHaveAttribute("aria-selected", "true");
+    // Unfolded stays unfolded the next time the popup opens.
+    expect(await popup.locator("body").evaluate(() => localStorage.getItem("orglystProfileOpen"))).toBe("true");
+    await profile.getByRole("button", {name: "Hide my profile details"}).click();
+    await expect(facts).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("Theme & appearance: a theme and Dark apply at once, are remembered, and Theme Studio opens in Options", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    const root = popup.locator("html");
+    await expect(root).toHaveAttribute("data-orglyst-theme", "ocean");
+    await expect(root).toHaveAttribute("data-orglyst-mode", "light");
+    const ocean = await tab(popup, "Search").evaluate(element => getComputedStyle(element).borderBottomColor);
+    await popup.getByRole("button", {name: /^Theme and appearance/}).click();
+    const picker = popup.getByRole("dialog", {name: "Theme and appearance"});
+    await expect(picker.getByRole("group", {name: "Theme"}).getByRole("button")).toHaveCount(8);
+    await expect(picker.getByRole("link", {name: "Open full Theme Studio"})).toHaveAttribute("href", /^options\.html\?host=.*&selectedTab=appearance$/);
+    await picker.getByRole("button", {name: "Aurora"}).click();
+    await picker.getByRole("button", {name: "Dark", exact: true}).click();
+    await expect(root).toHaveAttribute("data-orglyst-theme", "aurora");
+    await expect(root).toHaveAttribute("data-orglyst-mode", "dark");
+    await expect(picker.getByRole("button", {name: "Aurora"})).toHaveAttribute("aria-pressed", "true");
+    // The brand color and the surfaces follow the choice.
+    expect(await tab(popup, "Search").evaluate(element => getComputedStyle(element).borderBottomColor)).not.toBe(ocean);
+    expect(await popup.locator(".main").evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe("rgb(255, 255, 255)");
+    expect(JSON.parse(await popup.locator("body").evaluate(() => localStorage.getItem("orglystAppearance")))).toEqual({theme: "aurora", mode: "dark"});
+    await popup.locator("body").press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(popup.getByRole("button", {name: "Theme and appearance: Aurora, Dark"})).toBeVisible();
+    // The ? in the footer lists the keyboard shortcuts.
+    await popup.getByRole("button", {name: "Help and keyboard shortcuts"}).click();
+    await expect(popup.getByRole("dialog", {name: "Help and keyboard shortcuts"})).toContainText("Search Salesforce");
+    expect(errors).toEqual([]);
+  });
+
+  test("Ctrl+K opens Search from any section; arrow keys move between sections", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await tab(popup, "Intelligence").click();
     await expect(tab(popup, "Intelligence")).toHaveAttribute("aria-selected", "true");
     await popup.locator("body").press("Control+k");
-    await expect(tab(popup, "Command")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(popup, "Search")).toHaveAttribute("aria-selected", "true");
     await expect(search(popup)).toBeFocused();
 
-    await tab(popup, "Command").focus();
-    await tab(popup, "Command").press("ArrowRight");
-    await expect(tab(popup, "Intelligence")).toHaveAttribute("aria-selected", "true");
-    await expect(tab(popup, "Intelligence")).toBeFocused();
-    await tab(popup, "Intelligence").press("End");
-    await expect(tab(popup, "Agent")).toHaveAttribute("aria-selected", "true");
+    await tab(popup, "Search").focus();
+    await tab(popup, "Search").press("ArrowRight");
+    await expect(tab(popup, "Command")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(popup, "Command")).toBeFocused();
+    await tab(popup, "Command").press("End");
+    await expect(tab(popup, "Monitor")).toHaveAttribute("aria-selected", "true");
     expect(errors).toEqual([]);
   });
 
@@ -417,6 +552,7 @@ test.describe("Popup navigation", () => {
   test("on a record: the page dashboard, its actions, and one-word context searches", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await showPage(page, recordUrl);
+    await tab(popup, "Command").click();
 
     const context = popup.locator(".sfi-context");
     await expect(context.locator(".sfi-disclosure")).toContainText("On this page");
@@ -430,6 +566,7 @@ test.describe("Popup navigation", () => {
       .toHaveAttribute("href", `permission-analysis.html?host=${mockHost}&mode=object&subject=Account`);
     for (const name of ["Show all data", "Quick edit", "Record tools", "Explore object"]) await expect(actions.getByRole("button", {name})).toBeVisible();
 
+    await tab(popup, "Search").click();
     await search(popup).fill("permissions");
     const forPage = popup.locator(".sfi-group", {has: popup.locator(".sfi-group__title", {hasText: "For this page"})});
     await expect(forPage.getByText("Your access to this record")).toBeVisible();
@@ -445,12 +582,14 @@ test.describe("Popup navigation", () => {
     const title = popup.locator(".sfi-tool-view__title");
 
     // Record tools for the page that is open (Show all data, edit, related lists...).
+    await tab(popup, "Command").click();
     await popup.locator(".sfi-context").getByRole("button", {name: "Record tools"}).click();
     await expect(title).toHaveText("Account tools");
     await expect(popup.locator(".slds-tabs_scoped__nav")).toHaveCount(0);
     await expect(tab(popup, "Command")).toHaveAttribute("aria-selected", "true");
     await popup.getByRole("button", {name: "Back to Command"}).click();
-    await expect(search(popup)).toBeVisible();
+    await expect(region(popup, "Quick actions")).toBeVisible();
+    await tab(popup, "Search").click();
 
     // User tools from a search result (Login as, reset password, debug logs...).
     await search(popup).fill("john");
@@ -544,7 +683,7 @@ test.describe("Popup navigation", () => {
     await page.context().route("http://localhost:8000/**", route => route.abort());
     const {popup, errors} = await openPopup(page, extensionId, {storage: {agentAppUrl: "https://agent.example.test/app"}});
     await showPage(page, recordUrl);
-    await tab(popup, "Agent").click();
+    await popup.getByRole("button", {name: "Ask the Agent"}).click();
     const box = popup.getByLabel("Ask the Agent");
     await expect(box).toBeFocused();
     const before = page.url();
@@ -629,7 +768,7 @@ test.describe("Popup navigation", () => {
     });
 
     const {popup, errors} = await openPopup(page, extensionId);
-    await tab(popup, "Agent").click();
+    await popup.getByRole("button", {name: "Ask the Agent"}).click();
     const box = popup.getByLabel("Ask the Agent");
     await box.fill("What changed today?");
 
@@ -672,7 +811,8 @@ test.describe("Popup navigation", () => {
     await page.reload();
     await page.locator(".insext-btn").click();
     const again = page.frameLocator(".insext-popup");
-    await tab(again, "Agent").click();
+    // The Agent is still open: the section is remembered in this tab.
+    await expect(again.getByRole("region", {name: "Agent", exact: true})).toBeVisible();
     await expect(again.getByRole("list", {name: "Conversation"})).toContainText("Created Acme.");
 
     // Signing out is respected: the Agent does not sign this tab back in by itself.
@@ -682,7 +822,7 @@ test.describe("Popup navigation", () => {
     page.context().on("page", () => { windows += 1; });
     await page.locator(".insext-btn").click();
     const afterSignOut = page.frameLocator(".insext-popup");
-    await tab(afterSignOut, "Agent").click();
+    await expect(afterSignOut.getByRole("region", {name: "Agent", exact: true})).toBeVisible();
     await afterSignOut.getByLabel("Ask the Agent").fill("What changed today?");
     await expect(afterSignOut.locator(".sfi-agent__hero")).not.toContainText("Connected");
     expect(windows).toBe(0);
@@ -776,7 +916,7 @@ test.describe("Popup navigation", () => {
     let windows = 0;
     page.context().on("page", () => { windows += 1; });
     const {popup, errors} = await openPopup(page, extensionId);
-    await tab(popup, "Agent").click();
+    await popup.getByRole("button", {name: "Ask the Agent"}).click();
     // Connected at once, as the user this tab is logged in as: no window, no password.
     await expect(popup.locator(".sfi-agent__hero")).toContainText("Connected as ada@example.test");
     await expect(popup.locator(".sfi-note")).toContainText("Salesforce requests run here");
@@ -832,36 +972,36 @@ test.describe("Popup navigation", () => {
 
   test("the section and drafts survive navigating in the same tab", async ({page, extensionId}) => {
     const {popup} = await openPopup(page, extensionId);
-    await tab(popup, "Agent").click();
+    await popup.getByRole("button", {name: "Ask the Agent"}).click();
     await popup.getByLabel("Ask the Agent").fill("Explain this flow.");
     await page.reload();
     await page.locator(".insext-btn").click();
     const again = page.frameLocator(".insext-popup");
-    await expect(tab(again, "Agent")).toHaveAttribute("aria-selected", "true");
+    await expect(again.getByRole("region", {name: "Agent", exact: true})).toBeVisible();
     await expect(again.getByLabel("Ask the Agent")).toHaveValue("Explain this flow.");
   });
 
-  test("an old Options choice of the Objects tab now opens Command; a section choice opens that section", async ({page, extensionId}) => {
+  test("an old Options choice of the Objects tab now opens Search; a section choice opens that section", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId, {defaultTab: "sobject"});
-    await expect(tab(popup, "Command")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(popup, "Search")).toHaveAttribute("aria-selected", "true");
     await expect(popup.locator(".sfi-tool-view")).toHaveCount(0);
     await expect(search(popup)).toBeVisible();
     expect(errors).toEqual([]);
   });
 
-  test("Options offers only the four sections as the default and keeps a valid earlier choice", async ({page, extensionId}) => {
+  test("Options offers only the sections as the default, Search first, and keeps a valid earlier choice", async ({page, extensionId}) => {
     const earlierChoice = [{label: "Object", name: "sobject"}, {label: "Users", name: "users", checked: true},
       {label: "Shortcuts", name: "shortcuts"}, {label: "Org", name: "org"}];
     const row = page.locator("div.slds-grid.slds-border_bottom", {hasText: "Open the popup on"});
     await page.goto(`chrome-extension://${extensionId}/options.html?host=${mockHost}`);
-    await expect(row.locator("input[name='command']")).toBeChecked();
-    for (const name of ["intelligence", "monitor", "agent"]) await expect(row.locator(`input[name='${name}']`)).not.toBeChecked();
+    await expect(row.locator("input[name='search']")).toBeChecked();
+    for (const name of ["command", "intelligence", "monitor", "agent"]) await expect(row.locator(`input[name='${name}']`)).not.toBeChecked();
     for (const name of ["sobject", "users", "shortcuts", "org"]) await expect(row.locator(`input[name='${name}']`)).toHaveCount(0);
 
-    // A stored choice of a removed tab falls back to Command; a stored section is kept.
+    // A stored choice of a removed tab falls back to Search; a stored section is kept.
     await page.evaluate(stored => localStorage.setItem("defaultPopupTab", JSON.stringify(stored)), earlierChoice);
     await page.reload();
-    await expect(row.locator("input[name='command']")).toBeChecked();
+    await expect(row.locator("input[name='search']")).toBeChecked();
     await page.evaluate(() => localStorage.setItem("defaultPopupTab", JSON.stringify([{label: "Command", name: "command"},
       {label: "Intelligence", name: "intelligence"}, {label: "Monitor", name: "monitor", checked: true}, {label: "Agent", name: "agent"}])));
     await page.reload();
@@ -921,21 +1061,133 @@ test.describe("Popup navigation", () => {
     expect(errors).toEqual([]);
   });
 
-  // --- Command's information architecture: Search, the dashboard, Recent, Utilities ----------------
+  // --- Command's information architecture: Search, Quick actions, the dashboard, Recent, Utilities ----------------
+
+  test("Inspect record opens Record 360: every field, lookups by name, history, related records, duplicates and a compare", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await showPage(page, recordUrl);
+    await tab(popup, "Command").click();
+    await region(popup, "Quick actions").getByRole("button", {name: "Inspect record"}).click();
+    const r360 = region(popup, "Record 360");
+    await expect(r360.locator(".tp-hero__title")).toHaveText("Acme Corp");
+    await expect(r360.locator(".tp-hero")).toContainText("Owner: Jane Rep");
+    // Fields: values as people read them; an empty field and a lookup by name.
+    const revenue = r360.locator(".sfi-r360__fields li", {hasText: "Annual Revenue"});
+    // A currency in the reader's number format (1,200,000.00 or 12,00,000.00).
+    await expect(revenue.locator(".sfi-r360__value")).toHaveText(/^1[\d,]*00\.00$/);
+    await expect(r360.locator(".sfi-r360__fields li", {hasText: "Owner ID"}).getByRole("button", {name: "Jane Rep"})).toBeVisible();
+    await r360.getByRole("group", {name: "Filter fields"}).getByRole("button", {name: "Empty"}).click();
+    await expect(r360.locator(".sfi-r360__fields li", {hasText: "Region"})).toBeVisible();
+    await expect(r360.locator(".sfi-r360__fields li", {hasText: "Annual Revenue"})).toHaveCount(0);
+    // History and Related loaded in the background feed the header.
+    await expect(r360.locator(".tp-stat", {hasText: "Related records"}).locator("strong")).toHaveText("4");
+    await r360.getByRole("tab", {name: /History/}).click();
+    await expect(r360.locator(".sfi-r360__history")).toContainText("Annual Revenue");
+    await expect(r360.locator(".sfi-r360__history")).toContainText("by Jane Rep");
+    await r360.getByRole("tab", {name: /Related/}).click();
+    await r360.getByRole("button", {name: /Contacts/}).click();
+    await expect(r360.getByRole("button", {name: "Rita Buyer"})).toBeVisible();
+    await r360.getByRole("tab", {name: /Duplicates/}).click();
+    await expect(r360).toContainText("No other Account is named like");
+    // Compare: every field next to another Account, differences counted.
+    await r360.getByRole("tab", {name: "Compare"}).click();
+    await r360.getByLabel("Other record Id or URL").fill(otherAccountId);
+    await r360.getByRole("button", {name: "Compare", exact: true}).click();
+    await expect(r360).toContainText("2 fields differ");
+    await expect(r360.locator(".sfi-r360__compare tr.is-different", {hasText: "Account Name"})).toContainText("Acme Corporation");
+    expect(queries.some(query => /FROM AccountHistory WHERE AccountId = '001/.test(query))).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("Object & impact: change risk with its reasons, automation, references and field health in one view", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await showPage(page, recordUrl);
+    await tab(popup, "Command").click();
+    await region(popup, "Quick actions").getByRole("button", {name: "Object & impact"}).click();
+    const analysis = region(popup, "Object & impact");
+    await expect(analysis.locator(".tp-hero__title")).toHaveText("Account");
+    await expect(analysis.locator(".tp-chip", {hasText: "Change risk:"})).toBeVisible();
+    await expect(analysis.locator(".tp-stat", {hasText: "Records"}).locator("strong")).toHaveText((1234).toLocaleString());
+    await expect(analysis.locator(".tp-stat", {hasText: "Users who can edit"}).locator("strong")).toHaveText("7");
+    // Impact: each reason, and the checklist from the same evidence.
+    await expect(analysis.locator(".sfi-oa__reasons")).toContainText("active automation");
+    await expect(analysis.locator(".sfi-oa__checklist")).toContainText("validation rule");
+    await analysis.getByRole("tab", {name: /Automation/}).click();
+    await expect(analysis).toContainText("AccountTrigger");
+    await expect(analysis).toContainText("Revenue cannot be negative");
+    // References: through its custom field Region__c, which a flow and a class use.
+    await analysis.getByRole("tab", {name: /References/}).click();
+    await expect(analysis).toContainText("2 components reference this object");
+    await analysis.getByRole("tab", {name: "Field health"}).click();
+    await analysis.getByRole("button", {name: "Measure field fill rate"}).click();
+    await expect(analysis.locator(".sfi-oa__fill li").first()).toContainText("Region");
+    await expect(analysis.locator(".sfi-oa__fill li").first()).toContainText("0%");
+    await expect(analysis.locator(".tp-stat", {hasText: "Never filled"}).locator("strong")).toHaveText("1");
+    expect(errors).toEqual([]);
+  });
+
+  test("Record 360 without a record: a guide, your recent records, and finding one by name or Id", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await tab(popup, "Command").click();
+    await region(popup, "Quick actions").getByRole("button", {name: "Inspect record"}).click();
+    const r360 = region(popup, "Record 360");
+    const find = r360.getByRole("searchbox", {name: "Which record do you want to see?"});
+    await expect(find).toBeFocused();
+    await expect(r360.locator(".sfi-r360__steps li")).toHaveCount(3);
+    await expect(r360.locator(".sfi-r360__tab-guide li")).toHaveCount(6);
+    // Recently viewed: records only (the report is left out), one click to open.
+    const recent = r360.getByRole("list", {name: "Recently viewed records"});
+    await expect(recent.getByRole("button")).toHaveCount(1);
+    await expect(recent).toContainText("Acme Corporation");
+    // A name lists matching records from Salesforce search; Enter opens the marked one.
+    await find.fill("acme");
+    const matches = r360.getByRole("list", {name: "Matching records"});
+    await expect(matches.getByRole("button", {name: /Acme Corp/})).toBeVisible();
+    expect(queries.some(query => /^FIND \{acme\*\} IN NAME FIELDS RETURNING .*Account\(Id, Name LIMIT 5\)/.test(query))).toBe(true);
+    await find.press("Enter");
+    await expect(r360.locator(".tp-hero__title")).toHaveText("Acme Corp");
+    // Back to Command, then an Id pasted on the start screen opens straight away.
+    await popup.getByRole("button", {name: "Back to Command"}).click();
+    await region(popup, "Quick actions").getByRole("button", {name: "Inspect record"}).click();
+    await r360.getByRole("searchbox", {name: "Which record do you want to see?"}).fill(otherAccountId);
+    await r360.getByRole("button", {name: `Open record ${otherAccountId}`}).click();
+    await expect(r360.locator(".tp-hero__title")).toHaveText("Acme Corporation");
+    expect(errors).toEqual([]);
+  });
+
+  test("the record dashboard opens Record 360, and back returns to Command", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await showPage(page, recordUrl);
+    await tab(popup, "Command").click();
+    await popup.locator(".sfi-context").getByRole("group", {name: "Actions for this page"}).getByRole("button", {name: "Record 360"}).click();
+    await expect(region(popup, "Record 360").locator(".tp-hero__title")).toHaveText("Acme Corp");
+    await popup.getByRole("button", {name: "Back to Command"}).click();
+    await expect(region(popup, "Quick actions")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 
   const region = (popup, name) => popup.getByRole("region", {name, exact: true});
   const metric = (scope, label) => scope.locator(".sfi-x__metric", {has: scope.locator(".sfi-x__metric-label", {hasText: new RegExp(`^${label}$`)})});
 
-  test("Command is Search, the dashboard, Recent and Utilities, in that order; no Quick actions or Explore", async ({page, extensionId}) => {
+  test("Search is the box and Recent; Command is Quick actions, this page and Utilities; no Explore", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
-    await expect(search(popup)).toHaveAttribute("placeholder", "Search Salesforce...");
-    const order = await popup.locator(".sfi-home > section[aria-label]").evaluateAll(sections => sections.map(section => section.getAttribute("aria-label")));
-    expect(order).toEqual(["Your dashboard", "Recent", "Utilities"]);
-    await expect(popup.locator(".sfi-tile-action, .sfi-explore-card")).toHaveCount(0);
+    const sections = () => popup.locator(".sfi-home > section[aria-label]").evaluateAll(list => list.map(section => section.getAttribute("aria-label")));
+    await expect(search(popup)).toHaveAttribute("placeholder", "Search for data or metadata");
+    expect(await sections()).toEqual(["Recent"]);
     // Org Explorer 360 and the Investigation Center stay one search away.
     await search(popup).fill("explorer");
     await expect(popup.getByRole("option", {name: /Org Explorer 360/})).toBeVisible();
     await search(popup).fill("");
+
+    await tab(popup, "Command").click();
+    await expect(search(popup)).toHaveCount(0);
+    expect(await sections()).toEqual(["Quick actions", "Utilities"]);
+    const tiles = region(popup, "Quick actions").locator(".sfi-tile-action__label");
+    await expect(tiles).toHaveText(["Inspect record", "Object & impact", "Check access", "Dependencies", "Compare records",
+      "Metadata 360", "Explain with AI", "Ask Agent"]);
+    await expect(region(popup, "Quick actions").locator(".sfi-tile-action__new")).toHaveCount(1);
+    await expect(region(popup, "Quick actions").locator(".sfi-tile-action", {hasText: "Object & impact"})).toContainText("NEW");
+    await expect(popup.locator(".sfi-explore-card")).toHaveCount(0);
     for (const heading of ["Data & Metadata", "Platform Tools", "Management"]) await expect(popup.getByText(heading, {exact: true})).toHaveCount(0);
 
     // Utilities: folded away, every legacy tool one click inside, with its old shortcut.
@@ -949,7 +1201,7 @@ test.describe("Popup navigation", () => {
       await expect(utilities.getByRole("link", {name: new RegExp(name)})).toHaveAttribute("href", new RegExp(`^${href.replace(".", "\\.")}\\?host=`));
     }
     await expect(utilities.getByRole("link", {name: /Data Export/}).locator("kbd")).toHaveText("E");
-    // Only your dashboard reads Salesforce to draw Command.
+    // Only My profile reads Salesforce to draw the popup.
     expect(queries.some(query => /SetupAuditTrail|MetadataComponentDependency|ObjectPermissions/.test(query))).toBe(false);
     expect(errors).toEqual([]);
   });
@@ -957,6 +1209,7 @@ test.describe("Popup navigation", () => {
   test("the page dashboard's actions open the existing features for this page", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await showPage(page, recordUrl);
+    await tab(popup, "Command").click();
     const actions = popup.locator(".sfi-context").getByRole("group", {name: "Actions for this page"});
     await actions.getByRole("button", {name: "Explore object"}).click();
     const explorer = region(popup, "Org Explorer 360");
@@ -1000,7 +1253,7 @@ test.describe("Popup navigation", () => {
     await expect(explorer.locator(".sfi-x__name")).toHaveText("Region");
 
     await explorer.getByRole("button", {name: "Explain with AI"}).click();
-    await expect(tab(popup, "Agent")).toHaveAttribute("aria-selected", "true");
+    await expect(popup.getByRole("region", {name: "Agent", exact: true})).toBeVisible();
     await expect(popup.getByLabel("Ask the Agent")).toHaveValue(/field Account\.Region__c.*Used by: 2 \(MetadataComponentDependency\)/);
     expect(errors).toEqual([]);
   });
@@ -1019,7 +1272,7 @@ test.describe("Popup navigation", () => {
     await expect(explorer.getByRole("tabpanel")).toContainText("Annual Revenue");
     await expect(metric(popup, "Fields").locator(".sfi-x__metric-value")).toHaveText("7");
     await expect(metric(popup, "Fields")).toContainText("1 custom");
-    await expect(metric(popup, "Relationships")).toContainText("2 lookups · 1 child");
+    await expect(metric(popup, "Relationships")).toContainText("2 lookups · 2 child");
     await expect(metric(popup, "Flows").locator(".sfi-x__metric-value")).toHaveText("1");
     await expect(metric(popup, "Apex triggers").locator(".sfi-x__metric-value")).toHaveText("1");
     await expect(metric(popup, "Permission grants").locator(".sfi-x__metric-value")).toHaveText("9");
@@ -1030,8 +1283,8 @@ test.describe("Popup navigation", () => {
     await explorer.getByRole("tab", {name: "Automation"}).click();
     await expect(explorer.getByRole("tabpanel")).toContainText("Account Before Save");
     await expect(explorer.getByRole("tabpanel")).toContainText("AccountTrigger");
-    await popup.getByRole("button", {name: "Back to Command"}).click();
-    // Back returns to the search it came from; clearing it shows Command's home again.
+    await popup.getByRole("button", {name: "Back to Search"}).click();
+    // Back returns to the search it came from; clearing it shows Recent again.
     await search(popup).fill("");
     await region(popup, "Recent").getByRole("tab", {name: "Analyzed"}).click();
     await expect(region(popup, "Recent").getByRole("tabpanel")).toContainText("Account");
@@ -1057,8 +1310,8 @@ test.describe("Popup navigation", () => {
     // Related components open in Org Explorer 360.
     await investigation.getByRole("button", {name: "Account.Region__c"}).click();
     await expect(region(popup, "Org Explorer 360").locator(".sfi-x__name")).toHaveText("Region");
-    await popup.getByRole("button", {name: "Back to Command"}).click();
-    // Back returns to the search it came from; clearing it shows Command's home again.
+    await popup.getByRole("button", {name: "Back to Search"}).click();
+    // Back returns to the search it came from; clearing it shows Recent again.
     await search(popup).fill("");
     await region(popup, "Recent").getByRole("tab", {name: "Analyzed"}).click();
     await expect(region(popup, "Recent").getByRole("tabpanel")).toContainText("Where is Account.Region__c used?");
@@ -1083,7 +1336,7 @@ test.describe("Popup navigation", () => {
     const explorer = region(popup, "Org Explorer 360");
     await expect(explorer.getByRole("tab", {name: "Changes"})).toHaveAttribute("aria-selected", "true");
     await expect(explorer.getByRole("tabpanel")).toContainText("Custom field created by Ada Admin");
-    await popup.getByRole("button", {name: "Back to Command"}).click();
+    await popup.getByRole("button", {name: "Back to Search"}).click();
     await recent.getByRole("tabpanel", {name: "Changed"}).getByRole("button", {name: "Open Monitor"}).click();
     await expect(tab(popup, "Monitor")).toHaveAttribute("aria-selected", "true");
     expect(errors).toEqual([]);
@@ -1099,12 +1352,16 @@ test.describe("Popup navigation", () => {
     // The open tab (the close arrow) stays on the panel's top-left corner, just inside its edge.
     const openTab = await page.locator(".insext-btn").boundingBox();
     expect(Math.abs(openTab.x - (panel.x + 3))).toBeLessThanOrEqual(2);
-    for (const name of ["Command", "Intelligence", "Monitor", "Agent"]) {
+    for (const name of ["Search", "Command", "Intelligence", "Monitor"]) {
       await tab(popup, name).click();
       await expect(tab(popup, name)).toHaveAttribute("aria-selected", "true");
       expect(await overflow(), `${name} overflows`).toBeLessThanOrEqual(0);
     }
-    await tab(popup, "Command").click();
+    await popup.getByRole("button", {name: "Ask the Agent"}).click();
+    expect(await overflow(), "Agent overflows").toBeLessThanOrEqual(0);
+    await popup.getByRole("button", {name: "Show my profile details"}).click();
+    expect(await overflow(), "My profile overflows").toBeLessThanOrEqual(0);
+    await tab(popup, "Search").click();
     await search(popup).fill("acc");
     await expect(popup.locator(".sfi-group").first()).toBeVisible();
     expect(await overflow()).toBeLessThanOrEqual(0);
@@ -1113,7 +1370,7 @@ test.describe("Popup navigation", () => {
     await page.setViewportSize({width: 360, height: 720});
     await expect.poll(async () => Math.round((await page.locator(".insext-popup").boundingBox()).width)).toBe(320);
     expect((await page.locator(".insext-popup").boundingBox()).x).toBeGreaterThanOrEqual(0);
-    for (const name of ["Command", "Intelligence", "Monitor", "Agent"]) {
+    for (const name of ["Search", "Command", "Intelligence", "Monitor"]) {
       await tab(popup, name).click();
       expect(await overflow(), `${name} overflows at 320px`).toBeLessThanOrEqual(0);
     }

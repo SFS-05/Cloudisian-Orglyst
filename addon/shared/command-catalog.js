@@ -198,7 +198,9 @@ export function contextComponent(context) {
 /**
  * Command's quick actions: the same eight every time (six without the Agent), each
  * aimed at the open page when there is one (otherwise it opens the place to choose
- * a subject). Every one routes to an existing feature or section.
+ * a subject). Inspect record opens Record 360; Object & impact is one view of the
+ * object and what a change to it would affect; Compare records opens Record 360
+ * side by side. `isNew` marks a tile with a NEW badge.
  */
 export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {}) {
   const {objectApiName, qualifiedField} = contextSubjects(context);
@@ -223,20 +225,23 @@ export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {})
     ? `Explain ${describe ? `this ${describe}` : "this component"}${component.type === "CustomObject" && !onRecord ? "" : ` (${component.q})`}: what it is for, what uses it, and what to watch out for.`
     : "What should I know about this Salesforce org?";
   return [
-    tile("inspect-record", "Inspect record", "inspect", onRecord ? "Every field and value of this record" : "Open a record by Id or URL",
-      {action: onRecord ? {type: "object-action", name: "clickAllDataBtn"} : {type: "tool", kind: "sobject"}}),
-    tile("analyze-object", "Analyze object", "cube", objectApiName ? `${objectApiName} in Org Explorer 360` : "Choose an object in Org Explorer 360",
-      {action: {type: "explore", component: objectApiName ? {type: "CustomObject", q: objectApiName} : null, searchType: "CustomObject"}}),
+    tile("inspect-record", "Inspect record", "inspect",
+      onRecord ? "Record 360: every field, related record, change and access decision" : "Record 360: open a record by Id or URL",
+      {action: {type: "record360", recordId: onRecord ? context.recordId : null, objectApiName: onRecord ? objectApiName : null}}),
+    tile("analyze-object", "Object & impact", "cube",
+      objectApiName ? `${objectApiName}: change risk, automation, access, references and field health` : "Choose an object: change risk and impact",
+      {action: {type: "object-analysis", objectApiName: objectApiName || null}, isNew: true}),
     tile("check-access", "Check access", "shield", access.detail, {href: access.href}),
-    tile("find-dependencies", "Find dependencies", "link", component ? `${usedFirst ? "What uses" : "What it uses:"} ${component.q}` : "Choose a component",
+    tile("find-dependencies", "Dependencies", "link", component ? `${usedFirst ? "What uses" : "What it uses:"} ${component.q}` : "Choose a component",
       {action: {type: "explore", component, tab: usedFirst ? "Used By" : "Dependencies"}}),
-    tile("analyze-impact", "Analyze impact", "target", component ? `What a change to ${component.q} would affect` : "Choose a component",
-      {action: {type: "explore", component, tab: "Impact"}}),
-    tile("explain-ai", "Explain with AI", "sparkles", component ? `The Agent explains ${describe || "this page"}` : "Ask the Agent about this org",
-      {action: {type: "agent", question}}),
+    tile("compare-records", "Compare records", "compare",
+      onRecord ? "This record next to another, field by field" : "Two records of one object, field by field",
+      {action: {type: "record360", recordId: onRecord ? context.recordId : null, objectApiName: onRecord ? objectApiName : null, tab: "compare"}}),
     tile("metadata-360", "Metadata 360", "layers", component ? `${component.q} in Metadata 360` : "Everything about one component",
       {href: component && component.type !== "User" ? extensionLink("metadata-360", {type: component.type, q: component.q}, host)
       : extensionLink("metadata-360", {}, host)}),
+    tile("explain-ai", "Explain with AI", "sparkles", component ? `The Agent explains ${describe || "this page"}` : "Ask the Agent about this org",
+      {action: {type: "agent", question}}),
     tile("ask-agent", "Ask Agent", "agent", "Ask, explain and act, with evidence", {action: {type: "agent"}})
   ].filter(item => agent || !AGENT_TILES.has(item.id));
 }

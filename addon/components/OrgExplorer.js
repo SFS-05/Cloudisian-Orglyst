@@ -213,7 +213,7 @@ export default class OrgExplorer extends React.Component {
 
   backLabel() {
     if (this.history.length) return this.history[this.history.length - 1].component.label || "Back";
-    return (this.state.item || this.state.resolveError) && !this.props.initial?.component ? "Search" : "Command";
+    return (this.state.item || this.state.resolveError) && !this.props.initial?.component ? "Search" : (this.props.backLabel || "Command");
   }
 
   explain = () => {

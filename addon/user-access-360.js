@@ -134,6 +134,58 @@ function StateBadge({permission, onClick, compact = false}) {
   state, !compact && count ? h("small", null, `${count} source${count === 1 ? "" : "s"}`) : null);
 }
 
+/** One cell of the object matrix: ✓ granted, — not granted by any source, ? not determined. Click to see why. */
+const ACCESS_MARKS = Object.freeze({
+  [ACCESS_STATES.GRANTED]: ["✓", "yes"],
+  [ACCESS_STATES.UNKNOWN]: ["?", "unknown"],
+  [ACCESS_STATES.UNAVAILABLE]: ["?", "unknown"]
+});
+
+function AccessMark({permission, label, onClick}) {
+  const state = permission?.state || ACCESS_STATES.UNKNOWN;
+  const [mark, tone] = ACCESS_MARKS[state] || ["—", "no"];
+  return h("button", {type: "button",
+    className: `ua360__mark ua360__mark--${tone}`,
+    "aria-label": `${label}: ${state}`,
+    title: `${label}: ${state}${permission?.granted ? ` (${sourceText(permission.sources)})` : (permission?.notes ? `. ${permission.notes}` : "")}`,
+    onClick}, mark);
+}
+
+/** Where an object's access comes from: the sources behind any of its granted permissions. */
+function grantingSources(row) {
+  const labels = new Set(Object.values(row.permissions).filter(item => item.granted).flatMap(item => item.sources.map(source => source.label)));
+  return [...labels];
+}
+
+function rowUnknown(row) {
+  return Object.values(row.permissions).some(item => UNKNOWN_STATES.includes(item.state));
+}
+
+function rowNoAccess(row) {
+  return !rowUnknown(row) && !Object.values(row.permissions).some(item => item.granted);
+}
+
+/** Object counts per permission, of every object in the org; null when Salesforce did not return them (never 0). */
+function objectCountsOf(objects) {
+  if (!objects || objects.coverage === COVERAGE.UNAVAILABLE) return null;
+  const all = objects.listed || objects.rows;
+  return {...objects.counts, total: all.length, none: all.filter(rowNoAccess).length, unknown: all.filter(rowUnknown).length};
+}
+
+function num(value) {
+  return value == null ? null : value.toLocaleString();
+}
+
+/** A labeled count with a bar, for the access summary; a click opens what it counts. */
+function SummaryBar({label, value, max, hint, onClick, tone = null}) {
+  const width = value && max ? Math.max(2, Math.round((value / max) * 100)) : 0;
+  return h("li", null, h("button", {type: "button", className: "ua360__bar-row", onClick, title: hint || undefined},
+    h("span", {className: "ua360__bar-label"}, label),
+    h("span", {className: "ua360__bar-track", "aria-hidden": "true"},
+      h("span", {className: `ua360__bar-fill${tone ? ` ua360__bar-fill--${tone}` : ""}`, style: {width: `${width}%`}})),
+    h("strong", null, value == null ? "…" : num(value))));
+}
+
 function EvidenceNote({evidence}) {
   if (!evidence) return null;
   return h("p", {className: `ua360__evidence ua360__evidence--${evidence.coverage}`},
@@ -179,21 +231,13 @@ function plural(value, noun) {
   return `${value} ${noun}${value === 1 ? "" : "s"}`;
 }
 
-function Filters({options, value, onChange, label}) {
+function Filters({options, value, onChange, label, counts = null}) {
   return h("div", {className: "permission-analysis__status-filters ua360__filters", role: "group", "aria-label": label},
     options.map(([key, text]) => h("button", {type: "button",
       key,
       className: value === key ? "is-active" : "",
       "aria-pressed": value === key,
-      onClick: () => onChange(key)}, text)));
-}
-
-function Metric({label, value, hint, onClick}) {
-  return h(onClick ? "button" : "div", {type: onClick ? "button" : undefined,
-    className: "ua360__metric",
-    onClick,
-    title: hint || undefined},
-  h("span", null, label), h("strong", null, value == null ? "—" : value), hint ? h("small", null, hint) : null);
+      onClick: () => onChange(key)}, text, counts?.[key] != null ? h("span", {className: "ua360__filter-count"}, ` ${num(counts[key])}`) : null)));
 }
 
 export class UserAccess360 extends React.Component {
@@ -229,6 +273,7 @@ export class UserAccess360 extends React.Component {
       objectsError: null,
       objectText: "",
       objectFilter: "all",
+      objectCustom: false,
       objectLimit: 100,
       fieldsObject: "",
       fields: null,
@@ -538,6 +583,12 @@ export class UserAccess360 extends React.Component {
     if (tab === "fields" && !this.state.fieldsAll && !this.state.fieldsAllLoading) this.loadAllFields();
   };
 
+  /** The Objects tab, filtered to what a summary count counted. */
+  showObjects(filter) {
+    this.set({objectFilter: filter, objectCustom: false, objectText: "", objectLimit: 100});
+    this.selectTab("objects");
+  }
+
   // --- drawers ------------------------------------------------------------------------
 
   explain(question) {
@@ -761,37 +812,17 @@ export class UserAccess360 extends React.Component {
         onClick: () => this.selectTab(key)}, label)));
   }
 
+  /**
+   * The access summary in plain language: one verdict, then what data they can work with, which
+   * powerful permissions they hold, and the setup items given to them by name. Every count opens
+   * the tab with the rows it counted.
+   */
   renderOverview() {
-    const {core, objects, setup, flows, ownership} = this.state;
-    const granted = Object.values(core.systemPermissions).filter(item => item.granted).length;
-    const unknown = Object.values(core.systemPermissions).filter(item => UNKNOWN_STATES.includes(item.state)).length;
-    const count = (list) => (list ? list.length : null);
-    const kinds = kind => core.sources.filter(source => source.kind === kind).length;
+    const {core} = this.state;
     return h("div", null,
       h(Section, {title: "Access summary", evidence: core.evidence},
-        h("div", {className: "ua360__metrics"},
-          h(Metric, {label: "Objects accessible",
-            value: objects ? objects.counts.read : null,
-            hint: objects ? null : "Loading...",
-            onClick: () => this.selectTab("objects")}),
-          h(Metric, {label: "Objects with Create", value: objects?.counts.create}),
-          h(Metric, {label: "Objects with Edit", value: objects?.counts.edit}),
-          h(Metric, {label: "Objects with Delete", value: objects?.counts.delete}),
-          h(Metric, {label: "View All / Modify All objects", value: objects ? `${objects.counts.viewAll} / ${objects.counts.modifyAll}` : null}),
-          h(Metric, {label: "Flows with explicit access",
-            value: count(setup?.flows),
-            onClick: () => this.selectTab("flows"),
-            hint: flows ? `${flows.counts.runnable} runnable · ${flows.counts.unknown} unclear` : null}),
-          h(Metric, {label: "Apex classes granted", value: count(setup?.apexClasses), onClick: () => this.selectTab("apex")}),
-          h(Metric, {label: "Permission sets", value: kinds(SOURCE_KINDS.PERMISSION_SET), onClick: () => this.selectTab("sources")}),
-          h(Metric, {label: "Permission set groups", value: kinds(SOURCE_KINDS.PERMISSION_SET_GROUP), onClick: () => this.selectTab("sources")}),
-          h(Metric, {label: "System permissions granted", value: granted, onClick: () => this.selectTab("permissions")}),
-          h(Metric, {label: "High-impact permissions", value: core.risk.items.length, onClick: () => this.selectTab("risk")}),
-          h(Metric, {label: "Unknown / undetermined", value: unknown}),
-          h(Metric, {label: "Accounts owned",
-            value: ownership?.rows.find(row => row.object === "Account")?.owned ?? null,
-            hint: ownership ? null : "Open Ownership",
-            onClick: () => this.selectTab("ownership")}))),
+        this.renderVerdict(),
+        h("div", {className: "ua360__summary"}, this.renderObjectSummary(), this.renderPowerSummary(), this.renderSetupSummary())),
       h(Section, {title: "Access profile"},
         h("div", {className: "ua360__areas"}, core.risk.areas.map(area => h("button", {type: "button",
           key: area.area,
@@ -801,6 +832,130 @@ export class UserAccess360 extends React.Component {
         h("small", null, area.granted.length ? area.granted.join(", ") : (area.unknown.length ? `Unknown: ${area.unknown.join(", ")}`
         : "No elevated permission detected")))))),
       this.renderSourceMap());
+  }
+
+  /** One sentence on how far their data access reaches, the sources behind it, and whether every source was read. */
+  renderVerdict() {
+    const {core, objects} = this.state;
+    const identity = core.identity;
+    const has = key => core.systemPermissions[key]?.granted === true;
+    const counts = objectCountsOf(objects);
+    const those = counts ? "those objects" : "the objects they can use";
+    const verdict = has("ModifyAllData")
+      ? {tone: "full", title: "Full data access", text: `With Modify All Data, they can see, change and delete every record of ${those}, whatever the sharing settings.`}
+      : (has("ViewAllData")
+        ? {tone: "view", title: "Can see all records", text: `With View All Data, they can see every record of ${those}, whatever the sharing settings.`}
+        : {tone: "standard", title: "Standard access", text: `Sharing settings and record ownership decide which records of ${those} they see.`});
+    const unknown = Object.values(core.systemPermissions).filter(item => UNKNOWN_STATES.includes(item.state)).length;
+    const complete = core.coverage === COVERAGE.COMPLETE && !unknown;
+    const kinds = kind => core.sources.filter(source => source.kind === kind);
+    const profile = kinds(SOURCE_KINDS.PROFILE)[0];
+    const sets = kinds(SOURCE_KINDS.PERMISSION_SET).length;
+    const groups = kinds(SOURCE_KINDS.PERMISSION_SET_GROUP).length;
+    return h("div", {className: `ua360__verdict ua360__verdict--${verdict.tone}`},
+      h("div", {className: "ua360__verdict-text"},
+        h("strong", null, verdict.title),
+        h("p", null, counts
+          ? `${identity.name} can read ${num(counts.read)} of ${num(counts.total)} objects and edit ${num(counts.edit)}. ${verdict.text}`
+          : verdict.text)),
+      h("div", {className: "ua360__verdict-chips"},
+        h("button", {type: "button", className: "ua360__pill", onClick: () => this.selectTab("sources")},
+          h("small", null, "Profile"), profile?.label || profileText(identity)),
+        h("button", {type: "button", className: "ua360__pill", onClick: () => this.selectTab("sources")},
+          h("small", null, "Permission sets"), num(sets)),
+        h("button", {type: "button", className: "ua360__pill", onClick: () => this.selectTab("sources")},
+          h("small", null, "Permission set groups"), num(groups)),
+        h("button", {type: "button",
+          className: `ua360__pill ua360__pill--${complete ? "ok" : "warn"}`,
+          onClick: () => this.selectTab(complete ? "evidence" : "permissions")},
+        complete ? "✓ Every permission source was read" : `${num(unknown)} permission${unknown === 1 ? "" : "s"} could not be determined`)));
+  }
+
+  renderObjectSummary() {
+    const {objects, objectsError} = this.state;
+    const counts = objectCountsOf(objects);
+    let body;
+    if (!objects && !objectsError) body = h(Loading, {label: "Reading object permissions..."});
+    else if (!counts) {
+      body = h("div", null, h("p", {className: "ua360__summary-missing"}, "Unavailable: Salesforce did not return object permissions. "
+        + "Nothing is shown as 0."), h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.loadObjects()}, "Retry"));
+    } else {
+      const ofRead = `of the ${num(counts.read)} objects they can read`;
+      body = h("div", null,
+        h("p", {className: "ua360__summary-big"}, h("strong", null, num(counts.read)), ` of ${num(counts.total)} objects they can read`),
+        h("ul", {className: "ua360__bars"},
+          h(SummaryBar, {label: "Read",
+            value: counts.read,
+            max: counts.total,
+            hint: `Objects in this org they can read: ${num(counts.read)} of ${num(counts.total)}`,
+            onClick: () => this.showObjects("read")}),
+          h(SummaryBar, {label: "Create", value: counts.create, max: counts.read, hint: ofRead, onClick: () => this.showObjects("create")}),
+          h(SummaryBar, {label: "Edit", value: counts.edit, max: counts.read, hint: ofRead, onClick: () => this.showObjects("edit")}),
+          h(SummaryBar, {label: "Delete", value: counts.delete, max: counts.read, hint: ofRead, onClick: () => this.showObjects("delete")}),
+          h(SummaryBar, {label: "View All records",
+            value: counts.viewAll,
+            max: counts.read,
+            hint: `Every record of the object, whatever the sharing; ${ofRead}`,
+            onClick: () => this.showObjects("viewAll")}),
+          h(SummaryBar, {label: "Modify All records",
+            value: counts.modifyAll,
+            max: counts.read,
+            hint: `Change every record of the object; ${ofRead}`,
+            onClick: () => this.showObjects("modifyAll")})),
+        h("div", {className: "ua360__summary-links"},
+          h("button", {type: "button", className: "ua360__link-button", onClick: () => this.showObjects("none")},
+            `No access: ${num(counts.none)} object${counts.none === 1 ? "" : "s"} →`),
+          counts.unknown ? h("button", {type: "button", className: "ua360__link-button ua360__link-button--warn", onClick: () => this.showObjects("unknown")},
+            `Could not be determined: ${num(counts.unknown)} →`) : null));
+    }
+    return h("div", {className: "ua360__summary-card"},
+      h("div", {className: "ua360__summary-head"}, h("h3", null, "Objects"), h("small", null, "What data they can work with")),
+      body);
+  }
+
+  renderPowerSummary() {
+    const {core} = this.state;
+    const granted = Object.values(core.systemPermissions).filter(item => item.granted).length;
+    const items = core.risk.items;
+    const shown = items.slice(0, 8);
+    return h("div", {className: "ua360__summary-card"},
+      h("div", {className: "ua360__summary-head"}, h("h3", null, "Powerful permissions"), h("small", null, "System permissions that reach across the org")),
+      h("p", {className: "ua360__summary-big"}, h("strong", null, num(granted)), " system permissions granted"),
+      h("button", {type: "button", className: "ua360__bar-row ua360__bar-row--plain", onClick: () => this.selectTab("risk")},
+        h("span", {className: "ua360__bar-label"}, "High impact"),
+        h("span", {className: `ua360__count-badge${items.length ? " ua360__count-badge--warn" : ""}`}, num(items.length)),
+        h("small", null, items.length ? "can change data, users or configuration org-wide" : "none granted")),
+      shown.length ? h("ul", {className: "ua360__power-list"}, shown.map(item => h("li", {key: item.key},
+        h("button", {type: "button", title: item.why, onClick: () => this.selectTab("risk")}, item.label)))) : null,
+      items.length > shown.length ? h("button", {type: "button", className: "ua360__link-button", onClick: () => this.selectTab("risk")},
+        `+${num(items.length - shown.length)} more high-impact permissions →`) : null,
+      h("button", {type: "button", className: "ua360__link-button", onClick: () => this.selectTab("permissions")}, "See every system permission →"));
+  }
+
+  renderSetupSummary() {
+    const {setup, setupError, ownership, flows} = this.state;
+    const size = list => (setup ? (list || []).length : (setupError ? null : undefined));
+    const value = list => {
+      const result = size(list);
+      return result === undefined ? "…" : (result == null ? "—" : num(result));
+    };
+    const row = (label, list, tab, hint) => h("li", {key: label}, h("button", {type: "button", className: "ua360__bar-row ua360__bar-row--plain", title: hint, onClick: () => this.selectTab(tab)},
+      h("span", {className: "ua360__bar-label"}, label), h("strong", null, value(list))));
+    const owned = ownership?.rows.find(item => item.object === "Account")?.owned;
+    return h("div", {className: "ua360__summary-card"},
+      h("div", {className: "ua360__summary-head"}, h("h3", null, "Apps, code & automation"), h("small", null, "Setup items given to them by name")),
+      h("ul", {className: "ua360__bars"},
+        row("Apex classes", setup?.apexClasses, "apex", "Apex classes their profile or permission sets let them run"),
+        row("Visualforce pages", setup?.pages, "apex", "Visualforce pages their profile or permission sets let them open"),
+        row("Flows given by name", setup?.flows, "flows", "Most flows run with the Run Flows permission; this counts flows "
+          + "restricted to chosen profiles or permission sets that include theirs"),
+        row("Apps", setup?.apps, "apps", "Apps assigned to their profile or permission sets"),
+        row("Custom permissions", setup?.customPermissions, "apps", "Custom permissions their profile or permission sets grant"),
+        h("li", {key: "owned"}, h("button", {type: "button", className: "ua360__bar-row ua360__bar-row--plain", onClick: () => this.selectTab("ownership")},
+          h("span", {className: "ua360__bar-label"}, "Accounts they own"), h("strong", null, owned == null ? "Count →" : num(owned))))),
+      flows ? h("p", {className: "ua360__summary-note"}, `Flows they can run: ${num(flows.counts.runnable)}`
+        + (flows.counts.unknown ? `, ${num(flows.counts.unknown)} unclear` : "")) : null,
+      setupError ? h("p", {className: "ua360__summary-missing"}, "Unavailable: Salesforce did not return setup access.") : null);
   }
 
   /** The provenance graph: user → sources (→ group components) → what each grants. */
@@ -885,7 +1040,7 @@ export class UserAccess360 extends React.Component {
   }
 
   renderObjects() {
-    const {objects, objectsLoading, objectsError, objectText, objectFilter, objectLimit} = this.state;
+    const {objects, objectsLoading, objectsError, objectText, objectFilter, objectCustom, objectLimit} = this.state;
     if (!objects) {
       return h(Section, {title: "Object access"}, objectsLoading ? h(Loading, {label: "Loading object permissions..."})
         : h(ErrorNote, {error: objectsError, retry: () => this.loadObjects()}));
@@ -893,46 +1048,66 @@ export class UserAccess360 extends React.Component {
     const needle = objectText.trim().toLowerCase();
     // Every object in the org (`listed`), not only those a permission source mentions.
     const all = objects.listed || objects.rows;
-    const unknown = row => Object.values(row.permissions).some(item => UNKNOWN_STATES.includes(item.state));
-    const noAccess = row => !unknown(row) && !Object.values(row.permissions).some(item => item.granted);
-    const matches = row => (objectFilter === "unknown" ? unknown(row) : (objectFilter === "none" ? noAccess(row)
-      : row.permissions[objectFilter]?.granted));
-    const rows = all.filter(row => !needle || `${row.apiName} ${row.label || ""}`.toLowerCase().includes(needle))
-      .filter(row => objectFilter === "all" || matches(row));
+    const matches = (row, filter) => (filter === "all" ? true : (filter === "unknown" ? rowUnknown(row)
+      : (filter === "none" ? rowNoAccess(row) : row.permissions[filter]?.granted === true)));
+    const searched = all.filter(row => (!needle || `${row.apiName} ${row.label || ""}`.toLowerCase().includes(needle))
+      && (!objectCustom || row.apiName.endsWith("__c")));
+    // Each filter shows how many objects it would list, within the search.
+    const filterCounts = Object.fromEntries(OBJECT_FILTERS.map(([key]) => [key, searched.filter(row => matches(row, key)).length]));
+    // Objects with access first, then those not determined, then those without access; by name within each.
+    const rank = row => (Object.values(row.permissions).some(item => item.granted) ? 0 : (rowUnknown(row) ? 1 : 2));
+    const rows = searched.filter(row => matches(row, objectFilter)).map((row, index) => ({row, index}))
+      .sort((a, b) => rank(a.row) - rank(b.row) || a.index - b.index).map(item => item.row);
     const visible = rows.slice(0, objectLimit);
     const keys = Object.entries(OBJECT_PERMISSION_FIELDS);
-    return h(Section, {title: `Object access (${plural(all.length, "object")} · ${objects.counts.read} readable)`,
-      evidence: objects.evidence,
-      actions: h(Filters, {label: "Filter objects",
-        value: objectFilter,
-        options: OBJECT_FILTERS,
-        onChange: value => this.set({objectFilter: value, objectLimit: 100})})},
-    h("input", {type: "search",
-      className: "ua360__filter-input",
-      placeholder: "Search objects, or type an API name to check one",
-      value: objectText,
-      onChange: event => this.set({objectText: event.target.value, objectLimit: 100})}),
+    const customCount = all.filter(row => row.apiName.endsWith("__c")).length;
+    const effective = row => (keys.every(([key]) => row.permissions[key]?.granted) ? "Full access" : row.summary);
+    return h(Section, {title: `Object access (${plural(all.length, "object")} · ${num(objects.counts.read)} readable)`,
+      evidence: objects.evidence},
+    h(Filters, {label: "Filter objects",
+      value: objectFilter,
+      options: OBJECT_FILTERS,
+      counts: filterCounts,
+      onChange: value => this.set({objectFilter: value, objectLimit: 100})}),
+    h("div", {className: "ua360__object-tools"},
+      h("input", {type: "search",
+        className: "ua360__filter-input",
+        placeholder: "Search objects, or type an API name to check one",
+        value: objectText,
+        onChange: event => this.set({objectText: event.target.value, objectLimit: 100})}),
+      h("label", {className: "ua360__toggle"},
+        h("input", {type: "checkbox", checked: objectCustom, onChange: event => this.set({objectCustom: event.target.checked, objectLimit: 100})}),
+        ` Custom objects only (${num(customCount)})`)),
+    h("p", {className: "ua360__legend"},
+      h("span", {className: "ua360__mark ua360__mark--yes", "aria-hidden": "true"}, "✓"), " granted ",
+      h("span", {className: "ua360__mark ua360__mark--no", "aria-hidden": "true"}, "—"), " not granted by their profile or permission sets ",
+      h("span", {className: "ua360__mark ua360__mark--unknown", "aria-hidden": "true"}, "?"), " could not be determined. Click a mark to see why."),
     needle && !rows.length && /^[A-Za-z][A-Za-z0-9_]*$/.test(objectText.trim()) ? h("p", {className: "ua360__empty"},
       `No permission source grants anything on ${objectText.trim()}. `,
       h("button", {type: "button",
         className: "slds-button slds-button_neutral",
         onClick: () => this.explain({kind: "object", target: objectText.trim(), permission: "read"})}, "Why not?")) : null,
     h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table ua360__matrix"},
-      h("thead", null, h("tr", null, h("th", null, "Object"), keys.map(([key, item]) => h("th", {key}, item.label)),
-        h("th", null, "Effective"), h("th", null, ""))),
-      h("tbody", null, visible.map(row => h("tr", {key: row.apiName},
-        h("td", null, h("button", {type: "button", className: "ua360__link-button", onClick: () => this.openObject(row.apiName)},
-          row.label || row.apiName), row.label && row.label !== row.apiName ? h("small", {className: "ua360__api"}, row.apiName) : null),
-        keys.map(([key]) => h("td", {key}, h(StateBadge, {permission: row.permissions[key],
-          compact: true,
-          onClick: () => this.explain({kind: "object", target: row.apiName, permission: key})}))),
-        h("td", null, row.summary),
-        h("td", null, h("button", {type: "button",
-          className: "slds-button slds-button_neutral",
-          onClick: () => this.openObject(row.apiName)}, "Details"))))))),
+      h("thead", null, h("tr", null, h("th", null, "Object"), keys.map(([key, item]) => h("th", {key, className: "ua360__matrix-mark"}, item.label)),
+        h("th", null, "Their access"), h("th", null, ""))),
+      h("tbody", null, visible.map(row => {
+        const via = grantingSources(row);
+        return h("tr", {key: row.apiName, className: rank(row) === 2 ? "is-none" : ""},
+          h("td", null, h("button", {type: "button", className: "ua360__link-button", onClick: () => this.openObject(row.apiName)},
+            row.label || row.apiName), row.label && row.label !== row.apiName ? h("small", {className: "ua360__api"}, row.apiName) : null),
+          keys.map(([key, item]) => h("td", {key, className: "ua360__matrix-mark"}, h(AccessMark, {permission: row.permissions[key],
+            label: item.label,
+            onClick: () => this.explain({kind: "object", target: row.apiName, permission: key})}))),
+          h("td", null, h("strong", {className: "ua360__effective"}, effective(row)),
+            via.length ? h("small", {className: "ua360__via"}, `via ${via.slice(0, 2).join(", ")}${via.length > 2 ? ` +${via.length - 2}` : ""}`) : null),
+          h("td", null, h("button", {type: "button",
+            className: "ua360__link-button",
+            onClick: () => this.openObject(row.apiName)}, "Details →")));
+      })))),
+    !rows.length && !needle ? h("p", {className: "ua360__empty"}, "No object matches this filter.") : null,
     rows.length > visible.length ? h("button", {type: "button",
       className: "slds-button slds-button_neutral permission-analysis__more",
-      onClick: () => this.set({objectLimit: objectLimit + 100})}, `Show 100 more (${rows.length - visible.length} remaining)`) : null);
+      onClick: () => this.set({objectLimit: objectLimit + 100})}, `Show 100 more (${num(rows.length - visible.length)} remaining)`) : null);
   }
 
   renderFieldTable(fields) {

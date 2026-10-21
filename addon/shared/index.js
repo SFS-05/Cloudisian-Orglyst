@@ -54,6 +54,8 @@ export * from "./browser-relay.js";
 export * from "./utility-catalog.js";
 export * from "./org-explorer-service.js";
 export * from "./investigation-service.js";
+export * from "./record-360-service.js";
+export * from "./object-analysis-service.js";
 
 // Cross-feature component profile orchestration
 export * from "./metadata-360-service.js";

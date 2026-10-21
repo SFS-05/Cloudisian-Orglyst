@@ -10,6 +10,8 @@ import ColorPicker from "./components/ColorPicker.js";
 import {PageHeader} from "./components/PageHeader.js";
 import {AgentClient, AgentConnectionError, BACKEND_URL_KEY} from "./shared/agent-client.js";
 import {AGENT_ENABLED} from "./shared/features.js";
+import {readAppearance, saveAppearance, applyAppearance, APPEARANCE_STORAGE_KEY} from "./shared/themes.js";
+import ThemePicker from "./components/ThemePicker.js";
 
 // The Orglyst Agent's own settings, hidden in builds without the Agent.
 const AGENT_OPTION_KEYS = new Set(["agentConnection", "agentBackendUrl", "agentAppUrl"]);
@@ -95,7 +97,8 @@ class OptionsTabSelector extends React.Component {
               unique: true,
               search: "default popup tab section start",
               checkboxes: [
-                {label: "Command", name: "command", checked: true},
+                {label: "Search", name: "search", checked: true},
+                {label: "Command", name: "command"},
                 {label: "Intelligence", name: "intelligence"},
                 {label: "Monitor", name: "monitor"},
                 {label: "Agent", name: "agent"}
@@ -103,9 +106,19 @@ class OptionsTabSelector extends React.Component {
           },
           {option: ArrowButtonOption, props: {key: "popupArrow", search: "popup button arrow tab orientation position vertical horizontal"}},
           {option: Option, props: {type: "toggle", title: "Popup height follows the window", key: "popupHeighDynamictMode", default: false, tooltip: "When enabled, the popup uses the window's height instead of its fixed height."}},
-          {option: Option, props: {type: "toggle", title: "Dark popup header", key: "popupDarkTheme", tooltip: "A dark brand bar at the top of the popup instead of the light one."}},
           {option: Option, props: {type: "toggle", title: "Always open links in a new tab", key: "openLinksInNewTab", tooltip: "Enabling this option will prevent Lightning Navigation (faster loading) to be used"}},
           {option: Option, props: {type: "toggle", title: "Enable Lightning Navigation", key: "lightningNavigation", default: true, tooltip: "Enable faster navigation by using standard e.force:navigateToURL method"}}
+        ]
+      },
+      {
+        id: "appearance",
+        group: "Orglyst",
+        tabTitle: "Appearance",
+        title: "Theme Studio",
+        description: "The Orglyst panel's theme, and Light or Dark. A choice applies at once, in every open panel.",
+        content: [
+          {option: AppearanceOption, props: {key: APPEARANCE_STORAGE_KEY, search: "theme studio appearance dark light mode color colour ocean midnight aurora evergreen sunset graphite neutral high contrast"}},
+          {option: Option, props: {type: "toggle", title: "Dark popup header", key: "popupDarkTheme", tooltip: "A dark brand bar at the top of the popup instead of the light one."}}
         ]
       },
       {
@@ -2238,6 +2251,38 @@ function OptionRow({title, tooltip, idKey, children}) {
 }
 
 /** Command's "On this page" card: open on Salesforce pages (the default), always open, or always closed. */
+/** Theme Studio: the popup header's picker, at full size. */
+class AppearanceOption extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = {appearance: readAppearance(localStorage)};
+    this.onChange = this.onChange.bind(this);
+    this.onStorage = this.onStorage.bind(this);
+  }
+
+  componentDidMount() {
+    addEventListener("storage", this.onStorage);
+  }
+
+  componentWillUnmount() {
+    removeEventListener("storage", this.onStorage);
+  }
+
+  onStorage(e) {
+    if (e.key === APPEARANCE_STORAGE_KEY) this.setState({appearance: readAppearance(localStorage)});
+  }
+
+  onChange(change) {
+    const appearance = saveAppearance(localStorage, change);
+    applyAppearance(document.documentElement, appearance);
+    this.setState({appearance});
+  }
+
+  render() {
+    return h("div", {className: "sfir-appearance"}, h(ThemePicker, {appearance: this.state.appearance, onChange: this.onChange, large: true}));
+  }
+}
+
 class CommandContextOption extends React.Component {
   static STORAGE_KEY = "commandContextOpen";
 

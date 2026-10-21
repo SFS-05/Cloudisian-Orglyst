@@ -71,7 +71,7 @@ test.describe("Permission Analysis", () => {
   const objectPermissions = [{
     Id: "110000000000001",
     ParentId: ids.profileSet,
-    SObjectType: "Account",
+    SobjectType: "Account",
     PermissionsRead: true,
     PermissionsCreate: false,
     PermissionsEdit: false,
@@ -81,7 +81,7 @@ test.describe("Permission Analysis", () => {
   }, {
     Id: "110000000000002",
     ParentId: ids.extraSet,
-    SObjectType: "Account",
+    SobjectType: "Account",
     PermissionsRead: true,
     PermissionsCreate: true,
     PermissionsEdit: true,
@@ -93,14 +93,14 @@ test.describe("Permission Analysis", () => {
   const fieldPermissions = [{
     Id: "120000000000001",
     ParentId: ids.profileSet,
-    SObjectType: "Account",
+    SobjectType: "Account",
     Field: "Account.Industry",
     PermissionsRead: true,
     PermissionsEdit: false
   }, {
     Id: "120000000000002",
     ParentId: ids.extraSet,
-    SObjectType: "Account",
+    SobjectType: "Account",
     Field: "Account.Industry",
     PermissionsRead: true,
     PermissionsEdit: true
@@ -152,7 +152,8 @@ test.describe("Permission Analysis", () => {
         await fulfillSuccess(route, {name: "ObjectPermissions",
           fields: [{name: "SobjectType",
             type: "picklist",
-            picklistValues: ["Account", "Contact", "Opportunity"].map(value => ({value, label: value, active: true}))}]});
+            picklistValues: [["Account", "Account"], ["Contact", "Contact"], ["Opportunity", "Opportunity"], ["Project__c", "Project"]]
+              .map(([value, label]) => ({value, label, active: true}))}]});
         return;
       }
       if (url.includes("/sobjects/PermissionSet/describe")) {
@@ -358,13 +359,24 @@ test.describe("Permission Analysis", () => {
 
     await page.getByRole("tab", {name: "Objects", exact: true}).click();
     // Every object in the org is listed, not only those a permission source mentions.
-    await expect(page.getByRole("heading", {name: "Object access (3 objects · 1 readable)"})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Object access (4 objects · 1 readable)"})).toBeVisible();
     await expect(page.locator(".ua360__matrix tr", {hasText: "Opportunity"})).toContainText("No access detected");
-    await page.getByRole("group", {name: "Filter objects"}).getByRole("button", {name: "No access"}).click();
-    await expect(page.locator(".ua360__matrix tbody tr")).toHaveCount(2);
+    // Objects with access come first; each filter says how many objects it lists.
+    await expect(page.locator(".ua360__matrix tbody tr").first()).toContainText("Account");
+    const objectFilters = page.getByRole("group", {name: "Filter objects"});
+    await expect(objectFilters.getByRole("button", {name: /^Can Edit/})).toHaveText("Can Edit 1");
+    await objectFilters.getByRole("button", {name: /^No access/}).click();
+    await expect(page.locator(".ua360__matrix tbody tr")).toHaveCount(3);
     await expect(page.locator(".ua360__matrix tr", {hasText: "Account"})).toHaveCount(0);
-    await page.getByRole("group", {name: "Filter objects"}).getByRole("button", {name: "All", exact: true}).click();
+    await page.getByLabel(/Custom objects only/).check();
+    await expect(page.locator(".ua360__matrix tbody tr")).toHaveCount(1);
+    await expect(page.locator(".ua360__matrix tbody tr")).toContainText("Project__c");
+    await page.getByLabel(/Custom objects only/).uncheck();
+    await objectFilters.getByRole("button", {name: /^All \d/}).click();
     const account = page.locator(".ua360__matrix tr", {hasText: "Account"});
+    await expect(account.getByRole("button", {name: "Edit: Granted"})).toHaveText("✓");
+    await expect(account.getByRole("button", {name: "Delete: Not Granted"})).toHaveText("—");
+    await expect(account).toContainText("via Standard User, Sales Admin");
     await expect(account).toContainText("Read / Create / Edit / View All");
     await account.locator("td").nth(3).getByRole("button").click();
     const drawer = page.locator(".ua360__drawer");
@@ -479,7 +491,8 @@ test.describe("Permission Analysis", () => {
   test("export includes identity, sources and evidence but no session token", async ({page, extensionId}) => {
     await openPage(page, extensionId);
     await openUser(page);
-    await expect(page.locator(".ua360__metric", {hasText: "Objects accessible"}).locator("strong")).toHaveText("1");
+    await expect(page.locator(".ua360__summary-card", {hasText: "What data they can work with"}).locator(".ua360__summary-big"))
+      .toHaveText("1 of 4 objects they can read");
     const [download] = await Promise.all([page.waitForEvent("download"),
       page.getByRole("button", {name: "Export JSON"}).click()]);
     // The username is reduced to filename-safe characters ("@" becomes "_").
@@ -490,6 +503,34 @@ test.describe("Permission Analysis", () => {
     expect(content.sources.map(source => source.label)).toContain("Sales Admin");
     expect(content.evidence.core.source).toBe("Salesforce REST API");
     expect(JSON.stringify(content)).not.toContain(mockToken);
+  });
+
+  test("object counts Salesforce did not return read Unavailable, not 0", async ({page, extensionId}) => {
+    failObjectPermissions = true;
+    await openPage(page, extensionId);
+    await openUser(page);
+    const objectsCard = page.locator(".ua360__summary-card", {hasText: "What data they can work with"});
+    await expect(objectsCard).toContainText("Unavailable: Salesforce did not return object permissions.");
+    await expect(objectsCard.locator(".ua360__summary-big")).toHaveCount(0);
+    await expect(objectsCard.getByRole("button", {name: "Retry"})).toBeVisible();
+    await expect(page.locator(".ua360__verdict")).not.toContainText("can read 0");
+  });
+
+  test("the access summary says in plain words what they can do, and every count opens its rows", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await openUser(page);
+    const verdict = page.locator(".ua360__verdict");
+    await expect(verdict).toContainText("Full data access");
+    await expect(verdict).toContainText("John Admin can read 1 of 4 objects and edit 1.");
+    await expect(verdict.getByRole("button", {name: /Profile/})).toContainText("Standard User");
+    const power = page.locator(".ua360__summary-card", {hasText: "System permissions that reach across the org"});
+    await expect(power.locator(".ua360__power-list")).toContainText("Modify All Data");
+    const objectsCard = page.locator(".ua360__summary-card", {hasText: "What data they can work with"});
+    await expect(objectsCard.getByRole("button", {name: /^Edit/})).toContainText("1");
+    await objectsCard.getByRole("button", {name: /^No access: 3 objects/}).click();
+    await expect(page.getByRole("tab", {name: "Objects", exact: true})).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("group", {name: "Filter objects"}).getByRole("button", {name: /^No access/})).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".ua360__matrix tbody tr")).toHaveCount(3);
   });
 
   test("a failed refresh keeps the last successful analysis", async ({page, extensionId}) => {

@@ -81,6 +81,13 @@ export class PageContextService {
     return this.me;
   }
 
+  /** You, for the popup's My profile: name, username, role, manager and last login (one User query). */
+  async myProfile({signal = null} = {}) {
+    const me = await this.whoAmI({signal});
+    const identity = await this.userAccess.loadIdentity(me.id, {signal});
+    return {me, identity, retrievedAt: this.now()};
+  }
+
   /** Summary for a detected context. */
   summarize(context, options = {}) {
     switch (context?.kind) {
