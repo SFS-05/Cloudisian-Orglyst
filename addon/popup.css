@@ -2219,6 +2219,37 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 
 .sfi-monitor__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .4rem; font-weight: 700; font-size: .7rem; }
 .sfi-monitor__head small { font-weight: 500; color: var(--sfi-muted); }
+.sfi-support { margin: .5rem 0; padding: .55rem; border: 1px solid var(--sfi-line); border-radius: 9px; background: var(--sfi-surface); }
+.sfi-support-launch { display: flex; align-items: center; justify-content: space-between; gap: .65rem; margin: 0; padding: .65rem; }
+.sfi-support__body { padding: .55rem; border-top: 1px solid var(--sfi-line); }
+.sfi-support-launch strong { font-size: .75rem; }
+.sfi-support-launch p { margin: .15rem 0 0; font-size: .67rem; }
+.sfi-support-launch > .sfi-open, .sfi-support__primary { flex: 0 0 auto; font-weight: 700; }
+.sfi-support__actions { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; justify-content: space-between; }
+.sfi-support__notes-launch { display: grid; grid-template-columns: 1fr auto; gap: .2rem .4rem; align-items: center; margin: .35rem 0; }
+.sfi-support__notes-launch p { grid-column: 1 / -1; margin: 0; }
+.sfi-notepad-backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: .5rem; background: rgb(0 0 0 / 45%); }
+.sfi-notepad { display: grid; gap: .5rem; width: min(680px, calc(100vw - 1rem)); max-height: min(92vh, 760px); overflow: auto; padding: .75rem; border: 1px solid var(--sfi-line); border-radius: 10px; background: var(--sfi-surface); box-shadow: 0 12px 36px rgb(0 0 0 / 28%); }
+.sfi-notepad__head { display: flex; justify-content: space-between; align-items: center; }
+.sfi-notepad__head h3 { margin: 0; font-size: .9rem; }
+.sfi-notepad > p { margin: 0; }
+.sfi-notepad label { display: grid; gap: .2rem; color: var(--sfi-text); font-size: .7rem; font-weight: 700; }
+.sfi-notepad textarea { min-height: 7rem; width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--sfi-line); border-radius: 6px; padding: .55rem; color: var(--sfi-text); background: var(--sfi-surface); font: .78rem/1.5 Consolas, "Courier New", monospace; }
+.sfi-support__settings { display: grid; gap: .25rem; margin: .45rem 0; padding: .45rem 0; border-top: 1px solid var(--sfi-line); }
+.sfi-support__settings-title { margin: .25rem 0; font-size: .72rem; }
+.sfi-support-check { display: flex; gap: .3rem; align-items: center; font-size: .65rem; }
+.sfi-support__actions { justify-content: flex-end; margin: .55rem 0 0; padding-top: .5rem; border-top: 1px solid var(--sfi-line); }
+.sfi-support__report-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem; }
+.sfi-support__downloads { display: flex; flex-wrap: wrap; gap: .35rem; }
+.sfi-report-preview { width: min(760px, calc(100vw - 1rem)); }
+.sfi-report-preview pre { max-height: calc(92vh - 5rem); overflow: auto; margin: 0; padding: .6rem; border: 1px solid var(--sfi-line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: .68rem/1.45 Consolas, "Courier New", monospace; }
+.sfi-support__preview { display: grid; gap: .35rem; max-height: 38vh; overflow: auto; }
+.sfi-support__preview section { border-top: 1px solid var(--sfi-line); padding-top: .25rem; }
+.sfi-support__preview h4 { margin: .1rem 0; font-size: .68rem; }
+.sfi-support__preview pre { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .62rem; }
+.sfi-support__activity { display: grid; gap: .3rem; margin: .3rem 0; padding-left: 1.25rem; }
+.sfi-support__activity li { padding-left: .15rem; font-size: .68rem; }
+.sfi-support__activity time { display: block; color: var(--sfi-muted); font-size: .62rem; }
 .sfi-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
 .sfi-tile {
   display: grid;
@@ -2439,10 +2470,289 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
    ========================================================================== */
 
 
-/* ---- quick actions: eight tiles (six without the Agent), each a full feature ---- */
+/* ---- quick actions: upper line is default, below line can be customized ---- */
 .sfi-tiles-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .3rem; }
-/* Six tiles (builds without the Agent): two full rows of three. */
+/* Six tiles: two full rows of three. */
 .sfi-tiles-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.sfi-customize-btn {
+  font-size: .62rem;
+  font-weight: 600;
+  color: var(--sfir-brand-40, #0176d3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: .1rem .35rem;
+  cursor: pointer;
+  transition: all var(--sfir-t-fast) var(--sfir-ease);
+}
+.sfi-customize-btn:hover {
+  background: var(--sfir-brand-95, #f0f7ff);
+  border-color: var(--sfir-brand-80, #cce4ff);
+  text-decoration: none;
+}
+.sfi-customize-btn.is-active {
+  background: var(--sfir-brand-40, #0176d3);
+  color: #fff;
+  border-color: var(--sfir-brand-40, #0176d3);
+}
+
+/* ---- Drag and Drop Quick Actions Customization (Inspired by mobile quick settings edit) ---- */
+.sfi-dnd-view {
+  display: flex;
+  flex-direction: column;
+  padding: .3rem .1rem .8rem;
+  animation: sfi-fade-in var(--sfir-t-fast) var(--sfir-ease);
+}
+.sfi-dnd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .2rem .2rem .5rem;
+  border-bottom: 1px solid var(--sfi-line);
+  margin-bottom: .6rem;
+}
+.sfi-dnd-title-group {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.sfi-dnd-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  background: none;
+  border: none;
+  font-size: .85rem;
+  font-weight: 750;
+  color: var(--sfi-text);
+  cursor: pointer;
+  padding: .2rem .4rem;
+  border-radius: 6px;
+  transition: background var(--sfir-t-fast);
+}
+.sfi-dnd-back-btn:hover {
+  background: var(--sfir-n-100);
+}
+.sfi-dnd-count {
+  font-size: .65rem;
+  color: var(--sfir-n-500);
+  font-weight: 500;
+}
+.sfi-dnd-reset-btn {
+  font-size: .66rem;
+  font-weight: 650;
+  color: var(--sfir-brand-40);
+  background: none;
+  border: 1px solid var(--sfi-line);
+  padding: .2rem .6rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all var(--sfir-t-fast);
+}
+.sfi-dnd-reset-btn:hover {
+  background: var(--sfir-brand-95);
+  border-color: var(--sfir-brand-80);
+}
+.sfi-dnd-section {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: .6rem;
+}
+.sfi-dnd-section__title {
+  font-size: .6rem;
+  font-weight: 800;
+  color: var(--sfir-n-500);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  text-align: center;
+  margin: 0 0 .5rem;
+}
+.sfi-dnd-row-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: .35rem;
+}
+.sfi-dnd-row-tag {
+  font-size: .56rem;
+  font-weight: 700;
+  color: var(--sfir-n-600);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  background: var(--sfir-n-100);
+  padding: .1rem .4rem;
+  border-radius: 4px;
+}
+.sfi-dnd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr));
+  gap: .5rem .25rem;
+  justify-items: center;
+}
+.sfi-dnd-grid--slots {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sfi-dnd-grid--slots:has(.is-add-more),
+.sfi-dnd-grid--slots.has-extra {
+  grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr));
+}
+.sfi-dnd-grid--pool {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .6rem .2rem;
+  padding: .5rem .25rem;
+  background: var(--sfir-n-50);
+  border: 2px dashed var(--sfi-line);
+  border-radius: 12px;
+  min-height: 8rem;
+  transition: all var(--sfir-t-fast);
+}
+.sfi-dnd-section--pool.is-drag-over .sfi-dnd-grid--pool {
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+.sfi-dnd-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .25rem;
+  width: 100%;
+  max-width: 4.8rem;
+  text-align: center;
+  cursor: grab;
+  position: relative;
+  user-select: none;
+  transition: transform var(--sfir-t-fast), opacity var(--sfir-t-fast);
+}
+.sfi-dnd-item:active {
+  cursor: grabbing;
+}
+.sfi-dnd-item.is-dragging {
+  opacity: .35;
+  transform: scale(.92);
+}
+.sfi-dnd-item.is-fixed {
+  cursor: default;
+}
+.sfi-dnd-circle {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--sfir-n-100);
+  color: var(--sfir-n-800);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  border: 1px solid var(--sfi-line);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  transition: all var(--sfir-t-fast);
+}
+.sfi-dnd-item:hover .sfi-dnd-circle {
+  background: var(--sfir-brand-95);
+  border-color: var(--sfir-brand-60);
+  transform: translateY(-1px);
+}
+.sfi-dnd-circle.is-fixed {
+  background: var(--sfir-n-100);
+  border-style: solid;
+}
+.sfi-dnd-circle.is-slot {
+  border: 2px dashed var(--sfir-brand-60);
+  background: var(--sfir-brand-95);
+}
+.sfi-dnd-circle.is-add-more {
+  border: 2px dashed var(--sfir-brand-50, #0284c7);
+  background: var(--sfir-brand-95);
+  cursor: pointer;
+}
+.sfi-dnd-slot.is-add-more {
+  cursor: pointer;
+}
+.sfi-dnd-slot.is-add-more:hover .sfi-dnd-circle {
+  background: var(--sfir-brand-90, #bae6fd);
+  border-color: var(--sfir-brand-40, #0176d3);
+  transform: scale(1.06);
+}
+.sfi-dnd-slot.is-drag-over .sfi-dnd-circle {
+  border-color: #22c55e;
+  background: #f0fdf4;
+  transform: scale(1.08);
+}
+.sfi-dnd-circle__btn {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: #ef4444;
+  color: white;
+  border: 1.5px solid var(--sfi-surface, white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .8rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+  transition: transform var(--sfir-t-fast);
+}
+.sfi-dnd-circle__btn:hover {
+  transform: scale(1.15);
+}
+.sfi-dnd-circle__btn--add {
+  background: var(--sfir-brand-50, #0284c7);
+}
+.sfi-dnd-circle__lock {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: .95rem;
+  height: .95rem;
+  border-radius: 50%;
+  background: var(--sfir-n-300);
+  color: var(--sfir-n-800);
+  border: 1.5px solid var(--sfi-surface, white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .55rem;
+}
+.sfi-dnd-label {
+  font-size: .6rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--sfi-text);
+  word-break: break-word;
+}
+.sfi-dnd-divider {
+  border: 0;
+  border-top: 1px solid var(--sfi-line);
+  margin: .3rem 0 .6rem;
+}
+.sfi-tile-action__badge {
+  position: absolute;
+  top: .25rem;
+  right: .25rem;
+  font-size: .5rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: .1rem .25rem;
+  border-radius: 4px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.sfi-tile-action__badge.is-default {
+  background: var(--sfir-n-200, #e2e8f0);
+  color: var(--sfir-n-700, #475569);
+}
+.sfi-tile-action__badge.is-customizable {
+  background: #dbeafe;
+  color: #1e40af;
+}
 .sfi-tile-action {
   display: grid;
   justify-items: center;

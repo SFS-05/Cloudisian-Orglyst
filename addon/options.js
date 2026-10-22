@@ -129,6 +129,7 @@ class OptionsTabSelector extends React.Component {
         description: "Search, quick actions, the page card, and the record, user and shortcut tools views.",
         content: [
           {option: CommandContextOption, props: {key: "commandContextOpen", search: "on this page card context record dashboard you"}},
+          {option: QuickActionsRow2Option, props: {key: "commandQuickActionsRow2", search: "quick actions customize second row slot flow intelligence unused metadata data export"}},
           {option: Option, props: {type: "toggle", title: "Recently viewed records in record tools", key: Constants.ENABLE_RECENTLY_VIEWED_RECORDS, default: true, tooltip: "When enabled, queries and displays recently viewed records when focusing the record search in the record tools view (O)."}},
           {option: MultiCheckboxButtonGroup,
             props: {title: "Popup buttons",
@@ -2308,6 +2309,98 @@ class CommandContextOption extends React.Component {
       h("option", {value: "auto"}, "Open on Salesforce pages, closed on Home"),
       h("option", {value: "open"}, "Always open"),
       h("option", {value: "closed"}, "Always closed")));
+  }
+}
+
+class QuickActionsRow2Option extends React.Component {
+  static STORAGE_KEY = "commandQuickActionsRow2";
+
+  constructor(props) {
+    super(props);
+    let row2 = ["flow-intelligence", "likely-unused", "data-export"];
+    try {
+      const stored = JSON.parse(localStorage.getItem(QuickActionsRow2Option.STORAGE_KEY) || "null");
+      if (Array.isArray(stored) && stored.length > 0) row2 = stored;
+    } catch {
+      // ignore
+    }
+    this.state = {
+      slot0: row2[0] || "flow-intelligence",
+      slot1: row2[1] || "likely-unused",
+      slot2: row2[2] || "data-export"
+    };
+    this.onChange = this.onChange.bind(this);
+    this.onReset = this.onReset.bind(this);
+  }
+
+  onChange(slotIndex, value) {
+    const next = [
+      slotIndex === 0 ? value : this.state.slot0,
+      slotIndex === 1 ? value : this.state.slot1,
+      slotIndex === 2 ? value : this.state.slot2
+    ];
+    localStorage.setItem(QuickActionsRow2Option.STORAGE_KEY, JSON.stringify(next));
+    this.setState({
+      slot0: next[0],
+      slot1: next[1],
+      slot2: next[2]
+    });
+  }
+
+  onReset() {
+    localStorage.removeItem(QuickActionsRow2Option.STORAGE_KEY);
+    this.setState({
+      slot0: "flow-intelligence",
+      slot1: "likely-unused",
+      slot2: "data-export"
+    });
+  }
+
+  render() {
+    const options = [
+      {value: "flow-intelligence", label: "Flow intelligence"},
+      {value: "likely-unused", label: "Unused metadata"},
+      {value: "data-export", label: "Data export"},
+      {value: "data-import", label: "Data import"},
+      {value: "analyze-object", label: "Object & impact"},
+      {value: "check-access", label: "Check access"},
+      {value: "find-dependencies", label: "Dependencies"},
+      {value: "compare-records", label: "Compare records"},
+      {value: "metadata-360", label: "Metadata 360"},
+      {value: "impact-analysis", label: "Impact analysis"},
+      {value: "limits", label: "Org limits"},
+      {value: "event-monitor", label: "Event monitor"},
+      {value: "field-creator", label: "Field creator"},
+      {value: "explore-api", label: "API Explorer"},
+      {value: "rest-explore", label: "REST Explorer"},
+      {value: "flow-scanner", label: "Flow scanner"},
+      ...(typeof AGENT_ENABLED !== "undefined" && AGENT_ENABLED ? [
+        {value: "explain-ai", label: "Explain with AI"},
+        {value: "ask-agent", label: "Ask Agent"}
+      ] : [])
+    ];
+
+    return h(OptionRow, {
+      title: "Quick actions: second row features",
+      idKey: "commandQuickActionsRow2",
+      tooltip: "The upper row is fixed default (Inspect Record, Download metadata, Logs Viewer). Choose 3 features for the second row."
+    },
+    h("div", {style: {display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap"}},
+      [0, 1, 2].map(slotIndex => h("div", {key: slotIndex, style: {display: "flex", flexDirection: "column", gap: "0.15rem"}},
+        h("span", {style: {fontSize: "0.7rem", color: "var(--sfir-n-600)"}}, `Slot ${slotIndex + 1}`),
+        h("select", {
+          className: "slds-select sfir-option-select",
+          value: this.state[`slot${slotIndex}`],
+          onChange: e => this.onChange(slotIndex, e.target.value)
+        }, options.map(opt => h("option", {key: opt.value, value: opt.value}, opt.label)))
+      )),
+      h("button", {
+        type: "button",
+        className: "slds-button slds-button_neutral",
+        style: {alignSelf: "flex-end", marginTop: "1rem"},
+        onClick: this.onReset
+      }, "Reset to default")
+    ));
   }
 }
 

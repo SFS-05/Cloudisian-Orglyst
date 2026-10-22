@@ -305,6 +305,11 @@ class App extends React.PureComponent {
     });
   }
   onShortcutKey(e) {
+    // Let users type and use editing shortcuts without triggering popup navigation.
+    const eventTarget = e.target;
+    if (eventTarget?.isContentEditable || eventTarget?.closest?.("input, textarea, select, [contenteditable='true']")) {
+      return;
+    }
     // Escape closes an open header popover first.
     if (e.key === "Escape" && this.state.popover) {
       e.preventDefault();

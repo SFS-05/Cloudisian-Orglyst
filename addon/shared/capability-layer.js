@@ -1503,6 +1503,38 @@ export class SalesforceCapabilityLayer {
   }
 
   /**
+   * Native metadata dependencies for a batch of components, one direction.
+   * Impact Analysis walks the dependency graph level by level with this: one
+   * IN-list query per level instead of one query per component. Ids are
+   * chunked so the GET URL stays well under Salesforce's limit.
+   */
+  async listDependenciesFor(componentIds, {direction = "dependsOn", batchSize = 100, ...options} = {}) {
+    const ids = requireSalesforceIds(componentIds, "componentIds");
+    if (!["dependsOn", "usedBy"].includes(direction)) {
+      throw new TypeError("direction must be dependsOn or usedBy");
+    }
+    if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 200) {
+      throw new TypeError("batchSize must be between 1 and 200");
+    }
+    if (!ids.length) return {records: [], totalSize: 0, done: true};
+    const idField = direction === "usedBy" ? "RefMetadataComponentId" : "MetadataComponentId";
+    const records = [];
+    for (let index = 0; index < ids.length; index += batchSize) {
+      if (options.signal?.aborted) throw new Error("Dependency listing cancelled");
+      const chunk = ids.slice(index, index + batchSize);
+      const page = await this.queryTooling(
+        "SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType, RefMetadataComponentId, "
+          + "RefMetadataComponentName, RefMetadataComponentType, RefMetadataComponentNamespace "
+          + `FROM MetadataComponentDependency WHERE ${idField} IN (${toSoqlIdList(chunk)}) `
+          + "ORDER BY MetadataComponentName, RefMetadataComponentType, RefMetadataComponentName",
+        {key: `dependencies:${direction}:batch:${chunk[0]}:${chunk.length}`, allPages: true, ...options}
+      );
+      records.push(...(page.records || []));
+    }
+    return {records, totalSize: records.length, done: true};
+  }
+
+  /**
    * Metadata API call via SOAP. `method` is the Metadata API operation
    * (retrieve, deploy, checkDeployStatus, readMetadata, listMetadata, ...).
    * Default `retryable: false` — deployment-style operations must never be

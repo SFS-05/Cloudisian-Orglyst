@@ -46,7 +46,7 @@ export function contextLinkFor(featureId, context, host, agentUrl, agent = AGENT
       return kind === PAGE_KINDS.FIELD && qualifiedField
         ? {label: `Usage of ${qualifiedField}`, href: extensionLink("metadata-360", {type: "CustomField", q: qualifiedField, tab: "Usage"}, host)} : null;
     case "impact":
-      return component ? {label: `Impact of ${component.name}`, href: extensionLink("metadata-360", {type: component.type, q: component.q, tab: "Impact"}, host)} : null;
+      return component ? {label: `Impact of ${component.name}`, href: extensionLink("impact-analysis", {type: component.type, q: component.q}, host)} : null;
     case "metadata-360":
       return component ? {label: `Open ${component.name}`, href: extensionLink("metadata-360", {type: component.type, q: component.q}, host)} : null;
     case "dependencies-explorer":

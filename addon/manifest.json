@@ -99,6 +99,7 @@
         "likely-unused.html",
         "permission-analysis.html",
         "metadata-360.html",
+        "impact-analysis.html",
         "debug-log.html"
       ],
       "matches": [
@@ -193,6 +194,9 @@
     },
     "metadata-360": {
       "description": "Metadata 360"
+    },
+    "impact-analysis": {
+      "description": "Impact Analysis"
     },
     "debug-log": {
       "description": "Logs Viewer"

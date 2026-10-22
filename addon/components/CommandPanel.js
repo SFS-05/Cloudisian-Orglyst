@@ -17,7 +17,8 @@
  */
 import {
   RESULT_GROUPS, routeQuestion, contextResults, localResults, recentResults, rememberRecent,
-  describeContext, isQuestion, MONITOR_FOCUS, commandTiles
+  describeContext, isQuestion, MONITOR_FOCUS, commandTiles,
+  DEFAULT_QUICK_ACTIONS_ROW2, AVAILABLE_CUSTOM_ACTIONS, FIXED_DEFAULT_ACTIONS, getStoredCustomRow2
 } from "../shared/command-catalog.js";
 import {PAGE_KINDS, detectPageContext} from "../shared/page-context.js";
 import {servicesFor, monitorFor, sessionState, localList} from "./popup-services.js";
@@ -101,7 +102,12 @@ export default class CommandPanel extends React.PureComponent {
       contextOpen: storedFlag(CONTEXT_OPEN_KEY, null),
       recentTab: sessionState.get("commandRecentTab", recent.length || !analyzed.length ? "viewed" : "analyzed"),
       changed: null,
-      utilitiesOpen: sessionState.get("commandUtilitiesOpen", false)
+      utilitiesOpen: sessionState.get("commandUtilitiesOpen", false),
+      customRow2: getStoredCustomRow2() || [...DEFAULT_QUICK_ACTIONS_ROW2],
+      customizingQuickActions: false,
+      draggedItem: null,
+      dragOverSlotIndex: null,
+      dragOverPool: false
     };
     this.timer = null;
     this.controller = null;
@@ -552,17 +558,335 @@ export default class CommandPanel extends React.PureComponent {
           item.shortcut ? h("kbd", {title: `Shortcut: ${item.shortcut}`}, item.shortcut) : null))))))) : null);
   }
 
+  saveCustomRow2(newRow2) {
+    const clean = newRow2.filter(Boolean);
+    try {
+      localStorage.setItem("commandQuickActionsRow2", JSON.stringify(clean));
+    } catch {
+      // ignore
+    }
+    this.setState({customRow2: newRow2});
+  }
+
+  resetCustomQuickActions() {
+    try {
+      localStorage.removeItem("commandQuickActionsRow2");
+    } catch {
+      // ignore
+    }
+    this.setState({customRow2: [...DEFAULT_QUICK_ACTIONS_ROW2]});
+  }
+
+  handleDragStart(e, id, source, index) {
+    const payload = {id, source, index};
+    try {
+      e.dataTransfer.setData("text/plain", JSON.stringify(payload));
+      e.dataTransfer.effectAllowed = "move";
+    } catch {
+      // ignore
+    }
+    this.setState({draggedItem: payload});
+  }
+
+  handleDragEnd() {
+    this.setState({draggedItem: null, dragOverSlotIndex: null, dragOverPool: false});
+  }
+
+  handleDragOverSlot(e, slotIndex) {
+    e.preventDefault();
+    try {
+      e.dataTransfer.dropEffect = "move";
+    } catch {
+      // ignore
+    }
+    if (this.state.dragOverSlotIndex !== slotIndex) {
+      this.setState({dragOverSlotIndex: slotIndex, dragOverPool: false});
+    }
+  }
+
+  handleDragLeaveSlot(e, slotIndex) {
+    if (this.state.dragOverSlotIndex === slotIndex) {
+      this.setState({dragOverSlotIndex: null});
+    }
+  }
+
+  handleDropSlot(e, targetIndex) {
+    e.preventDefault();
+    let payload = this.state.draggedItem;
+    if (!payload) {
+      try {
+        payload = JSON.parse(e.dataTransfer.getData("text/plain") || "null");
+      } catch {
+        payload = null;
+      }
+    }
+    if (!payload?.id) return;
+
+    let next = [...(this.state.customRow2 || DEFAULT_QUICK_ACTIONS_ROW2)];
+    while (next.length < 3) next.push(null);
+
+    if (payload.source === "row2") {
+      const srcIndex = payload.index;
+      if (srcIndex != null && srcIndex !== targetIndex) {
+        if (targetIndex >= next.length) {
+          const item = next.splice(srcIndex, 1)[0];
+          next.push(item);
+        } else {
+          const temp = next[targetIndex];
+          next[targetIndex] = next[srcIndex];
+          next[srcIndex] = temp;
+        }
+      }
+    } else {
+      const existingIndex = next.indexOf(payload.id);
+      if (existingIndex !== -1 && existingIndex !== targetIndex) {
+        next.splice(existingIndex, 1);
+      }
+      if (targetIndex >= next.length) {
+        next.push(payload.id);
+      } else {
+        next[targetIndex] = payload.id;
+      }
+    }
+
+    this.saveCustomRow2(next);
+    this.setState({draggedItem: null, dragOverSlotIndex: null, dragOverPool: false});
+  }
+
+  handleDragOverPool(e) {
+    e.preventDefault();
+    try {
+      e.dataTransfer.dropEffect = "move";
+    } catch {
+      // ignore
+    }
+    if (!this.state.dragOverPool) {
+      this.setState({dragOverPool: true, dragOverSlotIndex: null});
+    }
+  }
+
+  handleDragLeavePool() {
+    this.setState({dragOverPool: false});
+  }
+
+  handleDropPool(e) {
+    e.preventDefault();
+    let payload = this.state.draggedItem;
+    if (!payload) {
+      try {
+        payload = JSON.parse(e.dataTransfer.getData("text/plain") || "null");
+      } catch {
+        payload = null;
+      }
+    }
+    if (payload && payload.source === "row2" && payload.index != null) {
+      let next = [...(this.state.customRow2 || DEFAULT_QUICK_ACTIONS_ROW2)];
+      if (next.length > 3) {
+        next.splice(payload.index, 1);
+      } else {
+        next[payload.index] = null;
+      }
+      this.saveCustomRow2(next);
+    }
+    this.setState({draggedItem: null, dragOverSlotIndex: null, dragOverPool: false});
+  }
+
+  handleRemoveSlot(index) {
+    let next = [...(this.state.customRow2 || DEFAULT_QUICK_ACTIONS_ROW2)];
+    if (next.length > 3) {
+      next.splice(index, 1);
+    } else {
+      next[index] = null;
+    }
+    this.saveCustomRow2(next);
+  }
+
+  handleAddFromPool(id) {
+    let next = [...(this.state.customRow2 || DEFAULT_QUICK_ACTIONS_ROW2)];
+    let emptyIndex = next.findIndex(item => !item);
+    if (emptyIndex !== -1) {
+      next[emptyIndex] = id;
+    } else {
+      next.push(id);
+    }
+    this.saveCustomRow2(next);
+  }
+
+  handleAddMoreSlot() {
+    let next = [...(this.state.customRow2 || DEFAULT_QUICK_ACTIONS_ROW2)];
+    next.push(null);
+    this.setState({customRow2: next});
+  }
+
+  renderQuickActionsDndEditor() {
+    const {agent} = this.props;
+    const {customRow2, dragOverSlotIndex, dragOverPool, draggedItem} = this.state;
+    const row2 = customRow2 || DEFAULT_QUICK_ACTIONS_ROW2;
+    const available = AVAILABLE_CUSTOM_ACTIONS.filter(act => agent || !act.agentOnly);
+    const currentActiveIds = new Set(row2.filter(Boolean));
+    const poolItems = available.filter(act => !currentActiveIds.has(act.id));
+    const isAllFilled = row2.length >= 3 && row2.every(Boolean);
+
+    return h("div", {className: "sfi-dnd-view", role: "region", "aria-label": "Edit quick actions"},
+      h("div", {className: "sfi-dnd-header"},
+        h("div", {className: "sfi-dnd-title-group"},
+          h("button", {
+            type: "button",
+            className: "sfi-dnd-back-btn",
+            onClick: () => this.setState({customizingQuickActions: false}),
+            title: "Back to Command"
+          },
+          h(Icon, {name: "back", size: 16}),
+          h("span", null, "Edit")),
+          h("span", {className: "sfi-dnd-count"}, `${currentActiveIds.size} active`)
+        ),
+        h("button", {
+          type: "button",
+          className: "sfi-dnd-reset-btn",
+          onClick: () => this.resetCustomQuickActions(),
+          title: "Reset second row to default"
+        }, "Reset")
+      ),
+
+      h("div", {className: "sfi-dnd-section"},
+        h("h4", {className: "sfi-dnd-section__title"}, "DRAG ICONS TO THIS AREA TO ADD"),
+
+        h("div", {className: "sfi-dnd-grid sfi-dnd-grid--fixed"},
+          FIXED_DEFAULT_ACTIONS.map(item =>
+            h("div", {key: item.id, className: "sfi-dnd-item is-fixed", title: `${item.label} (Default)`},
+              h("div", {className: "sfi-dnd-circle is-fixed"},
+                h(Icon, {name: item.icon, size: 20}),
+                h("span", {className: "sfi-dnd-circle__lock", title: "Default fixed item"},
+                  h(Icon, {name: "lock", size: 10}))
+              ),
+              h("span", {className: "sfi-dnd-label"}, item.label)
+            )
+          )
+        ),
+
+        h("div", {className: `sfi-dnd-grid sfi-dnd-grid--slots${row2.length > 3 ? " has-extra" : ""}`, style: {marginTop: ".75rem"}},
+          row2.map((currentId, slotIndex) => {
+            const meta = currentId ? available.find(a => a.id === currentId) : null;
+            const isDragOver = dragOverSlotIndex === slotIndex;
+            const isDraggingThis = draggedItem?.source === "row2" && draggedItem?.index === slotIndex;
+
+            if (meta) {
+              return h("div", {
+                key: `slot-${slotIndex}-${meta.id}`,
+                className: `sfi-dnd-item sfi-dnd-slot${isDragOver ? " is-drag-over" : ""}${isDraggingThis ? " is-dragging" : ""}`,
+                draggable: true,
+                onDragStart: e => this.handleDragStart(e, meta.id, "row2", slotIndex),
+                onDragEnd: () => this.handleDragEnd(),
+                onDragOver: e => this.handleDragOverSlot(e, slotIndex),
+                onDragLeave: e => this.handleDragLeaveSlot(e, slotIndex),
+                onDrop: e => this.handleDropSlot(e, slotIndex),
+                title: `Slot ${slotIndex + 1}: ${meta.label} (Drag to swap or drag down to remove)`
+              },
+              h("div", {className: "sfi-dnd-circle"},
+                meta.icon === "agent" ? h(AgentOrb, {size: "sm"}) : h(Icon, {name: meta.icon, size: 20}),
+                h("button", {
+                  type: "button",
+                  className: "sfi-dnd-circle__btn",
+                  title: `Remove ${meta.label}`,
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    this.handleRemoveSlot(slotIndex);
+                  }
+                }, "−")
+              ),
+              h("span", {className: "sfi-dnd-label"}, meta.label));
+            }
+
+            return h("div", {
+              key: `empty-${slotIndex}`,
+              className: `sfi-dnd-item sfi-dnd-slot is-empty${isDragOver ? " is-drag-over" : ""}`,
+              onDragOver: e => this.handleDragOverSlot(e, slotIndex),
+              onDragLeave: e => this.handleDragLeaveSlot(e, slotIndex),
+              onDrop: e => this.handleDropSlot(e, slotIndex),
+              title: `Slot ${slotIndex + 1}: Empty (Drop icon here to add)`
+            },
+            h("div", {className: "sfi-dnd-circle is-slot"},
+              h("span", {style: {fontSize: "1.2rem", color: "var(--sfir-brand-50, #0284c7)"}}, "+")
+            ),
+            h("span", {className: "sfi-dnd-label", style: {opacity: 0.6}}, `Slot ${slotIndex + 1}`));
+          }),
+
+          isAllFilled && poolItems.length > 0 ? h("div", {
+            key: "add-more-btn",
+            className: `sfi-dnd-item sfi-dnd-slot is-add-more${dragOverSlotIndex === row2.length ? " is-drag-over" : ""}`,
+            onClick: () => this.handleAddMoreSlot(),
+            onDragOver: e => this.handleDragOverSlot(e, row2.length),
+            onDragLeave: e => this.handleDragLeaveSlot(e, row2.length),
+            onDrop: e => this.handleDropSlot(e, row2.length),
+            title: "Add more: click or drop an icon here to add another slot"
+          },
+          h("div", {className: "sfi-dnd-circle is-add-more"},
+            h("span", {style: {fontSize: "1.3rem", fontWeight: 700, color: "var(--sfir-brand-40, #0176d3)"}}, "+")
+          ),
+          h("span", {className: "sfi-dnd-label", style: {fontWeight: 700, color: "var(--sfir-brand-40, #0176d3)"}}, "Add more")) : null
+        )
+      ),
+
+      h("hr", {className: "sfi-dnd-divider"}),
+
+      h("div", {
+        className: `sfi-dnd-section sfi-dnd-section--pool${dragOverPool ? " is-drag-over" : ""}`,
+        onDragOver: e => this.handleDragOverPool(e),
+        onDragLeave: () => this.handleDragLeavePool(),
+        onDrop: e => this.handleDropPool(e)
+      },
+      h("h4", {className: "sfi-dnd-section__title"}, "DRAG ICONS TO THIS AREA TO REMOVE"),
+      h("div", {className: "sfi-dnd-grid sfi-dnd-grid--pool"},
+        poolItems.map(item => {
+          const isDraggingThis = draggedItem?.source === "pool" && draggedItem?.id === item.id;
+          return h("div", {
+            key: item.id,
+            className: `sfi-dnd-item${isDraggingThis ? " is-dragging" : ""}`,
+            draggable: true,
+            onDragStart: e => this.handleDragStart(e, item.id, "pool"),
+            onDragEnd: () => this.handleDragEnd(),
+            onClick: () => this.handleAddFromPool(item.id),
+            title: `Drag up or click to add ${item.label}`
+          },
+          h("div", {className: "sfi-dnd-circle"},
+            item.icon === "agent" ? h(AgentOrb, {size: "sm"}) : h(Icon, {name: item.icon, size: 20}),
+            h("button", {
+              type: "button",
+              className: "sfi-dnd-circle__btn sfi-dnd-circle__btn--add",
+              title: `Add ${item.label}`,
+              onClick: (e) => {
+                e.stopPropagation();
+                this.handleAddFromPool(item.id);
+              }
+            }, "+")
+          ),
+          h("span", {className: "sfi-dnd-label"}, item.label));
+        })
+      ))
+    );
+  }
+
   /** Quick actions: each opens a full feature, aimed at the page that is open. */
   renderQuickActions(context) {
     const {sfHost, linkTarget: target, agent} = this.props;
-    const tiles = commandTiles(context, {host: sfHost, agent});
+    const {customRow2} = this.state;
+    const tiles = commandTiles(context, {host: sfHost, agent, customRow2});
     return h("section", {className: "sfi-section", "aria-label": "Quick actions"},
-      h("h3", {className: "sfi-section__title"}, "Quick actions"),
-      h("div", {className: `sfi-tiles-grid${tiles.length % 4 ? " sfi-tiles-grid--3" : ""}`}, tiles.map(tile => {
-        const content = [h("span", {key: "icon", className: "sfi-tile-action__icon"},
-          tile.icon === "agent" ? h(AgentOrb, {size: "xs"}) : h(Icon, {name: tile.icon, size: 16})),
-        h("span", {key: "label", className: "sfi-tile-action__label"}, tile.label),
-        tile.isNew ? h("span", {key: "new", className: "sfi-tile-action__new", title: "New in Orglyst"}, "NEW") : null];
+      h("div", {className: "sfi-section__head"},
+        h("h3", {className: "sfi-section__title"}, "Quick actions"),
+        h("button", {
+          type: "button",
+          className: "sfi-link-btn sfi-customize-btn",
+          title: "Customize second row (drag and drop)",
+          onClick: () => this.setState({customizingQuickActions: true})
+        }, "Customize")),
+      h("div", {className: "sfi-tiles-grid sfi-tiles-grid--3"}, tiles.map(tile => {
+        const content = [
+          h("span", {key: "icon", className: "sfi-tile-action__icon"},
+            tile.icon === "agent" ? h(AgentOrb, {size: "xs"}) : h(Icon, {name: tile.icon, size: 16})),
+          h("span", {key: "label", className: "sfi-tile-action__label"}, tile.label),
+          tile.isNew ? h("span", {key: "new", className: "sfi-tile-action__new", title: "New in Orglyst"}, "NEW") : null
+        ];
         return tile.action
           ? h("button", {key: tile.key, type: "button", className: "sfi-tile-action", title: tile.detail, onClick: () => this.act(tile.action)}, ...content)
           : h("a", {key: tile.key, className: "sfi-tile-action", title: tile.detail, href: tile.href, rel: "noopener", target: linkTarget(tile.href, sfHost, target)},
@@ -572,6 +896,9 @@ export default class CommandPanel extends React.PureComponent {
 
   /** Command: the actions on the open page, then the tools. */
   renderHome() {
+    if (this.state.customizingQuickActions) {
+      return this.renderQuickActionsDndEditor();
+    }
     const context = this.pageContext();
     return h("div", {className: "sfi-home"},
       this.renderQuickActions(context),

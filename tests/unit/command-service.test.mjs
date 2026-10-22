@@ -43,7 +43,8 @@ describe("Command: question routing", () => {
     const [about] = routeQuestion("Tell me everything about this object.", {host, context: record});
     assert.deepEqual(params(about.href), {host, type: "CustomObject", q: "Account"});
     const [impact] = routeQuestion("what is the impact of changing this", {host, context: record});
-    assert.equal(params(impact.href).tab, "Impact");
+    assert.deepEqual(params(impact.href), {host, type: "CustomObject", q: "Account"});
+    assert.match(impact.href, /^impact-analysis\.html/);
   });
 
   test("monitor questions open Monitor on the right view", () => {

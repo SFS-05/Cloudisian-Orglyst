@@ -89,7 +89,8 @@
     "flow-scanner.html",
     "likely-unused.html",
     "permission-analysis.html",
-    "metadata-360.html"
+    "metadata-360.html",
+    "impact-analysis.html"
   ],
   "incognito": "spanning",
   "manifest_version": 2

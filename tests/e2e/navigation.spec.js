@@ -630,7 +630,7 @@ test.describe("Popup navigation", () => {
     await expect(features.filter({hasText: "Permission Analysis"}).locator(".sfi-feature__context"))
       .toHaveAttribute("href", `permission-analysis.html?host=${mockHost}&mode=object&subject=Account`);
     await expect(features.filter({hasText: "Impact Analysis"}).locator(".sfi-feature__context"))
-      .toHaveAttribute("href", `metadata-360.html?host=${mockHost}&type=CustomObject&q=Account&tab=Impact`);
+      .toHaveAttribute("href", `impact-analysis.html?host=${mockHost}&type=CustomObject&q=Account`);
     expect(errors).toEqual([]);
   });
 
@@ -1103,7 +1103,7 @@ test.describe("Popup navigation", () => {
     const {popup, errors} = await openPopup(page, extensionId);
     await showPage(page, recordUrl);
     await tab(popup, "Command").click();
-    await region(popup, "Quick actions").getByRole("button", {name: "Object & impact"}).click();
+    await popup.locator(".sfi-context").getByRole("button", {name: "Object & impact"}).click();
     const analysis = region(popup, "Object & impact");
     await expect(analysis.locator(".tp-hero__title")).toHaveText("Account");
     await expect(analysis.locator(".tp-chip", {hasText: "Change risk:"})).toBeVisible();
@@ -1183,10 +1183,8 @@ test.describe("Popup navigation", () => {
     await expect(search(popup)).toHaveCount(0);
     expect(await sections()).toEqual(["Quick actions", "Utilities"]);
     const tiles = region(popup, "Quick actions").locator(".sfi-tile-action__label");
-    await expect(tiles).toHaveText(["Inspect record", "Object & impact", "Check access", "Dependencies", "Compare records",
-      "Metadata 360", "Explain with AI", "Ask Agent"]);
-    await expect(region(popup, "Quick actions").locator(".sfi-tile-action__new")).toHaveCount(1);
-    await expect(region(popup, "Quick actions").locator(".sfi-tile-action", {hasText: "Object & impact"})).toContainText("NEW");
+    await expect(tiles).toHaveText(["Inspect record", "Download metadata", "Logs Viewer",
+      "Flow intelligence", "Unused metadata", "Data export"]);
     await expect(popup.locator(".sfi-explore-card")).toHaveCount(0);
     for (const heading of ["Data & Metadata", "Platform Tools", "Management"]) await expect(popup.getByText(heading, {exact: true})).toHaveCount(0);
 

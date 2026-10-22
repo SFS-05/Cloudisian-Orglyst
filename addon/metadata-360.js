@@ -442,6 +442,7 @@ class App extends React.Component {
 
   renderImpact() {
     const {impact, risks} = this.state.profile;
+    const {component} = this.state.profile;
     return h("div", null,
       h("div", {className: "metadata-360__statement"},
         h("span", {className: `metadata-360__badge metadata-360__badge--${levelClass(impact.level)}`}, impact.level),
@@ -451,6 +452,9 @@ class App extends React.Component {
         this.metric("Verified incoming references", impact.confirmedReferences),
         this.metric("Automation references", impact.automationReferences),
         this.metric("Evidence state", impact.level === "Unknown" ? "Incomplete" : "Available")),
+      h("p", null,
+        h("a", {className: "slds-button slds-button_neutral",
+          href: featureLink("impact-analysis.html", {type: component.type, q: component.apiName})}, "Open full Impact Analysis")),
       h("div", {className: "metadata-360__section-head"}, h("h3", null, "Deterministic risk signals")),
       risks.length ? risks.map((risk, index) => h("div", {key: index,
         className: `metadata-360__risk is-${levelClass(risk.level)}`},

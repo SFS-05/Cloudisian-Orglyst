@@ -46,6 +46,7 @@ export * from "./page-context-service.js";
 export * from "./command-catalog.js";
 export * from "./command-search-service.js";
 export * from "./monitor-service.js";
+export * from "./support-bundle.js";
 export * from "./change-tracking.js";
 export * from "./record-preview-service.js";
 export * from "./risk-overview-service.js";
@@ -59,6 +60,10 @@ export * from "./object-analysis-service.js";
 
 // Cross-feature component profile orchestration
 export * from "./metadata-360-service.js";
+
+// Impact Analysis: dependency graph walk, coverage and deployment scope
+export * from "./impact-analysis-service.js";
+export * from "./impact-graph-layout.js";
 
 // Optional, evidence-first Contextual AI Explain foundation
 export * from "./ai-context.js";

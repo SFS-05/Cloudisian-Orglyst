@@ -89,8 +89,7 @@ export const INTELLIGENCE_FEATURES = Object.freeze([
   {id: "impact",
     label: "Impact Analysis",
     detail: "What a change to one component would affect",
-    page: "metadata-360",
-    params: {tab: "Impact"},
+    page: "impact-analysis",
     keywords: "impact change risk blast radius"},
   {id: "metadata-360",
     label: "Metadata 360",
@@ -195,14 +194,51 @@ export function contextComponent(context) {
   }
 }
 
+export const DEFAULT_QUICK_ACTIONS_ROW1 = Object.freeze(["inspect-record", "download-metadata", "logs-viewer"]);
+export const DEFAULT_QUICK_ACTIONS_ROW2 = Object.freeze(["flow-intelligence", "likely-unused", "data-export"]);
+
+export const FIXED_DEFAULT_ACTIONS = Object.freeze([
+  {id: "inspect-record", label: "Inspect record", icon: "inspect", detail: "Record 360: every field, related record, change and access decision"},
+  {id: "download-metadata", label: "Download metadata", icon: "download", detail: "Retrieve metadata as a package"},
+  {id: "logs-viewer", label: "Logs Viewer", icon: "logs", detail: "Read and monitor Apex debug logs"}
+]);
+
+export const AVAILABLE_CUSTOM_ACTIONS = Object.freeze([
+  {id: "flow-intelligence", label: "Flow intelligence", icon: "flow", detail: "Analyze Flows for best practices and issues"},
+  {id: "likely-unused", label: "Unused metadata", icon: "trash", detail: "Evidence-based unused metadata scan"},
+  {id: "data-export", label: "Data export", icon: "export", detail: "Run SOQL and export records"},
+  {id: "data-import", label: "Data import", icon: "import", detail: "Insert, update, upsert or delete records"},
+  {id: "impact-analysis", label: "Impact analysis", icon: "target", detail: "Metadata blast radius and dependency walk"},
+  {id: "permission-analysis", label: "Permission Analysis", icon: "shield", detail: "Investigate user, object and record access"},
+  {id: "dependencies-explorer", label: "Dependency Explorer", icon: "link", detail: "Browse native metadata dependencies"},
+  {id: "limits", label: "Org limits", icon: "gauge", detail: "API, storage and platform limits"},
+  {id: "event-monitor", label: "Event monitor", icon: "monitor", detail: "Platform events and change data capture"},
+  {id: "field-creator", label: "Field creator", icon: "edit", detail: "Create custom fields in bulk"},
+  {id: "explore-api", label: "API Explorer", icon: "explore", detail: "Browse the REST API"},
+  {id: "rest-explore", label: "REST Explorer", icon: "command", detail: "Send REST requests"},
+  {id: "flow-scanner", label: "Flow scanner", icon: "flow", detail: "Scan Flows for issues and best practices"}
+]);
+
+export function getStoredCustomRow2() {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem("commandQuickActionsRow2");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
- * Command's quick actions: the same eight every time (six without the Agent), each
- * aimed at the open page when there is one (otherwise it opens the place to choose
- * a subject). Inspect record opens Record 360; Object & impact is one view of the
- * object and what a change to it would affect; Compare records opens Record 360
- * side by side. `isNew` marks a tile with a NEW badge.
+ * Command's quick actions:
+ * - Upper line (default / fixed): Inspect record, Download metadata, Logs Viewer
+ * - Below line (customizable): defaults to Flow intelligence, Unused metadata, Data export
+ *   and can be customized and changed with other features.
  */
-export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {}) {
+export function commandTiles(context, {host = null, agent = AGENT_ENABLED, customRow2 = null} = {}) {
   const {objectApiName, qualifiedField} = contextSubjects(context);
   const component = contextComponent(context);
   const onRecord = context?.kind === PAGE_KINDS.RECORD;
@@ -224,26 +260,115 @@ export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {})
   const question = component
     ? `Explain ${describe ? `this ${describe}` : "this component"}${component.type === "CustomObject" && !onRecord ? "" : ` (${component.q})`}: what it is for, what uses it, and what to watch out for.`
     : "What should I know about this Salesforce org?";
-  return [
-    tile("inspect-record", "Inspect record", "inspect",
-      onRecord ? "Record 360: every field, related record, change and access decision" : "Record 360: open a record by Id or URL",
-      {action: {type: "record360", recordId: onRecord ? context.recordId : null, objectApiName: onRecord ? objectApiName : null}}),
-    tile("analyze-object", "Object & impact", "cube",
-      objectApiName ? `${objectApiName}: change risk, automation, access, references and field health` : "Choose an object: change risk and impact",
-      {action: {type: "object-analysis", objectApiName: objectApiName || null}, isNew: true}),
-    tile("check-access", "Check access", "shield", access.detail, {href: access.href}),
-    tile("find-dependencies", "Dependencies", "link", component ? `${usedFirst ? "What uses" : "What it uses:"} ${component.q}` : "Choose a component",
-      {action: {type: "explore", component, tab: usedFirst ? "Used By" : "Dependencies"}}),
-    tile("compare-records", "Compare records", "compare",
-      onRecord ? "This record next to another, field by field" : "Two records of one object, field by field",
-      {action: {type: "record360", recordId: onRecord ? context.recordId : null, objectApiName: onRecord ? objectApiName : null, tab: "compare"}}),
-    tile("metadata-360", "Metadata 360", "layers", component ? `${component.q} in Metadata 360` : "Everything about one component",
-      {href: component && component.type !== "User" ? extensionLink("metadata-360", {type: component.type, q: component.q}, host)
-      : extensionLink("metadata-360", {}, host)}),
-    tile("explain-ai", "Explain with AI", "sparkles", component ? `The Agent explains ${describe || "this page"}` : "Ask the Agent about this org",
-      {action: {type: "agent", question}}),
-    tile("ask-agent", "Ask Agent", "agent", "Ask, explain and act, with evidence", {action: {type: "agent"}})
-  ].filter(item => agent || !AGENT_TILES.has(item.id));
+
+  function buildTile(id) {
+    switch (id) {
+      case "inspect-record":
+        return tile("inspect-record", "Inspect record", "inspect",
+          onRecord ? "Record 360: every field, related record, change and access decision" : "Record 360: open a record by Id or URL",
+          {action: {type: "record360", recordId: onRecord ? context.recordId : null, objectApiName: onRecord ? objectApiName : null}});
+      case "download-metadata":
+      case "metadata-retrieve":
+        return tile("download-metadata", "Download metadata", "download",
+          "Retrieve metadata as a package",
+          {href: extensionLink("metadata-retrieve", {}, host)});
+      case "logs-viewer":
+      case "debug-log":
+        return tile("logs-viewer", "Logs Viewer", "logs",
+          "Read and monitor Apex debug logs",
+          {href: extensionLink("debug-log", {}, host)});
+      case "flow-intelligence":
+        return tile("flow-intelligence", "Flow intelligence", "flow",
+          "Analyze Flows for best practices and issues",
+          {href: extensionLink("flow-intelligence", {}, host)});
+      case "likely-unused":
+      case "unused-metadata":
+        return tile("likely-unused", "Unused metadata", "trash",
+          "Evidence-based unused metadata scan",
+          {href: extensionLink("likely-unused", {}, host)});
+      case "data-export":
+        return tile("data-export", "Data export", "export",
+          "Run SOQL and export records",
+          {href: extensionLink("data-export", {}, host)});
+      case "data-import":
+        return tile("data-import", "Data import", "import",
+          "Insert, update, upsert or delete records",
+          {href: extensionLink("data-import", {}, host)});
+      case "analyze-object":
+        return tile("analyze-object", "Object & impact", "cube",
+          objectApiName ? `${objectApiName}: change risk, automation, access, references and field health` : "Choose an object: change risk and impact",
+          {action: {type: "object-analysis", objectApiName: objectApiName || null}});
+      case "check-access":
+        return tile("check-access", "Check access", "shield", access.detail, {href: access.href});
+      case "permission-analysis":
+        return tile("permission-analysis", "Permission Analysis", "shield",
+          "Investigate user, object and record access",
+          {href: extensionLink("permission-analysis", {user: "me"}, host)});
+      case "dependencies-explorer":
+        return tile("dependencies-explorer", "Dependency Explorer", "link",
+          "Browse native metadata dependencies",
+          {href: extensionLink("dependencies-explorer", {}, host)});
+      case "find-dependencies":
+        return tile("find-dependencies", "Dependencies", "link",
+          component ? `${usedFirst ? "What uses" : "What it uses:"} ${component.q}` : "Choose a component",
+          {action: {type: "explore", component, tab: usedFirst ? "Used By" : "Dependencies"}});
+      case "compare-records":
+        return tile("compare-records", "Compare records", "compare",
+          onRecord ? "This record next to another, field by field" : "Two records of one object, field by field",
+          {action: {type: "record360", recordId: onRecord ? context.recordId : null, objectApiName: onRecord ? objectApiName : null, tab: "compare"}});
+      case "metadata-360":
+        return tile("metadata-360", "Metadata 360", "layers",
+          component ? `${component.q} in Metadata 360` : "Everything about one component",
+          {href: component && component.type !== "User" ? extensionLink("metadata-360", {type: component.type, q: component.q}, host)
+          : extensionLink("metadata-360", {}, host)});
+      case "impact-analysis":
+        return tile("impact-analysis", "Impact analysis", "target",
+          "Blast radius and dependency walk",
+          {href: extensionLink("impact-analysis", {}, host)});
+      case "limits":
+        return tile("limits", "Org limits", "gauge",
+          "API, storage and platform limits",
+          {href: extensionLink("limits", {}, host)});
+      case "event-monitor":
+        return tile("event-monitor", "Event monitor", "monitor",
+          "Platform events and change data capture",
+          {href: extensionLink("event-monitor", {}, host)});
+      case "field-creator":
+        return tile("field-creator", "Field creator", "edit",
+          "Create custom fields in bulk",
+          {href: extensionLink("field-creator", {}, host)});
+      case "explore-api":
+        return tile("explore-api", "API Explorer", "explore",
+          "Browse the REST API",
+          {href: extensionLink("explore-api", {}, host)});
+      case "rest-explore":
+        return tile("rest-explore", "REST Explorer", "command",
+          "Send REST requests",
+          {href: extensionLink("rest-explore", {}, host)});
+      case "flow-scanner":
+        return tile("flow-scanner", "Flow scanner", "flow",
+          "Scan Flows for issues and best practices",
+          {href: extensionLink("flow-scanner", {}, host)});
+      case "explain-ai":
+        return agent ? tile("explain-ai", "Explain with AI", "sparkles",
+          component ? `The Agent explains ${describe || "this page"}` : "Ask the Agent about this org",
+          {action: {type: "agent", question}}) : null;
+      case "ask-agent":
+        return agent ? tile("ask-agent", "Ask Agent", "agent",
+          "Ask, explain and act, with evidence",
+          {action: {type: "agent"}}) : null;
+      default:
+        return null;
+    }
+  }
+
+  const row1Ids = DEFAULT_QUICK_ACTIONS_ROW1;
+  const row2Ids = customRow2 || getStoredCustomRow2() || DEFAULT_QUICK_ACTIONS_ROW2;
+
+  const row1Tiles = row1Ids.map(buildTile).filter(Boolean);
+  const row2Tiles = row2Ids.map(buildTile).filter(Boolean).filter(item => agent || !AGENT_TILES.has(item.id));
+
+  return [...row1Tiles, ...row2Tiles];
 }
 
 /** The quick actions that open the Agent. */
@@ -274,7 +399,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
         add("permissions", "Check permissions", `Who can access ${objectApiName}`, {
           href: extensionLink("permission-analysis", {mode: "object", subject: objectApiName}, host)});
         add("dependencies", "Find dependencies", `What ${objectApiName} depends on`, {href: metadata360(host, "CustomObject", objectApiName, "Dependencies")});
-        add("impact", "Analyze impact", `What a change to ${objectApiName} would affect`, {href: metadata360(host, "CustomObject", objectApiName, "Impact")});
+        add("impact", "Analyze impact", `What a change to ${objectApiName} would affect`, {href: extensionLink("impact-analysis", {type: "CustomObject", q: objectApiName}, host)});
       }
       explain(`Explain this ${objectApiName || "Salesforce"} record (${context.recordId}).`);
       break;
@@ -285,7 +410,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
         add("permissions", "Check permissions", `Who can access ${objectApiName}`, {
           href: extensionLink("permission-analysis", {mode: "object", subject: objectApiName}, host)});
         add("dependencies", "Find dependencies", "What it depends on", {href: metadata360(host, "CustomObject", objectApiName, "Dependencies")});
-        add("impact", "Analyze impact", "What a change would affect", {href: metadata360(host, "CustomObject", objectApiName, "Impact")});
+        add("impact", "Analyze impact", "What a change would affect", {href: extensionLink("impact-analysis", {type: "CustomObject", q: objectApiName}, host)});
         add("metadata", "Open in Metadata 360", "Overview, usage and access", {href: metadata360(host, "CustomObject", objectApiName)});
         explain(`Tell me everything about the ${objectApiName} object.`);
       }
@@ -295,7 +420,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
         add("permissions", "Check permissions", `Who can read or edit ${qualifiedField}`, {
           href: extensionLink("permission-analysis", {mode: "field", subject: qualifiedField}, host)});
         add("used-by", "Where is it used?", "Flows, Apex and layouts that reference it", {href: metadata360(host, "CustomField", qualifiedField, "Used By")});
-        add("impact", "Analyze impact", "What a change would affect", {href: metadata360(host, "CustomField", qualifiedField, "Impact")});
+        add("impact", "Analyze impact", "What a change would affect", {href: extensionLink("impact-analysis", {type: "CustomField", q: qualifiedField}, host)});
         add("usage", "Is it unused?", "Usage evidence for this field", {href: metadata360(host, "CustomField", qualifiedField, "Usage")});
         explain(`Explain the ${qualifiedField} field and where it is used.`);
       }
@@ -304,7 +429,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
       add("open-flow", "Open in Flow Intelligence", "Logic, dependencies and risks", {href: flowLink(host, context)});
       if (context.flowDefinitionId) {
         add("dependencies", "Find dependencies", "What this flow depends on", {href: metadata360(host, "Flow", context.flowDefinitionId, "Dependencies")});
-        add("impact", "Analyze impact", "What a change would affect", {href: metadata360(host, "Flow", context.flowDefinitionId, "Impact")});
+        add("impact", "Analyze impact", "What a change would affect", {href: extensionLink("impact-analysis", {type: "Flow", q: context.flowDefinitionId}, host)});
       }
       explain("Explain this flow: what starts it, what it changes, and its risks.");
       break;
@@ -445,8 +570,8 @@ export function routeQuestion(text, {context = null, host = null, agentUrl = DEF
   // Impact / dependencies.
   if (/\bimpact\b/.test(lower)) {
     const subject = qualifiedField || objectApiName;
-    add("impact", subject ? `Impact of changing ${subject}` : "Impact Analysis", "Metadata 360: what a change would affect",
-      {href: subject ? metadata360(host, qualifiedField ? "CustomField" : "CustomObject", subject, "Impact") : extensionLink("metadata-360", {tab: "Impact"}, host)});
+    add("impact", subject ? `Impact of changing ${subject}` : "Impact Analysis", "What a change would affect, with coverage and confidence",
+      {href: subject ? extensionLink("impact-analysis", {type: qualifiedField ? "CustomField" : "CustomObject", q: subject}, host) : extensionLink("impact-analysis", {}, host)});
   }
   if (/\bdepend(?:s|ency|encies)\b/.test(lower) && !used) {
     add("dependencies", "Dependency Explorer", "Browse native metadata dependencies", {href: extensionLink("dependencies-explorer", {}, host)});

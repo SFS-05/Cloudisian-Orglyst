@@ -11,6 +11,7 @@
 import {MONITOR_FOCUS} from "../shared/command-catalog.js";
 import {monitorFor, loadEngines} from "./popup-services.js";
 import {Icon} from "./PopupIcons.js";
+import SupportBundlePanel from "./SupportBundlePanel.js";
 
 const h = React.createElement;
 const SOURCES = ["limits", "health", "security", "logins", "automation", "audit", "metadata", "unused", "tracking"];
@@ -47,7 +48,7 @@ export default class MonitorPanel extends React.PureComponent {
   constructor(props) {
     super(props);
     const focus = props.focus && props.focus !== MONITOR_FOCUS.ATTENTION ? props.focus : null;
-    this.state = {sources: {}, open: focus ? {[focus]: true} : {}, engines: null, loadedAt: null, comparison: null};
+    this.state = {sources: {}, open: focus ? {[focus]: true} : {}, engines: null, loadedAt: null, comparison: null, supportOpen: false};
     this.monitor = null;
     this.controller = null;
     this.mounted = false;
@@ -493,6 +494,14 @@ export default class MonitorPanel extends React.PureComponent {
           h("small", null, `Evidence: ${item.evidence}`), this.link(item))))
         : h("p", {className: "sfi-muted", role: "status"}, loadingAny ? "Checking…"
         : "Nothing needs attention, based on the sources that answered.")),
+      h("section", {className: "sfi-support", "aria-label": "Support Bundle"},
+        h("div", {className: "sfi-support-launch"},
+          h("div", null,
+            h("strong", null, "Need help with an issue?"),
+            h("p", {className: "sfi-muted"}, "Prepare a private, reviewable diagnostic report with your Salesforce context and reproduction notes.")),
+          h("button", {type: "button", className: "sfi-open", onClick: () => this.setState(state => ({supportOpen: !state.supportOpen})),
+            "aria-expanded": this.state.supportOpen ? "true" : "false"}, this.state.supportOpen ? "Close report setup" : "Create support report")),
+        this.state.supportOpen ? h(SupportBundlePanel, {...this.props, onClose: () => this.setState({supportOpen: false})}) : null),
       SECTIONS.map(section => h("section", {key: section.id, className: "sfi-card sfi-collapsible", ref: element => { this.sectionRefs[section.id] = element; }},
         h("button", {type: "button",
           className: "sfi-disclosure",

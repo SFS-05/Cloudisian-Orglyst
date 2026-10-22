@@ -1856,6 +1856,12 @@ class App extends React.Component {
     const filteredItems = model.filterDropdownItems(model._dropdownSearch);
     const selectedItem = model.selectedMetadataItem;
 
+    const impactAnalysisLink = selectedItem ? h("a", {
+      href: `impact-analysis.html?host=${encodeURIComponent(model.sfHost)}&type=${encodeURIComponent(model.selectedMetadataType)}&q=${encodeURIComponent(selectedItem.fullName)}`,
+      className: "slds-button slds-button_neutral",
+      title: "Open this component in Impact Analysis"
+    }, "Impact Analysis") : null;
+
     // Custom dropdown for item picker
     const dropdownRef = el => {
       if (el) model.setDropdownAnchor(el);
@@ -2510,7 +2516,8 @@ class App extends React.Component {
               onClick: () => model.fetchDependencies(),
               disabled: model.spinnerCount > 0 || !model.selectedMetadataItem,
               className: "slds-button slds-button_brand dep-analyze-button"
-            }, "Analyze Dependencies")
+            }, "Analyze Dependencies"),
+            impactAnalysisLink
           ),
           h("div", {className: "dep-buttons-left"},
             h("span", {className: "dep-output-label"}, "Output tools"),

@@ -34,6 +34,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true; // Tell Chrome that we want to call sendResponse asynchronously.
   }
+  if (request.message == "supportBundleNavigation") {
+    void recordSupportNavigation(request.url);
+    return false;
+  }
   if (request.message == "getSession") {
     sfHost = request.sfHost;
     chrome.cookies.get({url: "https://" + request.sfHost, name: "sid", storeId: sender.tab.cookieStoreId}, sessionCookie => {
@@ -105,6 +109,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 });
 
 const agentSignInWindows = new Set();
+const SUPPORT_TRAIL_KEY = "orglyst.supportBundle.trail";
+const SUPPORT_TRACKING_KEY = "orglyst.supportBundle.tracking";
+
+async function recordSupportNavigation(value) {
+  try {
+    const api = typeof browser !== "undefined" ? browser : chrome;
+    const tracking = await api.storage.local.get(SUPPORT_TRACKING_KEY);
+    if (tracking[SUPPORT_TRACKING_KEY] !== true || !api.storage.session) return;
+    const url = new URL(value);
+    if (url.protocol !== "https:" || !/(?:^|\.)(?:salesforce\.com|salesforce-setup\.com|salesforce\.mil|force\.com|force\.mil|cloudforce\.com|cloudforce\.mil|visualforce\.com|visualforce\.mil|crmforce\.mil|sfcrmapps\.cn|sfcrmproducts\.cn|salesforce-experience\.com|force\.com\.mcas\.ms)$/.test(url.hostname)) return;
+    const path = url.pathname;
+    const record = path.match(/^\/lightning\/r\/([A-Za-z][A-Za-z0-9_]*)\/[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?:\/|$)/);
+    const objectApiName = record?.[1] || path.match(/^\/lightning\/o\/([A-Za-z][A-Za-z0-9_]*)\//)?.[1] || null;
+    const pageType = /\/lightning\//.test(path) ? (/\/setup\//.test(path) ? "Setup" : "Lightning")
+      : (/\/setup\//.test(path) ? "Setup" : "Classic");
+    const stored = await api.storage.session.get(SUPPORT_TRAIL_KEY);
+    const trail = stored[SUPPORT_TRAIL_KEY] || [];
+    const next = [...trail, {at: new Date().toISOString(), type: "page navigation", pageType, objectApiName}].slice(-20);
+    await api.storage.session.set({[SUPPORT_TRAIL_KEY]: next});
+  } catch {
+    // A diagnostic breadcrumb must not interfere with the Salesforce page.
+  }
+}
+
 const AGENT_LOGIN_HOST = /^(?:login|test)\.salesforce\.(?:com|mil)$|^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*\.my\.salesforce\.(?:com|mil)$/;
 
 /** A Salesforce OAuth authorize URL, normalized, or null for anything else. */
