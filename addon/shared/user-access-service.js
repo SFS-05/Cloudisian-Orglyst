@@ -323,6 +323,30 @@ function explanation(user, label, entry, core, others, {recordLevel = false, not
 // ---------------------------------------------------------------------------
 
 /** CompareUsers over two loaded accesses ({core, objects?, flows?}). */
+/** What a permission state means for access: yes, no, or not known. */
+export function accessOutcome(state) {
+  if (state === ACCESS_STATES.GRANTED) return "yes";
+  return [ACCESS_STATES.UNKNOWN, ACCESS_STATES.UNAVAILABLE].includes(state) ? "unknown" : "no";
+}
+
+/** One user's access in numbers, for a side-by-side comparison (null where the evidence was not read). */
+function accessSummaryOf(access) {
+  const identity = access.core.identity;
+  const kinds = kind => access.core.sources.filter(source => source.kind === kind).length;
+  const objects = permission => (access.objects && access.objects.coverage !== COVERAGE.UNAVAILABLE
+    ? access.objects.rows.filter(row => row.permissions[permission]?.granted).length : null);
+  return {profile: identity.profileName || null,
+    role: identity.roleName || null,
+    license: identity.license || null,
+    permissionSets: kinds(SOURCE_KINDS.PERMISSION_SET),
+    permissionSetGroups: kinds(SOURCE_KINDS.PERMISSION_SET_GROUP),
+    systemPermissions: Object.values(access.core.systemPermissions).filter(item => item.granted).length,
+    highImpact: access.core.risk.items.length,
+    objectsRead: objects("read"),
+    objectsEdit: objects("edit"),
+    objectsDelete: objects("delete")};
+}
+
 export function compareUsers(left, right) {
   const grantedSystem = access => new Set(Object.entries(access.core.systemPermissions)
     .filter(([, item]) => item.granted).map(([key]) => key));
@@ -338,11 +362,12 @@ export function compareUsers(left, right) {
     for (const name of [...names].sort()) {
       const leftRow = left.objects.rows.find(row => row.apiName === name);
       const rightRow = right.objects.rows.find(row => row.apiName === name);
+      // A difference of access: one has it and the other not (or one is unknown), not two wordings of "no".
       const differences = Object.entries(OBJECT_PERMISSION_FIELDS).map(([key, definition]) => ({
         permission: definition.label,
         left: leftRow?.permissions[key]?.state || ACCESS_STATES.NOT_DETECTED,
         right: rightRow?.permissions[key]?.state || ACCESS_STATES.NOT_DETECTED
-      })).filter(item => item.left !== item.right);
+      })).filter(item => accessOutcome(item.left) !== accessOutcome(item.right));
       if (differences.length) objectDiffs.push({object: name, differences});
     }
   }
@@ -361,6 +386,7 @@ export function compareUsers(left, right) {
   return Object.freeze({
     left: left.core.identity.name,
     right: right.core.identity.name,
+    summary: {left: accessSummaryOf(left), right: accessSummaryOf(right)},
     profiles: {left: left.core.identity.profileName,
       right: right.core.identity.profileName,
       same: left.core.identity.profileId === right.core.identity.profileId},
@@ -897,10 +923,17 @@ export class UserAccessService {
       const unknown = present.filter(key => [ACCESS_STATES.UNKNOWN, ACCESS_STATES.UNAVAILABLE]
         .includes(systemPermissions[key]?.state));
       const level = granted.length ? "Elevated" : (unknown.length ? "Unknown" : "Standard");
+      // The profiles and permission sets that grant any of this area's permissions.
+      const sources = new Map();
+      for (const key of granted) {
+        for (const ref of systemPermissions[key]?.sources || []) sources.set(`${ref.kind}:${ref.label}`, Object.freeze({kind: ref.kind, label: ref.label}));
+      }
       return Object.freeze({area,
         level,
         granted: granted.map(key => definitions[key].label),
-        unknown: unknown.map(key => definitions[key].label)});
+        unknown: unknown.map(key => definitions[key].label),
+        checked: present.map(key => definitions[key].label),
+        sources: Object.freeze([...sources.values()])});
     });
     const review = items.filter(item => ["Data access", "Administration", "Metadata"].includes(item.category))
       .map(item => Object.freeze({label: item.label,

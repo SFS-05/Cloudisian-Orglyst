@@ -86,12 +86,14 @@ function normalizeInventoryRecord(type, record, orgId, retrievedAt) {
   let metadataFullName = null;
 
   if (type === COMPONENT_TYPES.CUSTOM_OBJECT) {
-    apiName = text(record?.DeveloperName) || text(record?.QualifiedApiName) || id;
+    // QualifiedApiName is the real API name (Invoice__c); the Tooling DeveloperName has no suffix (Invoice).
+    apiName = text(record?.QualifiedApiName) || text(record?.DeveloperName) || id;
     label = text(record?.MasterLabel) || apiName;
     status = text(record?.DeploymentStatus);
     metadataFullName = apiName;
   } else if (type === COMPONENT_TYPES.CUSTOM_FIELD) {
-    const fieldName = text(record?.DeveloperName) || id;
+    // QualifiedApiName is the real API name (Legacy__c); the Tooling DeveloperName has no suffix (Legacy).
+    const fieldName = text(record?.QualifiedApiName) || text(record?.DeveloperName) || id;
     apiName = parentObject && fieldName ? `${parentObject}.${fieldName}` : fieldName;
     label = text(record?.MasterLabel) || apiName;
     metadataFullName = apiName;

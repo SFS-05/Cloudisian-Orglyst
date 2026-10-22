@@ -15,6 +15,11 @@ const params = new URLSearchParams(location.search);
 const sfHost = params.get("host");
 const orgName = sfHost?.split(".")[0]?.toUpperCase() || "";
 const PAGE_SIZE = 200;
+/** The classification filter's two groupings: what has no evidence of use (the default), and everything analyzed. */
+const UNUSED_VIEW = "Unused candidates";
+const ALL_VIEW = "All analyzed";
+// ?view=all opens every analyzed component; otherwise the page opens on the unused candidates.
+const initialClassification = params.get("view") === "all" ? ALL_VIEW : UNUSED_VIEW;
 
 function cssValue(value) { return String(value || "").replaceAll(" ", "-"); }
 function normalized(value) { return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase(); }
@@ -51,9 +56,8 @@ class App extends React.Component {
       mode: UNUSED_MODES.QUICK,
       type: "All",
       status: "All",
-      classification: "All",
+      classification: initialClassification,
       confidence: "All",
-      evidence: "All",
       search: "",
       searchOpen: false,
       searchActiveIndex: -1,
@@ -172,7 +176,7 @@ class App extends React.Component {
   };
 
   filteredResults() {
-    const {report, type, status, classification, confidence, evidence, search} = this.state;
+    const {report, type, status, classification, confidence, search} = this.state;
     return (report?.results || []).filter(result => {
       if (type !== "All" && result.candidate.component.type !== type) return false;
       if (status !== "All" && result.candidate.status !== status) return false;
@@ -181,9 +185,6 @@ class App extends React.Component {
       if (classification === "Unused"
         && ![UNUSED_CLASSIFICATIONS.POSSIBLY_UNUSED, UNUSED_CLASSIFICATIONS.LIKELY_UNUSED].includes(result.classification)) return false;
       if (confidence !== "All" && result.confidence !== confidence) return false;
-      if (evidence === "Referenced" && !result.impact.usedBy.length) return false;
-      if (evidence === "No detected references" && result.impact.usedBy.length) return false;
-      if (evidence === "Missing source" && !result.missingEvidence.some(item => /Unavailable|Unknown/i.test(item.state))) return false;
       return !normalized(search) || resultSearchText(result).includes(normalized(search));
     });
   }
@@ -245,6 +246,7 @@ class App extends React.Component {
     );
   }
 
+  /** Filters that offer only what this scan found, each with its count; Status only when it tells components apart. */
   renderFilters() {
     const field = (label, control) => h("div", {className: "likely-unused__field"}, h("label", null, label), control);
     const select = (value, values, onChange) => h("select", {value, onChange}, values.map(item => h("option", {key: item, value: item}, displayType(item))));
@@ -339,7 +341,8 @@ class App extends React.Component {
     const visible = filtered.slice(0, this.state.shown);
     return h("div", {className: "likely-unused__list"},
       h("div", {className: "likely-unused__list-header"}, h("h2", null, "Candidates"),
-        h("p", {className: "likely-unused__muted"}, `${filtered.length} matching components · classifications describe evidence, not deletion safety.`)),
+        h("p", {className: "likely-unused__muted"}, `${filtered.length} ${this.state.classification === UNUSED_VIEW ? "components with no evidence of use"
+        : "matching components"} · classifications describe evidence, not deletion safety.`)),
       h("div", {className: "likely-unused__results"}, visible.length ? visible.map(result => {
         const component = result.candidate.component;
         return h("button", {type: "button",
@@ -351,7 +354,8 @@ class App extends React.Component {
         h("span", {className: "likely-unused__result-meta"},
           h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification),
           h("small", null, `${displayType(result.confidence)} confidence`)));
-      }) : h("div", {className: "likely-unused__empty"}, "No candidates match the current filters.")),
+      }) : h("div", {className: "likely-unused__empty"}, this.state.classification === UNUSED_VIEW && !this.state.search
+        ? "No component is without evidence of use in this scan. Choose “All analyzed” to see every component." : "No candidates match the current filters.")),
       filtered.length > visible.length ? h("div", {className: "likely-unused__footer-note"},
         h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.setState({shown: this.state.shown + PAGE_SIZE})}, `Show more (${filtered.length - visible.length} remaining)`)) : null
     );

@@ -74,6 +74,8 @@ function getFilteredLocalStorage() {
     "colorizeProdBanner",
     "colorizeSandboxBanner",
     "prodBannerText",
+    // The launcher on the page takes the panel's theme.
+    APPEARANCE_STORAGE_KEY,
   ];
 
   // Always get fresh values for keysToSend from localStorage
@@ -182,11 +184,14 @@ class App extends React.PureComponent {
     const appearance = readAppearance(localStorage);
     applyAppearance(document.documentElement, appearance);
     this.setState({appearance});
+    parent.postMessage({insextAppearance: appearance}, "*");
   }
   setAppearance(change) {
     const appearance = saveAppearance(localStorage, change);
     applyAppearance(document.documentElement, appearance);
     this.setState({appearance});
+    // The launcher on the page follows the new theme too.
+    parent.postMessage({insextAppearance: appearance}, "*");
   }
   togglePopover(name) {
     this.setState(state => ({popover: state.popover === name ? null : name}));
@@ -444,10 +449,6 @@ class App extends React.PureComponent {
       alert(errorMessage);
     }
   }
-  /** A utility with its own handler (Generate Access Token); links open natively. */
-  onUtility(item, event, {sfHost, clientId, browser}) {
-    if (item.action === "generate-token") this.handleGenerateTokenClick(event, sfHost, clientId, browser);
-  }
   getBannerUrlAction(sessionError = {}, sfHost, clientId, browser) {
     // Return a placeholder URL with onclick handler
     const url = "#";
@@ -464,7 +465,7 @@ class App extends React.PureComponent {
     return h("div", {className: "sfi-popover sfi-popover--help", role: "dialog", "aria-label": "Help and keyboard shortcuts"},
       h("h3", {className: "sfi-help__title"}, "Keyboard shortcuts"),
       h("dl", {className: "sfi-help__keys"}, keys.map(([key, text]) => h("div", {key: text}, h("dt", null, h("kbd", null, key)), h("dd", null, text)))),
-      h("p", {className: "sfi-help__note"}, "Letter keys also open tools: the letter shows next to each tool in Command › Utilities."),
+      h("p", {className: "sfi-help__note"}, "Letter keys also open tools, such as E for Data Export: Search shows each tool's key."),
       h("a", {className: "sfi-help__link", href: "welcome.html", target: "_blank", rel: "noopener"}, "Getting started guide"));
   }
   render() {
@@ -629,9 +630,9 @@ class App extends React.PureComponent {
             isPopupExpanded: this.state.isPopupExpanded,
             sfConn,
             apiVersion,
-            // Data, metadata, developer and org tools: Command > Utilities (and their single-key shortcuts).
+            // The data, metadata, developer and org tools: found by name in Search (and their single-key shortcuts).
             utilities,
-            onUtility: (item, event) => this.onUtility(item, event, {sfHost, clientId, browser}),
+            onGenerateToken: () => this.handleGenerateTokenClick({preventDefault() {}}, sfHost, clientId, browser),
           })
         ),
         // Footer: what's new and the API version on the left; documentation and settings on the right.
@@ -690,7 +691,7 @@ class App extends React.PureComponent {
 /** Main tab component */
 const NAV_SECTIONS = Object.freeze([
   {id: "search", label: "Search", icon: "search", title: "Search: records, metadata, Setup pages and tools (Ctrl/Cmd+K)"},
-  {id: "command", label: "Command", icon: "grid", title: "Command: quick actions, this page and utilities"},
+  {id: "command", label: "Command", icon: "grid", title: "Command: quick actions and this page"},
   {id: "intelligence", label: "Intelligence", icon: "sparkles", title: "Intelligence: understand Salesforce, with evidence"},
   {id: "monitor", label: "Monitor", icon: "monitor", title: "Monitor: what changed and what needs attention"},
 ]);
@@ -929,6 +930,8 @@ class AllDataBox extends React.PureComponent {
       this.runObjectAction(action.name);
     } else if (action.type === "tool") {
       this.showTool(action.kind, action);
+    } else if (action.type === "generate-token") {
+      this.props.onGenerateToken?.();
     } else if (action.type === "agent" && AGENT_ENABLED) {
       if (action.question) sessionState.set("agentDraft", action.question);
       this.showSection("agent", {focus: true});
@@ -1063,7 +1066,6 @@ class AllDataBox extends React.PureComponent {
         mode: section,
         setupLinks,
         utilities: this.props.utilities,
-        onUtility: this.props.onUtility,
         focusToken: section === "search" ? searchFocus : 0,
         monitorSummary,
         onSection: next => this.showSection(next, {focus: next === "agent" || next === "search"}),

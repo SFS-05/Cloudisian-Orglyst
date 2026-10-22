@@ -2177,43 +2177,31 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 .sfi-result__ext { grid-column: 2; grid-row: 1; color: var(--sfi-muted); }
 .sfi-result__alt { flex: none; padding-right: .35rem; font-size: .6rem; font-weight: 650; white-space: nowrap; }
 
-/* ---- Intelligence ------------------------------------------------------------------ */
+/* ---- Intelligence: four tool cards, each opening its page ----------------------- */
 
-.sfi-features { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
-.sfi-feature { border: 1px solid var(--sfi-line); border-radius: 8px; background: var(--sfi-surface); overflow: hidden; }
-.sfi-feature__main {
-  display: flex;
-  gap: .5rem;
-  align-items: flex-start;
-  padding: .45rem .5rem;
-  text-decoration: none !important;
-}
-.sfi-feature__main:hover { background: var(--sfir-brand-95); }
-.sfi-feature__icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 1.7rem;
-  height: 1.7rem;
-  border-radius: 7px;
-  background: var(--sfir-brand-95);
-  color: var(--sfir-brand-40);
-}
-.sfi-feature__text { display: grid; gap: .08rem; min-width: 0; }
-.sfi-feature__text strong { font-size: .74rem; color: var(--sfi-text); }
-.sfi-feature__text span { font-size: .66rem; line-height: 1.35; color: var(--sfir-n-600); }
-.sfi-feature__context {
+.sfi-intel { margin-top: .35rem; }
+.sfi-intel > .sfi-section__title { margin-bottom: .55rem; color: var(--sfir-n-700); font-size: .64rem; font-weight: 800; letter-spacing: .07em; }
+.sfi-intel__list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.sfi-intel__card {
   display: flex;
   align-items: center;
-  gap: .2rem;
-  padding: .25rem .5rem .3rem 2.7rem;
-  border-top: 1px dashed var(--sfi-line);
-  font-size: .64rem;
-  font-weight: 650;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: .7rem;
+  padding: .75rem .7rem .75rem .75rem;
+  border: 1px solid var(--sfir-n-200);
+  border-radius: 10px;
+  background: var(--sfir-n-0);
+  color: inherit !important;
+  text-decoration: none !important;
+  transition: border-color var(--sfir-t-fast) var(--sfir-ease), background var(--sfir-t-fast) var(--sfir-ease);
 }
+.sfi-intel__card:hover { border-color: var(--sfir-brand-70); background: var(--sfir-brand-95); }
+.sfi-intel__card:focus-visible { outline: none; box-shadow: var(--sfir-ring); }
+.sfi-intel__icon { display: grid; flex: none; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 8px; background: var(--sfir-brand-95); color: var(--sfir-brand-40); }
+.sfi-intel__text { display: grid; flex: 1; gap: .12rem; min-width: 0; }
+.sfi-intel__text strong { color: var(--sfir-n-900); font-size: .76rem; font-weight: 750; }
+.sfi-intel__text span { color: var(--sfir-n-600); font-size: .66rem; line-height: 1.35; }
+.sfi-intel__text small { overflow: hidden; color: var(--sfir-brand-50); font-size: .62rem; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+.sfi-intel__open { display: inline-flex; flex: none; align-items: center; gap: .15rem; color: var(--sfir-brand-50); font-size: .68rem; font-weight: 700; }
 
 /* ---- Monitor --------------------------------------------------------------------- */
 
@@ -2291,6 +2279,7 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 .sfi-meters { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
 .sfi-meter { display: grid; grid-template-columns: 1fr auto; gap: .1rem .4rem; font-size: .68rem; }
 .sfi-meter__track { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--sfir-n-100); overflow: hidden; }
+.sfi-meter__numbers { grid-column: 1 / -1; color: var(--sfi-muted); font-size: .6rem; font-variant-numeric: tabular-nums; }
 .sfi-meter__bar { display: block; height: 100%; background: var(--sfir-brand-50); border-radius: 3px; }
 .sfi-meter__bar.is-warn { background: #d88a12; }
 .sfi-meter__bar.is-high { background: var(--sfi-high); }
@@ -2965,16 +2954,6 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 .sfi-link-button:hover { text-decoration: underline; }
 
 /* ---- Utilities: last, folded away, still one click from every tool ---- */
-.sfi-utilities { margin-top: .6rem; border-top: 1px solid var(--sfi-line); }
-.sfi-utilities__toggle { padding-inline: .1rem; }
-.sfi-utilities__toggle .sfi-disclosure__title { font-weight: 650; color: var(--sfir-n-600); }
-.sfi-utilities__icon { color: var(--sfi-muted); }
-.sfi-utilities__groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem .6rem; padding: 0 .1rem .3rem; }
-.sfi-utilities__group h4 { margin: 0 0 .1rem; font-size: .58rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--sfi-muted); }
-.sfi-utilities__group ul { list-style: none; margin: 0; padding: 0; }
-.sfi-utilities__group a { display: flex; align-items: center; justify-content: space-between; gap: .3rem; padding: .1rem 0; font-size: .68rem; color: var(--sfir-n-700); }
-.sfi-utilities__group a:hover { color: var(--sfi-accent); }
-.sfi-utilities__group kbd { font: inherit; font-size: .56rem; color: var(--sfi-muted); border: 1px solid var(--sfi-line); border-radius: 3px; padding: 0 .2rem; }
 
 /* ---- workspaces (Org Explorer 360, Investigation Center) ---- */
 .sfi-workspace__bar { display: flex; align-items: center; gap: .4rem; margin-bottom: .35rem; }
@@ -3105,7 +3084,6 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
   .sfi-tiles-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sfi-tile-action { grid-auto-flow: column; justify-content: start; align-items: center; min-height: 0; text-align: left; }
   .sfi-x__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sfi-utilities__groups { grid-template-columns: 1fr; }
   .sfi-r360__tab-guide { grid-template-columns: 1fr; }
 }
 
@@ -3225,6 +3203,15 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 .sfi-search__input::placeholder { color: var(--sfir-n-500); }
 .sfi-search__input:focus { border-color: var(--sfir-brand-60); box-shadow: var(--sfir-ring); outline: none; }
 
+/* ---- Search: nothing found ---- */
+.sfi-no-results { display: grid; justify-items: center; gap: .3rem; margin-top: .9rem; padding: 1.1rem .9rem 1rem; border: 1px dashed var(--sfir-n-300); border-radius: 12px; background: var(--sfir-n-25); text-align: center; }
+.sfi-no-results__icon { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; margin-bottom: .15rem; border-radius: 50%; background: var(--sfir-brand-95); color: var(--sfir-brand-40); }
+.sfi-no-results__title { margin: 0; color: var(--sfir-n-900); font-size: .9rem; font-weight: 800; }
+.sfi-no-results__text { margin: 0; color: var(--sfir-n-700); font-size: .72rem; overflow-wrap: anywhere; }
+.sfi-no-results__hint { margin: 0; max-width: 18rem; color: var(--sfir-n-500); font-size: .64rem; line-height: 1.4; }
+.sfi-no-results__action { display: inline-flex; align-items: center; gap: .35rem; margin: .45rem 0 .1rem; }
+.sfi-no-results__more { color: var(--sfir-brand-50); font-size: .66rem; font-weight: 700; overflow-wrap: anywhere; }
+
 /* ---- Quick actions: left-aligned tiles, an icon over the label ---- */
 .sfi-section > .sfi-section__title { margin-bottom: .45rem; color: var(--sfir-n-700); font-size: .64rem; font-weight: 800; letter-spacing: .07em; }
 .sfi-tiles-grid { gap: .4rem; }
@@ -3313,6 +3300,8 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 }
 .sfi-agent-fab:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(99, 102, 241, .36); }
 .sfi-agent-fab:focus-visible { outline: none; box-shadow: var(--sfir-ring); }
+/* Room under the content, so the button never covers the last item. */
+.sfi-shell:has(.sfi-agent-fab) .sfi-panel { padding-bottom: 3.8rem; }
 
 @media (max-width: 360px) {
   .sfi-profile__label { display: none; }

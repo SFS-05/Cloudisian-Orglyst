@@ -34,7 +34,7 @@ export const RESULT_GROUPS = Object.freeze({
   SETUP: "Setup pages",
   EXPLORE: "Explore",
   RECENT: "Recent",
-  TOOLS: "Utilities",
+  TOOLS: "Tools",
   AGENT: "Agent"
 });
 
@@ -61,14 +61,21 @@ export const EXTENSION_TOOLS = Object.freeze([
   {id: "rest-explore", label: "REST Explorer", detail: "Send REST requests", page: "rest-explore", keywords: "rest request http call"},
   {id: "event-monitor", label: "Event Monitor", detail: "Subscribe to platform events and change data capture", page: "event-monitor", keywords: "platform events streaming cdc"},
   {id: "api-statistics", label: "API Statistics", detail: "Calls this extension made", page: "api-statistics", keywords: "api calls statistics"},
-  {id: "options", label: "Options", detail: "Extension settings", page: "options", keywords: "settings preferences configure"}
+  {id: "options", label: "Options", detail: "Extension settings", page: "options", keywords: "settings preferences configure"},
+  // Offered only where the popup offers it (the org has a Consumer Key in Options > API).
+  {id: "generate-token",
+    label: "Generate Access Token",
+    detail: "For orgs with API Access Control: sign in once for an API token",
+    keywords: "token oauth access api control connected app sign in",
+    action: {type: "generate-token"},
+    onlyWhenOffered: true}
 ]);
 
 /** The intelligence capabilities (each opens its existing page). */
 export const INTELLIGENCE_FEATURES = Object.freeze([
   {id: "flow-intelligence",
     label: "Flow Intelligence",
-    detail: "Understand what a flow does, what it touches and its risks",
+    detail: "Understand what a flow does, what it touches, and its risks",
     page: "flow-intelligence",
     keywords: "flow flows automation process builder logic"},
   {id: "permission-analysis",
@@ -83,7 +90,7 @@ export const INTELLIGENCE_FEATURES = Object.freeze([
     keywords: "unused cleanup technical debt likely unused"},
   {id: "dependencies-explorer",
     label: "Dependency Explorer",
-    detail: "Trace what references what across metadata",
+    detail: "Trace references across metadata and code",
     page: "dependencies-explorer",
     keywords: "dependency dependencies references where used"},
   {id: "impact",
@@ -706,7 +713,11 @@ export function recentResults(text, recent = [], limit = 3) {
 }
 
 /** Instant results: tools, intelligence capabilities and Setup pages. */
-export function localResults(text, {host = null, setupLinks = []} = {}) {
+/**
+ * Results that need no Salesforce call. `toolLinks` (id → {href, shortcut}) are the popup's own links to the
+ * tools, which carry the open page (Data Export on this record) and the tool's single-key shortcut.
+ */
+export function localResults(text, {host = null, setupLinks = [], toolLinks = {}} = {}) {
   const term = String(text || "").trim().toLowerCase();
   if (!term) return [];
   const question = isQuestion(text);
@@ -734,11 +745,11 @@ export function localResults(text, {host = null, setupLinks = []} = {}) {
         detail: link.section || "Setup",
         href: salesforceLink(host, link.link),
         external: true})),
-    ...best(EXTENSION_TOOLS, term, 3, tool => ({key: `tool:${tool.id}`,
+    ...best(EXTENSION_TOOLS.filter(tool => !tool.onlyWhenOffered || toolLinks[tool.id]), term, 3, tool => ({key: `tool:${tool.id}`,
       group: RESULT_GROUPS.TOOLS,
       label: tool.label,
-      detail: tool.detail,
-      href: extensionLink(tool.page, {}, host)}))
+      detail: toolLinks[tool.id]?.shortcut ? `${tool.detail} · key ${toolLinks[tool.id].shortcut}` : tool.detail,
+      ...(tool.action ? {action: tool.action} : {href: toolLinks[tool.id]?.href || extensionLink(tool.page, {}, host)})}))
   ];
 }
 

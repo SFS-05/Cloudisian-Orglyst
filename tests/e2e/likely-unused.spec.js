@@ -10,15 +10,16 @@ test.describe("Likely Unused Metadata", () => {
   let inventoryDelayMs;
 
   const records = {
+    // As the Tooling API returns them: DeveloperName without the __c of the API name.
     CustomObject: [{
       Id: "01I000000000001",
-      DeveloperName: "Invoice__c",
+      DeveloperName: "Invoice",
       MasterLabel: "Invoice",
       NamespacePrefix: null,
       DeploymentStatus: "Deployed",
       ManageableState: "unmanaged"
     }],
-    CustomField: [{Id: "00N000000000001", DeveloperName: "Legacy__c", TableEnumOrId: "Account", NamespacePrefix: null}],
+    CustomField: [{Id: "00N000000000001", DeveloperName: "Legacy", TableEnumOrId: "Account", NamespacePrefix: null}],
     Flow: [{DurableId: "300000000000001",
       ApiName: "Order_Flow",
       Label: "Order Flow",
@@ -108,6 +109,7 @@ test.describe("Likely Unused Metadata", () => {
     });
   });
 
+  /** Opens every analyzed component (view=all); the page itself opens on the unused candidates. */
   async function openPage(page, extensionId, expectedCount = 7) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -117,6 +119,34 @@ test.describe("Likely Unused Metadata", () => {
     await expect(page.locator(".likely-unused__detail")).toHaveCount(0);
     return errors;
   }
+
+  test("opens on the components with no evidence of use; filters offer only what the scan found, with counts", async ({page, extensionId}) => {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`chrome-extension://${extensionId}/likely-unused.html?host=${mockHost}`);
+    const show = page.getByLabel("Show");
+    await expect(show).toHaveValue("Unused candidates");
+    const unusedOption = await show.locator("option[value='Unused candidates']").textContent();
+    const unused = Number(/\((\d+)\)/.exec(unusedOption)[1]);
+    await expect(page.getByText(`${unused} components with no evidence of use`, {exact: false})).toBeVisible();
+    await expect(page.locator(".likely-unused__result")).toHaveCount(unused);
+    // The field a flow uses is Referenced: not an unused candidate. Its real API name has __c.
+    await expect(page.locator(".likely-unused__result", {hasText: "Account.Legacy__c"})).toHaveCount(0);
+    await expect(show.locator("option[value='All analyzed']")).toHaveText("All analyzed (7)");
+    // Only the types and confidences the scan found, each with its count; no Evidence filter.
+    const types = await page.getByLabel("Type").locator("option").allTextContents();
+    expect(types[0]).toBe("All types (7)");
+    expect(types.every(type => /\(\d+\)$/.test(type))).toBe(true);
+    await expect(page.locator(".likely-unused__filters label")).toHaveText(["Show", "Type", "Status", "Confidence", "Search"]);
+    // Each component opens its own Metadata 360 page.
+    await page.locator(".likely-unused__result").first().click();
+    await expect(page.getByRole("link", {name: "Open in Metadata 360"})).toHaveAttribute("href", /^metadata-360\.html\?host=.+&type=\w+&q=.+/);
+    await show.selectOption("All analyzed");
+    await page.getByText("Account.Legacy__c", {exact: true}).first().click();
+    await expect(page.getByRole("link", {name: "Open in Metadata 360"}))
+      .toHaveAttribute("href", `metadata-360.html?host=${mockHost}&type=CustomField&q=Account.Legacy__c`);
+    expect(errors).toEqual([]);
+  });
 
   test("loads seven live metadata types and renders explainable classifications", async ({page, extensionId}) => {
     const errors = await openPage(page, extensionId);

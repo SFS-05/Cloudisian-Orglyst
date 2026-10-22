@@ -160,7 +160,7 @@ describe("Monitor: sources", () => {
 
   test("limits become meters; a limit Salesforce does not report is left out, not guessed", async () => {
     const limits = await service().load("limits");
-    assert.deepEqual(limits.api, {used: 88000, max: 100000, percent: 88});
+    assert.deepEqual(limits.api, {used: 88000, max: 100000, remaining: 12000, percent: 88});
     assert.equal(limits.fileStorage, null);
   });
 
@@ -191,10 +191,17 @@ describe("Monitor: sources", () => {
       getSnapshot: async id => (id === `likely-unused:${host}` ? {retrievedAt: NOW - 86_400_000, componentKeys: ["a", "b", "c"]} : null),
       getAnalysisResult: async id => ({"likely-unused:a": {conclusion: "Likely Unused"},
         "likely-unused:b": {conclusion: "Referenced"},
-        "likely-unused:c": {conclusion: "Possibly Unused"}})[id]
+        "likely-unused:c": {conclusion: "Possibly Unused"}})[id],
+      getComponent: async key => ({a: {type: "CustomField", apiName: "Account.Legacy__c", id: "00N000000000001", label: "Legacy"},
+        b: {type: "ApexClass", apiName: "OrderService", id: "01p000000000001"},
+        c: {type: "ApexClass", apiName: "OldService", id: "01p000000000002", label: null}})[key]
     };
     const unused = await service({repository}).load("unused");
     assert.deepEqual(unused.counts, {"Likely Unused": 1, "Referenced": 1, "Possibly Unused": 1});
+    // The unused ones (not the referenced one), each with its own Metadata 360 page: fields by API name, Apex by Id.
+    assert.deepEqual(unused.samples.map(item => [item.name, item.conclusion, item.href]), [
+      ["Legacy", "Likely Unused", `metadata-360.html?host=${host}&type=CustomField&q=Account.Legacy__c`],
+      ["OldService", "Possibly Unused", `metadata-360.html?host=${host}&type=ApexClass&q=01p000000000002`]]);
     const none = await service({repository: {getSnapshot: async () => null}}).load("unused");
     assert.equal(none.scanned, false);
     assert.match(none.reason, /No Likely Unused scan/);
@@ -259,7 +266,8 @@ describe("Monitor: security health", () => {
 describe("Monitor: needs attention and timeline", () => {
   test("needs attention is evidence-backed, uses neutral signals and is ordered by weight", async () => {
     const monitor = service({repository: {getSnapshot: async () => ({retrievedAt: NOW, componentKeys: ["a"]}),
-      getAnalysisResult: async () => ({conclusion: "Likely Unused"})}});
+      getAnalysisResult: async () => ({conclusion: "Likely Unused"}),
+      getComponent: async () => ({type: "ApexClass", apiName: "OldService", id: "01p000000000002"})}});
     const [limits, security, automation, audit, unused] = await Promise.all(["limits", "security", "automation", "audit", "unused"]
       .map(section => monitor.load(section)));
     const items = needsAttention({limits, security, automation, audit, unused}, {host});

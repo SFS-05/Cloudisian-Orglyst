@@ -29,6 +29,7 @@ export * from "./capability-layer.js";
 
 // Flow Intelligence local parser/service (Phase 2)
 export * from "./flow-intelligence-service.js";
+export * from "./flow-context.js";
 
 // Evidence-first Likely Unused Metadata service
 export * from "./unused-metadata-service.js";

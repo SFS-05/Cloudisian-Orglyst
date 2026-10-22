@@ -9,7 +9,7 @@
  * section never blocks the page, and every result keeps its evidence.
  */
 import {
-  ACCESS_STATES, COVERAGE, SOURCE_KINDS, DEFAULT_OWNERSHIP_OBJECTS, OBJECT_PERMISSION_FIELDS,
+  ACCESS_STATES, COVERAGE, SOURCE_KINDS, DEFAULT_OWNERSHIP_OBJECTS, OBJECT_PERMISSION_FIELDS, accessOutcome, ERROR_CATEGORIES,
   explainAccess, compareUsers, buildUserAccessReport, userAccessCsv
 } from "./shared/index.js";
 import {copyToClipboard} from "./utils.js";
@@ -134,21 +134,46 @@ function StateBadge({permission, onClick, compact = false}) {
   state, !compact && count ? h("small", null, `${count} source${count === 1 ? "" : "s"}`) : null);
 }
 
-/** One cell of the object matrix: ✓ granted, — not granted by any source, ? not determined. Click to see why. */
+/**
+ * One cell of an access matrix: ✓ granted, ✕ not granted, ! could not be checked. The tooltip says why,
+ * from the evidence: the sources that grant it, the sources that report it off, or why it is unknown.
+ */
 const ACCESS_MARKS = Object.freeze({
-  [ACCESS_STATES.GRANTED]: ["✓", "yes"],
-  [ACCESS_STATES.UNKNOWN]: ["?", "unknown"],
-  [ACCESS_STATES.UNAVAILABLE]: ["?", "unknown"]
+  [ACCESS_STATES.GRANTED]: ["✓", "yes", "granted"],
+  [ACCESS_STATES.NOT_GRANTED]: ["✕", "no", "not granted"],
+  [ACCESS_STATES.NOT_DETECTED]: ["✕", "no", "not granted"],
+  [ACCESS_STATES.UNKNOWN]: ["!", "unknown", "could not be checked"],
+  [ACCESS_STATES.UNAVAILABLE]: ["!", "unknown", "could not be checked"]
 });
+
+/** Why a permission has its state, in a sentence (the cell's tooltip). */
+function accessReason(permission, label) {
+  const state = permission?.state || ACCESS_STATES.UNKNOWN;
+  const sources = sourceText(permission?.sources);
+  if (state === ACCESS_STATES.GRANTED) return `${label}: granted by ${sources}.`;
+  if (state === ACCESS_STATES.NOT_GRANTED) return `${label}: not granted. ${sources || "Their sources"} report it as off.`;
+  if (state === ACCESS_STATES.NOT_DETECTED) return `${label}: not granted. None of their profile or permission sets grants it.`;
+  return `${label}: could not be checked. ${permission?.notes || "Salesforce did not return the permission evidence."}`;
+}
 
 function AccessMark({permission, label, onClick}) {
   const state = permission?.state || ACCESS_STATES.UNKNOWN;
-  const [mark, tone] = ACCESS_MARKS[state] || ["—", "no"];
+  const [mark, tone, words] = ACCESS_MARKS[state] || ACCESS_MARKS[ACCESS_STATES.UNKNOWN];
   return h("button", {type: "button",
     className: `ua360__mark ua360__mark--${tone}`,
     "aria-label": `${label}: ${state}`,
-    title: `${label}: ${state}${permission?.granted ? ` (${sourceText(permission.sources)})` : (permission?.notes ? `. ${permission.notes}` : "")}`,
+    "data-state": words,
+    title: `${accessReason(permission, label)} Click for the full explanation.`,
     onClick}, mark);
+}
+
+/** What the marks mean, above each matrix. */
+function AccessLegend() {
+  return h("p", {className: "ua360__legend"},
+    h("span", {className: "ua360__mark ua360__mark--yes", "aria-hidden": "true"}, "✓"), " granted ",
+    h("span", {className: "ua360__mark ua360__mark--no", "aria-hidden": "true"}, "✕"), " not granted by their profile or permission sets ",
+    h("span", {className: "ua360__mark ua360__mark--unknown", "aria-hidden": "true"}, "!"), " could not be checked (Salesforce did not return it). "
+      + "Point at a mark for the reason; click it for the full explanation.");
 }
 
 /** Where an object's access comes from: the sources behind any of its granted permissions. */
@@ -195,6 +220,43 @@ function EvidenceNote({evidence}) {
     evidence.reason ? h("span", {className: "ua360__evidence-reason"}, ` — ${evidence.reason}`) : null);
 }
 
+/** What sets an access area's level, said plainly (the card's tooltip and help line). */
+function areaExplanation(area) {
+  const checked = area.checked || [];
+  if (area.level === "Elevated") {
+    const verb = area.granted.length === 1 ? "is" : "are";
+    return `Elevated: ${area.granted.length} of the ${checked.length} permissions checked in this area ${verb} granted. `
+      + `Any one of them makes it Elevated. Checked: ${checked.join(", ")}.`;
+  }
+  if (area.level === "Unknown") {
+    return `Unknown: Salesforce did not return ${area.unknown.join(", ")}, so the level cannot be decided. None of the others is granted.`;
+  }
+  return `Standard: none of the ${checked.length} permissions checked in this area is granted (${checked.join(", ")}).`;
+}
+
+/** "1 profile, 2 permission sets": who grants an area's permissions. */
+function sourceCounts(sources = []) {
+  const kinds = [[SOURCE_KINDS.PROFILE, "profile"], [SOURCE_KINDS.PERMISSION_SET, "permission set"],
+    [SOURCE_KINDS.PERMISSION_SET_GROUP, "permission set group"]];
+  return kinds.map(([kind, noun]) => [sources.filter(source => source.kind === kind).length, noun]).filter(([count]) => count)
+    .map(([count, noun]) => plural(count, noun)).join(", ");
+}
+
+/** One access area: its level, the numbers behind it, and what triggers it. */
+function AreaCard({area, onClick = null}) {
+  const checked = (area.checked || []).length;
+  const counts = sourceCounts(area.sources);
+  const numbers = area.level === "Unknown" ? ` · ${area.unknown.length} not returned` : ` · ${area.granted.length} of ${checked} granted`;
+  return h(onClick ? "button" : "div", {type: onClick ? "button" : undefined,
+    className: `ua360__area ua360__area--${area.level.toLowerCase()}`,
+    title: areaExplanation(area),
+    onClick},
+  h("span", null, area.area),
+  h("strong", null, area.level, h("em", {className: "ua360__area-count"}, numbers)),
+  counts ? h("small", {className: "ua360__area-sources"}, `From ${counts}`) : null,
+  h("small", null, area.granted.length ? area.granted.join(", ") : (area.unknown.length ? `Unknown: ${area.unknown.join(", ")}` : "No elevated permission detected")));
+}
+
 function Section({title, actions = null, children, evidence = null}) {
   return h("section", {className: "permission-analysis__card ua360__section"},
     h("div", {className: "ua360__section-head"}, h("h2", null, title), actions),
@@ -206,10 +268,20 @@ function Loading({label}) {
   return h("p", {className: "ua360__loading", role: "status"}, label || "Loading from Salesforce...");
 }
 
+/** True when Salesforce refused the request for this user (a permission it lacks), not when it failed. */
+function accessDenied(error) {
+  return error?.category === ERROR_CATEGORIES.AUTHORIZATION
+    || /INSUFFICIENT_ACCESS|insufficient access|not have access|not authorized|not permitted/i.test(error?.message || "");
+}
+
 function ErrorNote({error, retry}) {
   if (!error) return null;
+  const denied = accessDenied(error);
   return h("div", {className: "permission-analysis__notice permission-analysis__notice--error ua360__error", role: "alert"},
-    h("strong", null, "Salesforce did not return this section. "), error.message || String(error),
+    h("strong", null, denied ? "Access denied. " : "Salesforce did not return this section. "),
+    denied ? "Salesforce refused this request for your user, so this part cannot be shown. Reading permissions needs the "
+      + "View Setup and Configuration permission; user details need View All Users or Manage Users. " : null,
+    h("span", {className: "ua360__error-detail"}, error.message || String(error)),
     retry ? h("button", {type: "button", className: "slds-button slds-button_neutral ua360__retry", onClick: retry}, "Retry") : null);
 }
 
@@ -245,6 +317,7 @@ export class UserAccess360 extends React.Component {
     super(props);
     this.state = this.initialState();
     this.searchTimer = null;
+    this.compareTimer = null;
     this.searchController = null;
     this.userController = null;
     this.mounted = false;
@@ -347,6 +420,7 @@ export class UserAccess360 extends React.Component {
   componentWillUnmount() {
     this.mounted = false;
     clearTimeout(this.searchTimer);
+    clearTimeout(this.compareTimer);
     this.searchController?.abort();
     this.userController?.abort();
   }
@@ -657,8 +731,18 @@ export class UserAccess360 extends React.Component {
 
   // --- compare --------------------------------------------------------------------------
 
+  /** Suggestions while typing (from two letters), as the user search does. */
+  typeCompare = event => {
+    const compareTerm = event.target.value;
+    this.set({compareTerm});
+    clearTimeout(this.compareTimer);
+    if (compareTerm.trim().length >= 2) this.compareTimer = setTimeout(() => this.searchCompare(), 350);
+    else this.set({compareResults: []});
+  };
+
   searchCompare = async () => {
     const {service} = this.props;
+    clearTimeout(this.compareTimer);
     this.set({compareSearching: true, compareError: null});
     try {
       const page = await service.searchUsers(this.state.compareTerm, {limit: 10});
@@ -824,13 +908,10 @@ export class UserAccess360 extends React.Component {
         this.renderVerdict(),
         h("div", {className: "ua360__summary"}, this.renderObjectSummary(), this.renderPowerSummary(), this.renderSetupSummary())),
       h(Section, {title: "Access profile"},
-        h("div", {className: "ua360__areas"}, core.risk.areas.map(area => h("button", {type: "button",
-          key: area.area,
-          className: `ua360__area ua360__area--${area.level.toLowerCase()}`,
-          onClick: () => this.selectTab("risk")},
-        h("span", null, area.area), h("strong", null, area.level),
-        h("small", null, area.granted.length ? area.granted.join(", ") : (area.unknown.length ? `Unknown: ${area.unknown.join(", ")}`
-        : "No elevated permission detected")))))),
+        h("div", {className: "ua360__areas"}, core.risk.areas.map(area => h(AreaCard, {key: area.area, area, onClick: () => this.selectTab("risk")}))),
+        h("p", {className: "permission-analysis__muted ua360__note"},
+          "Elevated: at least one permission of the area is granted. Standard: none is. Unknown: Salesforce did not return one of them. "
+          + "Hover a card for the details.")),
       this.renderSourceMap());
   }
 
@@ -878,7 +959,7 @@ export class UserAccess360 extends React.Component {
     if (!objects && !objectsError) body = h(Loading, {label: "Reading object permissions..."});
     else if (!counts) {
       body = h("div", null, h("p", {className: "ua360__summary-missing"}, "Unavailable: Salesforce did not return object permissions. "
-        + "Nothing is shown as 0."), h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.loadObjects()}, "Retry"));
+        + "Nothing is shown as 0."), h(ErrorNote, {error: objects?.error || objectsError, retry: () => this.loadObjects()}));
     } else {
       const ofRead = `of the ${num(counts.read)} objects they can read`;
       body = h("div", null,
@@ -1017,11 +1098,17 @@ export class UserAccess360 extends React.Component {
       .filter(row => permissionFilter === "all" || (permissionFilter === "granted" && row.entry.granted)
         || (permissionFilter === "highImpact" && row.risk) || (permissionFilter === "unknown" && UNKNOWN_STATES.includes(row.entry.state)))
       .sort((a, b) => Number(b.entry.granted) - Number(a.entry.granted) || String(a.definition?.label).localeCompare(String(b.definition?.label)));
+    const entries = Object.values(core.systemPermissions);
+    const permissionCounts = {granted: entries.filter(entry => entry.granted).length,
+      highImpact: core.risk.items.length,
+      unknown: entries.filter(entry => UNKNOWN_STATES.includes(entry.state)).length,
+      all: entries.length};
     return h(Section, {title: `System permissions (${Object.keys(core.systemPermissions).length} in this org)`,
       evidence: core.evidence,
       actions: h(Filters, {label: "Filter permissions",
         value: permissionFilter,
         options: PERMISSION_FILTERS,
+        counts: permissionCounts,
         onChange: value => this.set({permissionFilter: value})})},
     h("input", {type: "search",
       className: "ua360__filter-input",
@@ -1064,6 +1151,8 @@ export class UserAccess360 extends React.Component {
     const effective = row => (keys.every(([key]) => row.permissions[key]?.granted) ? "Full access" : row.summary);
     return h(Section, {title: `Object access (${plural(all.length, "object")} · ${num(objects.counts.read)} readable)`,
       evidence: objects.evidence},
+    // Salesforce refused or failed the permission query: say why here, above cells that can only show "!".
+    objects.error ? h(ErrorNote, {error: objects.error, retry: () => this.loadObjects()}) : null,
     h(Filters, {label: "Filter objects",
       value: objectFilter,
       options: OBJECT_FILTERS,
@@ -1078,10 +1167,7 @@ export class UserAccess360 extends React.Component {
       h("label", {className: "ua360__toggle"},
         h("input", {type: "checkbox", checked: objectCustom, onChange: event => this.set({objectCustom: event.target.checked, objectLimit: 100})}),
         ` Custom objects only (${num(customCount)})`)),
-    h("p", {className: "ua360__legend"},
-      h("span", {className: "ua360__mark ua360__mark--yes", "aria-hidden": "true"}, "✓"), " granted ",
-      h("span", {className: "ua360__mark ua360__mark--no", "aria-hidden": "true"}, "—"), " not granted by their profile or permission sets ",
-      h("span", {className: "ua360__mark ua360__mark--unknown", "aria-hidden": "true"}, "?"), " could not be determined. Click a mark to see why."),
+    h(AccessLegend, null),
     needle && !rows.length && /^[A-Za-z][A-Za-z0-9_]*$/.test(objectText.trim()) ? h("p", {className: "ua360__empty"},
       `No permission source grants anything on ${objectText.trim()}. `,
       h("button", {type: "button",
@@ -1129,13 +1215,14 @@ export class UserAccess360 extends React.Component {
           onChange: event => this.set({fieldText: event.target.value})}),
         h(Filters, {label: "Filter fields", value: fieldFilter, options: FIELD_FILTERS, onChange: value => this.set({fieldFilter: value})})),
       h("p", {className: "permission-analysis__muted"}, `${fields.counts.readable} readable · ${fields.counts.editable} editable of ${fields.rows.length} fields`),
+      h(AccessLegend, null),
       h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
         h("thead", null, h("tr", null, ["Field", "API name", "Type", "Read", "Edit", "Required", "Source"]
           .map(label => h("th", {key: label}, label)))),
         h("tbody", null, rows.map(row => h("tr", {key: row.apiName},
           h("td", null, row.label), h("td", null, h("code", null, row.apiName.split(".")[1])), h("td", null, row.type || "—"),
-          [["read", "Read"], ["edit", "Edit"]].map(([key]) => h("td", {key}, h(StateBadge, {permission: row.permissions[key],
-            compact: true,
+          [["read", "Read"], ["edit", "Edit"]].map(([key, name]) => h("td", {key, className: "ua360__matrix-mark"}, h(AccessMark, {permission: row.permissions[key],
+            label: name,
             onClick: () => this.explain({kind: "field", target: row.apiName, permission: key})}))),
           h("td", null, row.required == null ? "—" : (row.required ? "Yes" : "No")),
           h("td", null, row.note ? h("small", null, row.note) : (row.permissions.read.granted
@@ -1209,14 +1296,15 @@ export class UserAccess360 extends React.Component {
       placeholder: "Search fields or objects",
       value: allFieldText,
       onChange: event => this.set({allFieldText: event.target.value, allFieldLimit: 100})}),
+    h(AccessLegend, null),
     h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
       h("thead", null, h("tr", null, ["Field", "Object", "Read", "Edit", "Source", ""].map(label => h("th", {key: label}, label)))),
       h("tbody", null, visible.length ? visible.map(row => h("tr", {key: row.apiName},
         h("td", null, h("code", null, row.field)),
         h("td", null, h("button", {type: "button", className: "ua360__link-button", onClick: () => this.showObjectFields(row.object)},
           row.object)),
-        [["read", "Read"], ["edit", "Edit"]].map(([key]) => h("td", {key}, h(StateBadge, {permission: row.permissions[key],
-          compact: true,
+        [["read", "Read"], ["edit", "Edit"]].map(([key, name]) => h("td", {key, className: "ua360__matrix-mark"}, h(AccessMark, {permission: row.permissions[key],
+          label: name,
           onClick: () => this.explain({kind: "field", target: row.apiName, permission: key})}))),
         h("td", null, row.permissions.read.granted ? sourceText(row.permissions.read.sources) : "—"),
         h("td", null, h("button", {type: "button",
@@ -1437,10 +1525,10 @@ export class UserAccess360 extends React.Component {
     const {core} = this.state;
     return h("div", null,
       h(Section, {title: "Access profile", evidence: core.evidence},
-        h("div", {className: "ua360__areas"}, core.risk.areas.map(area => h("div", {key: area.area,
-          className: `ua360__area ua360__area--${area.level.toLowerCase()}`},
-        h("span", null, area.area), h("strong", null, area.level),
-        h("small", null, area.granted.length ? area.granted.join(", ") : "No elevated permission detected"))))),
+        h("div", {className: "ua360__areas"}, core.risk.areas.map(area => h(AreaCard, {key: area.area, area}))),
+        h("ul", {className: "ua360__list ua360__area-reasons"}, core.risk.areas.map(area => h("li", {key: area.area},
+          h("strong", null, `${area.area}: `), areaExplanation(area),
+          area.sources?.length ? ` Granted by ${area.sources.map(source => `${source.kind}: ${source.label}`).join("; ")}.` : "")))),
       h(Section, {title: `High-impact permissions (${core.risk.items.length})`},
         core.risk.items.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
           h("thead", null, h("tr", null, ["Permission", "Category", "Why it matters", "Source(s)"].map(label => h("th", {key: label}, label)))),
@@ -1474,14 +1562,13 @@ export class UserAccess360 extends React.Component {
 
   renderCompare() {
     const {compareTerm, compareResults, compareSearching, compareUser, compareDiff, compareLoading, compareError, core} = this.state;
-    const list = (title, items) => h("div", null, h("h3", null, `${title} (${items.length})`),
-      items.length ? h("ul", {className: "ua360__list"}, items.map(item => h("li", {key: item}, item))) : h("p", {className: "ua360__empty"}, "None"));
     return h(Section, {title: "Compare users"},
       h("div", {className: "ua360__toolbar"},
         h("input", {className: "ua360__filter-input",
-          placeholder: "Find another user to compare with",
+          placeholder: "Type a name to compare with another user",
+          "aria-label": "Find another user to compare with",
           value: compareTerm,
-          onChange: event => this.set({compareTerm: event.target.value}),
+          onChange: this.typeCompare,
           onKeyDown: event => event.key === "Enter" && this.searchCompare()}),
         h("button", {type: "button", className: "slds-button slds-button_neutral", disabled: compareSearching, onClick: this.searchCompare},
           compareSearching ? "Searching..." : "Find")),
@@ -1492,22 +1579,47 @@ export class UserAccess360 extends React.Component {
       `${user.name} · ${user.profileName || "Profile unavailable"}`))) : null,
       compareLoading ? h(Loading, {label: `Loading ${compareUser?.name}'s access...`}) : null,
       h(ErrorNote, {error: compareError}),
-      compareDiff ? h("div", null,
-        h("p", {className: "permission-analysis__notice"}, h("strong", null, `${core.identity.name} vs ${compareDiff.right}. `),
-          compareDiff.profiles.same ? "Same profile." : `Profiles differ: ${compareDiff.profiles.left || "?"} vs ${compareDiff.profiles.right || "?"}.`,
-          compareDiff.coverage === COVERAGE.COMPLETE ? "" : " Partial evidence for at least one user."),
-        h("div", {className: "ua360__two-col"},
-          list(`System permissions only ${compareDiff.left} has`, compareDiff.systemPermissions.onlyLeft),
-          list(`System permissions only ${compareDiff.right} has`, compareDiff.systemPermissions.onlyRight),
-          list(`Sources only ${compareDiff.left} has`, compareDiff.sources.onlyLeft),
-          list(`Sources only ${compareDiff.right} has`, compareDiff.sources.onlyRight)),
-        h("h3", null, `Object differences (${compareDiff.objects.length})`),
-        compareDiff.objects.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table"},
-          h("thead", null, h("tr", null, h("th", null, "Object"), h("th", null, "Permission"), h("th", null, compareDiff.left),
-            h("th", null, compareDiff.right))),
-          h("tbody", null, compareDiff.objects.flatMap(item => item.differences.map(change => h("tr", {key: `${item.object}:${change.permission}`},
-            h("td", null, item.object), h("td", null, change.permission), h("td", null, change.left), h("td", null, change.right)))))))
-        : h("p", {className: "ua360__empty"}, "No object permission differences.")) : null);
+      compareDiff ? this.renderComparison(compareDiff, core) : null);
+  }
+
+  /** The comparison as tables: both users at a glance, then each difference with a mark per user. */
+  renderComparison(diff, core) {
+    const yes = label => h("span", {className: "ua360__mark ua360__mark--yes", role: "img", "aria-label": `${label}: has it`}, "✓");
+    const no = label => h("span", {className: "ua360__mark ua360__mark--no", role: "img", "aria-label": `${label}: does not have it`}, "—");
+    const mark = (state, label) => {
+      const outcome = accessOutcome(state);
+      if (outcome === "unknown") return h("span", {className: "ua360__mark ua360__mark--unknown", role: "img", "aria-label": `${label}: ${state}`, title: state}, "?");
+      return outcome === "yes" ? yes(label) : no(label);
+    };
+    const table = (title, columns, rows, empty) => h("div", {className: "ua360__compare-block"},
+      // A difference table counts its rows; the summary table does not.
+      h("h3", null, empty ? `${title} (${rows.length})` : title),
+      rows.length ? h("div", {className: "permission-analysis__table-wrap"}, h("table", {className: "permission-analysis__table ua360__compare-table"},
+        h("thead", null, h("tr", null, columns.map(column => h("th", {key: column}, column)))),
+        h("tbody", null, rows))) : h("p", {className: "ua360__empty"}, empty));
+    const {left, right} = diff.summary;
+    const glance = [["Profile", "profile"], ["Role", "role"], ["License", "license"], ["Permission sets", "permissionSets"],
+      ["Permission set groups", "permissionSetGroups"], ["System permissions granted", "systemPermissions"], ["High-impact permissions", "highImpact"],
+      ["Objects they can read", "objectsRead"], ["Objects they can edit", "objectsEdit"], ["Objects they can delete", "objectsDelete"]];
+    const show = value => (value == null ? "—" : (typeof value === "number" ? num(value) : value));
+    const differs = list => [...list.onlyLeft.map(name => [name, true, false]), ...list.onlyRight.map(name => [name, false, true])]
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    return h("div", null,
+      h("p", {className: "permission-analysis__notice"}, h("strong", null, `${core.identity.name} vs ${diff.right}. `),
+        diff.profiles.same ? "Same profile." : `Profiles differ: ${diff.profiles.left || "?"} vs ${diff.profiles.right || "?"}.`,
+        diff.coverage === COVERAGE.COMPLETE ? "" : " Partial evidence for at least one user: what could not be read shows as ?."),
+      table("At a glance", ["", diff.left, diff.right], glance.map(([label, key]) => h("tr", {key, className: show(left[key]) !== show(right[key]) ? "is-different" : ""},
+        h("th", {scope: "row"}, label), h("td", null, show(left[key])), h("td", null, show(right[key])))), ""),
+      table("System permissions that differ", ["Permission", diff.left, diff.right], differs(diff.systemPermissions).map(([name, inLeft, inRight]) => h("tr", {key: name},
+        h("th", {scope: "row"}, name), h("td", null, inLeft ? yes(diff.left) : no(diff.left)), h("td", null, inRight ? yes(diff.right) : no(diff.right)))),
+      "They have the same system permissions."),
+      table("Permission sources that differ", ["Profile or permission set", diff.left, diff.right], differs(diff.sources).map(([name, inLeft, inRight]) => h("tr", {key: name},
+        h("th", {scope: "row"}, name), h("td", null, inLeft ? yes(diff.left) : no(diff.left)), h("td", null, inRight ? yes(diff.right) : no(diff.right)))),
+      "They get access from the same profile and permission sets."),
+      table("Object access that differs", ["Object", "Permission", diff.left, diff.right],
+        diff.objects.flatMap(item => item.differences.map(change => h("tr", {key: `${item.object}:${change.permission}`},
+          h("th", {scope: "row"}, item.object), h("td", null, change.permission), h("td", null, mark(change.left, diff.left)), h("td", null, mark(change.right, diff.right))))),
+        "Their object access is the same."));
   }
 
   renderEvidence() {

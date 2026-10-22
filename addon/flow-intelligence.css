@@ -1225,3 +1225,13 @@ body {
   line-height: 1.55;
   color: var(--fi-muted, #647889);
 }
+
+/* Access & automation: who can run the flow, and the other automation on its object. */
+.flow-intelligence__access { margin-bottom: 1rem; }
+.flow-intelligence__access > p { margin: .6rem 0; }
+.flow-intelligence__access-list { display: grid; gap: .35rem; }
+.flow-intelligence__access-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.flow-intelligence__access-list a { margin-left: auto; }
+.flow-intelligence__run-state { display: inline-block; padding: 0 .4rem; border-radius: 999px; font-size: .7rem; font-weight: 700; }
+.flow-intelligence__run-state--active { color: #047857; background: #d1fae5; }
+.flow-intelligence__run-state--inactive { color: #4a5b6a; background: #eaf2f7; }

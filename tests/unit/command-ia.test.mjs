@@ -107,7 +107,20 @@ describe("Command: quick actions, explore and recent", () => {
     assert.equal(localResults("explorer", {host})[0].label, "Org Explorer 360");
     assert.equal(localResults("investigat", {host})[0].label, "Investigation Center");
     assert.equal(localResults("flow", {host}).some(item => item.group === RESULT_GROUPS.EXPLORE), false);
-    assert.equal(localResults("export", {host}).find(item => item.group === RESULT_GROUPS.TOOLS).group, "Utilities");
+    assert.equal(localResults("export", {host}).find(item => item.group === RESULT_GROUPS.TOOLS).group, "Tools");
+  });
+
+  test("the tools are found in Search, with the popup's link for the open page and their key", () => {
+    const toolLinks = {"data-export": {href: "data-export.html?host=h&query=SELECT+Id+FROM+Account", shortcut: "E"}};
+    const exportTool = localResults("data export", {host, toolLinks}).find(item => item.group === RESULT_GROUPS.TOOLS);
+    assert.equal(exportTool.href, "data-export.html?host=h&query=SELECT+Id+FROM+Account");
+    assert.match(exportTool.detail, /key E$/);
+    assert.equal(localResults("data import", {host}).find(item => item.group === RESULT_GROUPS.TOOLS).href, `data-import.html?host=${host}`);
+    // Generate Access Token only where the popup offers it (a Consumer Key is set), as an action.
+    assert.equal(localResults("token", {host}).some(item => item.label === "Generate Access Token"), false);
+    const token = localResults("token", {host, toolLinks: {"generate-token": {href: "#", shortcut: null}}}).find(item => item.label === "Generate Access Token");
+    assert.deepEqual(token.action, {type: "generate-token"});
+    assert.equal(token.href, undefined);
   });
 
   test("recent search matches what was opened or analyzed", () => {

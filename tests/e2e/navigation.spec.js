@@ -78,6 +78,12 @@ test.describe("Popup navigation", () => {
         return;
       }
       const path = new URL(url).pathname;
+      // Something that does not exist is found nowhere: every search and query comes back empty (QA TC_CMD_03).
+      if (/XYZ999/i.test(decodeURIComponent(url))) {
+        queries.push(new URL(url).searchParams.get("q") || "");
+        await fulfillSuccess(route, /\/search\/?$/.test(path) ? {searchRecords: []} : records([]));
+        return;
+      }
       if (url.includes("/oauth2/userinfo")) {
         // eslint-disable-next-line camelcase
         await fulfillSuccess(route, {user_id: me, organization_id: "00D000000000001AAA", name: "John Admin"});
@@ -532,6 +538,21 @@ test.describe("Popup navigation", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a search that finds nothing says No results found and offers the Investigation Center (QA TC_CMD_03)", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await search(popup).fill("XYZ999Metadata");
+    const empty = popup.getByRole("status").filter({hasText: "No results found"});
+    await expect(empty).toBeVisible();
+    await expect(empty).toContainText("Nothing in this org matches “XYZ999Metadata”.");
+    // Salesforce was asked before saying so.
+    expect(queries.some(query => /XYZ999Metadata/i.test(query))).toBe(true);
+    await empty.getByRole("button", {name: "Investigate it in the Investigation Center"}).click();
+    const center = region(popup, "Investigation Center");
+    await expect(center.locator("#sfi-inv-question")).toHaveValue('Where is "XYZ999Metadata" used in this org?');
+    await popup.getByRole("button", {name: "Back to Search"}).click();
+    expect(errors).toEqual([]);
+  });
+
   test("questions are routed to the feature that answers them, and to Monitor", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await search(popup).fill("Who can edit Account?");
@@ -615,9 +636,8 @@ test.describe("Popup navigation", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Intelligence lists every capability and links into its page, with the open page as subject", async ({page, extensionId}) => {
+  test("Intelligence is four tools, each opening its page; on a record, Open goes to the record's object", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
-    await showPage(page, recordUrl);
     await tab(popup, "Intelligence").click();
     const features = popup.locator(".sfi-feature");
     await expect(features).toHaveCount(7);
@@ -641,7 +661,12 @@ test.describe("Popup navigation", () => {
 
     const tiles = popup.locator(".sfi-tile");
     await expect(tiles).toHaveCount(4);
-    await expect(tiles.filter({hasText: "Data / API"})).toContainText("API 90%");
+    await expect(tiles.filter({hasText: "Data / API"})).toContainText("API 90% used");
+    // Salesforce's own numbers behind the percentages (QA TC_MON_01).
+    await popup.locator(".sfi-collapsible", {hasText: "Data / API"}).locator(".sfi-disclosure").click();
+    await expect(popup.locator(".sfi-meter", {hasText: "Daily API requests"}))
+      .toContainText("13,500 of 15,000 used · 1,500 left in the last 24 hours");
+    await expect(popup.locator(".sfi-meter", {hasText: "Data storage"})).toContainText("400 MB of 1,000 MB used · 600 MB free");
     await expect(tiles.filter({hasText: "Security"})).toContainText("Health 82%");
     await expect(tiles.filter({hasText: "Security"})).toContainText("1 to review");
     await expect(tiles.filter({hasText: "Metadata"})).toContainText("1 changed");
@@ -1054,7 +1079,7 @@ test.describe("Popup navigation", () => {
   test("Intelligence is the capability list only: no org risk overview, and nothing loads from Salesforce", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await tab(popup, "Intelligence").click();
-    await expect(popup.locator(".sfi-feature").first()).toBeVisible();
+    await expect(popup.locator(".sfi-intel__card").first()).toBeVisible();
     await expect(popup.getByText("Org risk overview")).toHaveCount(0);
     await expect(popup.getByRole("button", {name: "Analyze org"})).toHaveCount(0);
     expect(queries.some(query => /SecurityHealthCheck/.test(query))).toBe(false);
@@ -1169,7 +1194,7 @@ test.describe("Popup navigation", () => {
   const region = (popup, name) => popup.getByRole("region", {name, exact: true});
   const metric = (scope, label) => scope.locator(".sfi-x__metric", {has: scope.locator(".sfi-x__metric-label", {hasText: new RegExp(`^${label}$`)})});
 
-  test("Search is the box and Recent; Command is Quick actions, this page and Utilities; no Explore", async ({page, extensionId}) => {
+  test("Search is the box and Recent; Command is Quick actions and this page; no Explore, no Utilities", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     const sections = () => popup.locator(".sfi-home > section[aria-label]").evaluateAll(list => list.map(section => section.getAttribute("aria-label")));
     await expect(search(popup)).toHaveAttribute("placeholder", "Search for data or metadata");
@@ -1181,24 +1206,27 @@ test.describe("Popup navigation", () => {
 
     await tab(popup, "Command").click();
     await expect(search(popup)).toHaveCount(0);
-    expect(await sections()).toEqual(["Quick actions", "Utilities"]);
+    expect(await sections()).toEqual(["Quick actions"]);
+    await expect(popup.getByText("Utilities")).toHaveCount(0);
     const tiles = region(popup, "Quick actions").locator(".sfi-tile-action__label");
     await expect(tiles).toHaveText(["Inspect record", "Download metadata", "Logs Viewer",
       "Flow intelligence", "Unused metadata", "Data export"]);
     await expect(popup.locator(".sfi-explore-card")).toHaveCount(0);
     for (const heading of ["Data & Metadata", "Platform Tools", "Management"]) await expect(popup.getByText(heading, {exact: true})).toHaveCount(0);
 
-    // Utilities: folded away, every legacy tool one click inside, with its old shortcut.
-    const utilities = region(popup, "Utilities");
-    await expect(utilities.getByRole("link")).toHaveCount(0);
-    await utilities.getByRole("button", {name: /^Utilities/}).click();
-    await expect(utilities.getByRole("link", {name: /Data Export/})).toHaveAttribute("href", `data-export.html?host=${mockHost}`);
+    // The tools: found by name in Search, with their key.
+    await tab(popup, "Search").click();
+    const tool = popup.locator(".sfi-group", {has: popup.locator(".sfi-group__title", {hasText: "Tools"})});
+    await search(popup).fill("data export");
+    await expect(tool.getByRole("link", {name: /Data Export/})).toHaveAttribute("href", `data-export.html?host=${mockHost}`);
+    await expect(tool).toContainText("key E");
     for (const [name, href] of [["Data Import", "data-import.html"], ["Logs Viewer", "debug-log.html"], ["Field Creator", "field-creator.html"],
       ["Download Metadata", "metadata-retrieve.html"], ["Dependencies Explorer", "dependencies-explorer.html"], ["REST Explorer", "rest-explore.html"],
       ["Event Monitor", "event-monitor.html"], ["Org Limits", "limits.html"], ["Options", "options.html"]]) {
-      await expect(utilities.getByRole("link", {name: new RegExp(name)})).toHaveAttribute("href", new RegExp(`^${href.replace(".", "\\.")}\\?host=`));
+      await search(popup).fill(name);
+      await expect(tool.getByRole("link", {name: new RegExp(name)}).first()).toHaveAttribute("href", new RegExp(`^${href.replace(".", "\\.")}\\?host=`));
     }
-    await expect(utilities.getByRole("link", {name: /Data Export/}).locator("kbd")).toHaveText("E");
+    await search(popup).fill("");
     // Only My profile reads Salesforce to draw the popup.
     expect(queries.some(query => /SetupAuditTrail|MetadataComponentDependency|ObjectPermissions/.test(query))).toBe(false);
     expect(errors).toEqual([]);

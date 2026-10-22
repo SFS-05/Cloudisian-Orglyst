@@ -34,6 +34,48 @@ if (document.querySelector("body.sfdcBody, body.ApexCSIPage, #auraLoadingBox, #s
   }
 }
 
+/** The launcher's two colors for each Orglyst theme (brand, accent), as in shared/themes.js. */
+const LAUNCHER_THEMES = Object.freeze({
+  "ocean": ["#1f7ca8", "#42a7d8"],
+  "midnight": ["#1b2638", "#3d5a85"],
+  "aurora": ["#6d5dfc", "#22b8e8"],
+  "evergreen": ["#0b7a55", "#2fb985"],
+  "sunset": ["#d9480f", "#f59f00"],
+  "graphite": ["#2b313b", "#5b6676"],
+  "cloud-neutral": ["#0b5cab", "#3b8be0"],
+  "high-contrast": ["#111111", "#3a3a3a"]
+});
+const LAUNCHER_IS_MAC = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
+
+function svgElement(tag, attributes = {}) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  return element;
+}
+
+/**
+ * What the launcher shows: the Orglyst mark (Cloudisian's cloud and its C), a label with the
+ * shortcut that slides out on hover, and the chevron that closes the open panel. Built with DOM
+ * calls only: Salesforce pages do not allow HTML strings.
+ */
+function launcherContent() {
+  const fragment = document.createDocumentFragment();
+  const mark = svgElement("svg", {"class": "insext-btn__mark", "viewBox": "0 0 48 40", "aria-hidden": "true", "focusable": "false"});
+  mark.appendChild(svgElement("path", {"class": "insext-btn__cloud", "d": "M13 35h22a8.5 8.5 0 0 0 1.4-16.9A11.5 11.5 0 0 0 14.6 15.3 9.9 9.9 0 0 0 13 35Z"}));
+  mark.appendChild(svgElement("path", {"class": "insext-btn__c", "d": "M30.2 21.6a6.4 6.4 0 1 0 0 8.3"}));
+  const label = document.createElement("span");
+  label.className = "insext-btn__label";
+  label.textContent = "Orglyst";
+  const key = document.createElement("kbd");
+  key.className = "insext-btn__key";
+  key.textContent = LAUNCHER_IS_MAC ? "⌃⌥I" : "Alt+I";
+  label.appendChild(key);
+  const chevron = svgElement("svg", {"class": "insext-btn__chevron", "viewBox": "0 0 24 24", "aria-hidden": "true", "focusable": "false"});
+  chevron.appendChild(svgElement("path", {"d": "M10 7l5 5-5 5"}));
+  fragment.append(mark, label, chevron);
+  return fragment;
+}
+
 function initButton(sfHost, inInspector) {
   let rootEl = document.createElement("div");
   rootEl.id = "insext";
@@ -42,10 +84,29 @@ function initButton(sfHost, inInspector) {
   btn.type = "button";
   btn.className = "insext-btn";
   btn.accessKey = "i";
-  btn.title = "Open Orglyst (Alt+I / Shift+Alt+I)";
+  btn.title = `Open Orglyst (${LAUNCHER_IS_MAC ? "Ctrl+Option+I" : "Alt+I"})`;
+  btn.setAttribute("aria-label", "Open Orglyst");
+  btn.setAttribute("aria-expanded", "false");
+  btn.appendChild(launcherContent());
   rootEl.appendChild(btn);
   loadPopup(sfHost);
   document.body.appendChild(rootEl);
+
+  /** The launcher in the chosen theme's colors (and Dark), from the panel's saved appearance. */
+  function applyLauncherTheme(appearance) {
+    let value = appearance;
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value);
+      } catch {
+        value = null;
+      }
+    }
+    const [brand, accent] = LAUNCHER_THEMES[value?.theme] || LAUNCHER_THEMES.ocean;
+    rootEl.style.setProperty("--insext-a", brand);
+    rootEl.style.setProperty("--insext-b", accent);
+    rootEl.dataset.mode = value?.mode === "dark" ? "dark" : "light";
+  }
 
 
   // Calulates default position, left to right for horizontal, and adds boundaries to keep it on screen
@@ -54,26 +115,23 @@ function initButton(sfHost, inInspector) {
     const isVertical = o === "vertical";
     pos = pos ? Math.min(95, pos) + "%" : "122px";
     const [posStyle, oStyle] = isVertical ? ["top", "right"] : ["left", "bottom"];
-    const imgSrc = isVertical
-      ? "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M14 7l-5 5 5 5' stroke='%230176d3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
-      : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M7 10l5 5 5-5' stroke='%230176d3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
     let btnClasses = [];
     btnClasses.push(`insext-btn-${o}`);
     if (dynamicHeight === "true") {
       btnClasses.push("insext-btn-dynamic-height");
     }
-    return {pos, posStyle, oStyle, imgSrc, btnClasses};
+    return {pos, posStyle, oStyle, btnClasses};
   }
 
+  /** Places the launcher (edge and position from Options) and shows it, in the chosen theme. */
   function setRootCSSProperties(rootElement, buttonElement) {
     const p = calcPopup(iFrameLocalStorage);
-    let img = document.createElement("img");
-    img.role = "presentation";
-    img.src = p.imgSrc;
     rootElement.style[p.posStyle] = p.pos;
     rootElement.style[p.oStyle] = 0;
+    buttonElement.classList.remove("insext-btn-vertical", "insext-btn-horizontal", "insext-btn-dynamic-height");
     p.btnClasses.forEach(item => buttonElement.classList.add(item));
-    buttonElement.appendChild(img);
+    applyLauncherTheme(iFrameLocalStorage.orglystAppearance);
+    rootElement.classList.add("insext-ready");
   }
 
   function observeElement(selector, callback) {
@@ -257,6 +315,12 @@ function initButton(sfHost, inInspector) {
         }, "*");
       }
 
+      // A new theme or Light / Dark chosen in the panel: the launcher follows. Not an open or close.
+      if (e.data.insextAppearance) {
+        applyLauncherTheme(e.data.insextAppearance);
+        return;
+      }
+
       // The popup's load messages say nothing about open or closed: a click on the button
       // before the popup finished loading must not be undone by them.
       if (!e.data.insextInitRequest && !e.data.insextLoaded) {
@@ -333,12 +397,18 @@ function initButton(sfHost, inInspector) {
     function openPopup() {
       sendPageDetails();
       rootEl.classList.add("insext-active");
+      btn.setAttribute("aria-expanded", "true");
+      btn.setAttribute("aria-label", "Close Orglyst");
+      btn.title = "Close Orglyst";
       // These event listeners are only enabled when the popup is active to avoid interfering with Salesforce when not using the inspector
       addEventListener("click", outsidePopupClick);
       popupEl.focus();
     }
     function closePopup() {
       rootEl.classList.remove("insext-active");
+      btn.setAttribute("aria-expanded", "false");
+      btn.setAttribute("aria-label", "Open Orglyst");
+      btn.title = `Open Orglyst (${LAUNCHER_IS_MAC ? "Ctrl+Option+I" : "Alt+I"})`;
       removeEventListener("click", outsidePopupClick);
       popupEl.blur();
     }

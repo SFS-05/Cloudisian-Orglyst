@@ -655,10 +655,11 @@ describe("salesforce capability layer", () => {
     const sfConn = createFakeSfConn({toolingHandler(soql) {
       queries.push(soql);
       if (/FROM CustomField\b/.test(soql)) {
-        return {records: [{Id: "00N000000000001", DeveloperName: "Legacy__c", TableEnumOrId: objectId}], done: true};
+        // Salesforce's Tooling DeveloperName has no __c (Legacy for Legacy__c).
+        return {records: [{Id: "00N000000000001", DeveloperName: "Legacy", TableEnumOrId: objectId}], done: true};
       }
       if (/FROM CustomObject\b/.test(soql)) {
-        return {records: [{Id: objectId, DeveloperName: "Invoice__c", NamespacePrefix: null}], done: true};
+        return {records: [{Id: objectId, DeveloperName: "Invoice", NamespacePrefix: null}], done: true};
       }
       if (/FROM ApexClass\b/.test(soql)) return {records: [{Id: "01p000000000001", Name: "LegacyClass"}], done: true};
       if (/FROM ApexTrigger\b/.test(soql)) return {records: [{Id: "01q000000000001", Name: "LegacyTrigger"}], done: true};
@@ -679,7 +680,9 @@ describe("salesforce capability layer", () => {
       layer.listMetadataDependencies({componentTypes: ["CustomField", "Flow"]})
     ]);
 
-    assert.equal(objects.records[0].DeveloperName, "Invoice__c");
+    // The real API names: the suffix (and a namespace) added to DeveloperName.
+    assert.equal(objects.records[0].QualifiedApiName, "Invoice__c");
+    assert.equal(fields.records[0].QualifiedApiName, "Legacy__c");
     assert.equal(fields.records[0].EntityDefinition.QualifiedApiName, "Invoice__c");
     assert.equal(classes.records[0].Name, "LegacyClass");
     assert.equal(triggers.records[0].Name, "LegacyTrigger");
@@ -689,6 +692,24 @@ describe("salesforce capability layer", () => {
     assert.ok(queries.every(query => !/\bBody\b|\bMetadata\b/.test(query)));
     assert.match(queries.find(query => /MetadataComponentDependency/.test(query)),
       /MetadataComponentType IN \('CustomField', 'Flow'\)/);
+  });
+
+  test("custom object API names take their suffix from the org's object list; fields get __c and their namespace", async () => {
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      if (/FROM CustomObject\b/.test(soql)) {
+        return {records: [{Id: "01I000000000001", DeveloperName: "Rate", NamespacePrefix: null},
+          {Id: "01I000000000002", DeveloperName: "Order_Event", NamespacePrefix: "acme"},
+          {Id: "01I000000000003", DeveloperName: "Invoice", NamespacePrefix: null}],
+        done: true};
+      }
+      return {records: [], done: true};
+    }});
+    const rest = sfConn.rest.bind(sfConn);
+    sfConn.rest = async (url, options = {}) => (/\/sobjects\/?$/.test(url)
+      ? {sobjects: [{name: "Rate__mdt"}, {name: "acme__Order_Event__e"}, {name: "Account"}]} : rest(url, options));
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const objects = await layer.listCustomObjects();
+    assert.deepEqual(objects.records.map(record => record.QualifiedApiName), ["Rate__mdt", "acme__Order_Event__e", "Invoice__c"]);
   });
 
   test("Likely Unused deep detail lazily retrieves only the selected component", async () => {
