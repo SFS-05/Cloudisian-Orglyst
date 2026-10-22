@@ -35,10 +35,11 @@ function resultSearchText(result) {
     result.classification, result.confidence].join(" "));
 }
 
-function dependenciesLink(candidate) {
-  const args = new URLSearchParams({host: sfHost || "", metadataType: candidate.component.type});
-  if (candidate.component.id) args.set("metadataItemId", candidate.component.id);
-  return `dependencies-explorer.html?${args}`;
+function impactAnalysisLink(candidate) {
+  const component = candidate.component;
+  const args = new URLSearchParams({host: sfHost || "", type: component.type,
+    q: component.apiName || component.qualifiedName || component.id || ""});
+  return `impact-analysis.html?${args}`;
 }
 
 class App extends React.Component {
@@ -238,11 +239,15 @@ class App extends React.Component {
 
   renderProgress() {
     const progress = this.state.progress;
-    if (!progress) return null;
-    const percent = progress.total ? Math.min(100, Math.round(progress.completed / progress.total * 100)) : 0;
+    const {loading, deepLoading} = this.state;
+    if (!progress && !loading && !deepLoading) return null;
+    const percent = progress?.total ? Math.min(100, Math.round(progress.completed / progress.total * 100)) : 0;
     return h("div", {className: "likely-unused__progress", role: "status", "aria-live": "polite"},
-      `${progress.stage === "inventory" ? "Loading metadata inventories" : progress.stage === "deep" ? "Deep analysis" : progress.stage === "persist" ? "Saving local analysis" : "Analyzing"}: ${progress.completed} / ${progress.total}${progress.candidates != null ? ` · ${progress.candidates} components discovered` : ""}`,
-      h("div", {className: "likely-unused__progress-track"}, h("div", {className: "likely-unused__progress-bar", style: {width: `${percent}%`}}))
+      h(Spinner, {size: "x-small", type: "brand", text: "Loading metadata analysis", className: "slds-spinner_inline"}),
+      h("span", null, progress
+        ? `${progress.stage === "inventory" ? "Loading metadata inventories" : progress.stage === "deep" ? "Deep analysis" : progress.stage === "persist" ? "Saving local analysis" : "Analyzing"}: ${progress.completed} / ${progress.total}${progress.candidates != null ? ` · ${progress.candidates} components discovered` : ""}`
+        : (deepLoading ? "Analyzing selected metadata..." : "Loading metadata...")),
+      progress ? h("div", {className: "likely-unused__progress-track"}, h("div", {className: "likely-unused__progress-bar", style: {width: `${percent}%`}})) : null
     );
   }
 
@@ -302,7 +307,7 @@ class App extends React.Component {
               onClick: () => this.selectSearchSuggestion(result)},
             h("strong", null, component.label || component.apiName),
             h("span", null, `${component.qualifiedName || component.apiName} · ${displayType(component.type)}`));
-          }) : h("div", {className: "likely-unused__suggestion-empty"}, "No matching metadata")) : null),
+          }) : h("div", {className: "likely-unused__suggestion-empty"}, "Not Found")) : null),
         h("button", {type: "submit", className: "likely-unused__icon-button", title: "Find metadata", "aria-label": "Find metadata"},
           h("svg", {className: "slds-icon slds-icon_x-small", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#search"}))),
         h("button", {type: "button", className: "likely-unused__icon-button", title: "Refresh data", "aria-label": "Refresh data", disabled: this.state.loading, onClick: () => this.runScan(true)},
@@ -354,8 +359,11 @@ class App extends React.Component {
         h("span", {className: "likely-unused__result-meta"},
           h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification),
           h("small", null, `${displayType(result.confidence)} confidence`)));
-      }) : h("div", {className: "likely-unused__empty"}, this.state.classification === UNUSED_VIEW && !this.state.search
-        ? "No component is without evidence of use in this scan. Choose “All analyzed” to see every component." : "No candidates match the current filters.")),
+      }) : h("div", {className: "likely-unused__empty"}, this.state.search.trim()
+        ? "Not Found"
+        : this.state.classification === UNUSED_VIEW
+          ? "No component is without evidence of use in this scan. Choose “All analyzed” to see every component."
+          : "No candidates match the current filters.")),
       filtered.length > visible.length ? h("div", {className: "likely-unused__footer-note"},
         h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.setState({shown: this.state.shown + PAGE_SIZE})}, `Show more (${filtered.length - visible.length} remaining)`)) : null
     );
@@ -395,7 +403,7 @@ class App extends React.Component {
         h("div", {className: "likely-unused__impact-heading"},
           h("h3", null, "Impact"),
           h("a", {className: "slds-button slds-button_neutral likely-unused__impact-action",
-            href: dependenciesLink(candidate), target: "_blank", rel: "noopener noreferrer"},
+            href: impactAnalysisLink(candidate), target: "_blank", rel: "noopener noreferrer"},
           h("svg", {className: "slds-button__icon slds-button__icon_left", "aria-hidden": "true"},
             h("use", {xlinkHref: "symbols.svg#link"})),
           "Analyze Impact")),
@@ -405,7 +413,9 @@ class App extends React.Component {
         ].map(([label, count]) => h("div", {className: "likely-unused__impact-metric", key: label},
           h("span", null, label), h("strong", null, count)))),
         this.state.deepLoading
-          ? h("p", {className: "likely-unused__impact-note", role: "status"}, "Updating analysis...")
+          ? h("p", {className: "likely-unused__impact-note likely-unused__busy", role: "status"},
+            h(Spinner, {size: "x-small", type: "brand", text: "Updating impact analysis", className: "slds-spinner_inline"}),
+            "Updating analysis...")
           : result.impact.incomplete
             ? h("p", {className: "likely-unused__impact-note"}, "Some static, runtime, or external sources are unavailable.")
             : null),

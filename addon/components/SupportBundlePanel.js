@@ -5,6 +5,7 @@ import {SUPPORT_BUNDLE_TRAIL_KEY, SUPPORT_BUNDLE_TRACKING_KEY, SUPPORT_BUNDLE_VE
   finalSafetyScan, formatSupportBundleMarkdown, isSalesforcePageUrl, maskSalesforceId, saveSupportBundleSettings,
   supportBundleSettings, supportPageContext} from "../shared/support-bundle.js";
 import {orgEnvironment} from "../shared/org-environment.js";
+import {buildSupportPdf, filterSupportBundleSections, supportBundleCsv} from "../shared/support-bundle-export.js";
 import {Icon} from "./PopupIcons.js";
 
 const h = React.createElement;
@@ -111,7 +112,8 @@ export default class SupportBundlePanel extends React.PureComponent {
       message: null,
       trailCount: 0,
       notesOpen: false,
-      previewOpen: false};
+      previewOpen: false,
+      downloadOpen: false};
   }
   componentDidMount() {
     this.refreshTrail();
@@ -166,9 +168,7 @@ export default class SupportBundlePanel extends React.PureComponent {
     return {...this.state.bundle, sections};
   }
   exportBundle() {
-    const bundle = this.currentBundle();
-    bundle.sections = Object.fromEntries(Object.entries(bundle.sections).filter(([, item]) => item.included));
-    return bundle;
+    return filterSupportBundleSections(this.currentBundle(), this.state.includes);
   }
   reportMarkdown() {
     return finalSafetyScan(formatSupportBundleMarkdown(this.exportBundle()));
@@ -177,11 +177,26 @@ export default class SupportBundlePanel extends React.PureComponent {
     const text = this.reportMarkdown();
     try { await navigator.clipboard.writeText(text); this.setState({message: "Report copied."}); } catch { this.setState({message: "Clipboard access failed. Open Preview to select and copy the report."}); }
   }
+  downloadFile(content, type, extension) {
+    const url = URL.createObjectURL(new Blob([content], {type}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `orglyst-support-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.setState({message: `${extension.toUpperCase()} downloaded.`, downloadOpen: false});
+  }
   downloadJson() {
-    const text = finalSafetyScan(this.exportBundle());
-    const url = URL.createObjectURL(new Blob([text], {type: "application/json"}));
-    const link = document.createElement("a"); link.href = url; link.download = `orglyst-support-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-    link.click(); URL.revokeObjectURL(url); this.setState({message: "JSON downloaded."});
+    this.downloadFile(finalSafetyScan(this.exportBundle()), "application/json;charset=utf-8", "json");
+  }
+  downloadCsv() {
+    this.downloadFile(supportBundleCsv(this.exportBundle(), finalSafetyScan), "text/csv;charset=utf-8", "csv");
+  }
+  downloadPdf() {
+    const markdown = this.reportMarkdown();
+    this.downloadFile(buildSupportPdf(markdown), "application/pdf", "pdf");
   }
   clearTrail() {
     const store = storageSession();
@@ -221,15 +236,32 @@ export default class SupportBundlePanel extends React.PureComponent {
           () => this.setState({includes: {...includes, [key]: includes[key] === false}})))),
       h("div", {className: "sfi-support__actions"},
         preview ? h("div", {className: "sfi-support__report-actions"},
-          h("button", {type: "button", className: "sfi-icon-button", onClick: () => this.generate(), disabled: loading,
-            "aria-label": "Refresh report", title: "Refresh report"}, h(Icon, {name: "refresh", size: 14})),
+          h("button", {type: "button",
+            className: "sfi-icon-button",
+            onClick: () => this.generate(),
+            disabled: loading,
+            "aria-label": "Refresh report",
+            title: "Refresh report"}, h(Icon, {name: "refresh", size: 14})),
           h("button", {type: "button", className: "sfi-open", onClick: () => this.copyMarkdown(), disabled: loading}, "Copy"),
           h("button", {type: "button", className: "sfi-open", onClick: () => this.setState({previewOpen: true}), disabled: loading}, "Preview"),
-          h("button", {type: "button", className: "sfi-open", onClick: () => this.downloadJson(), disabled: loading}, "Download"))
+          h("div", {className: "sfi-support__download-menu"},
+            h("button", {type: "button",
+              className: "sfi-open",
+              onClick: () => this.setState({downloadOpen: !this.state.downloadOpen}),
+              disabled: loading,
+              "aria-haspopup": "menu",
+              "aria-expanded": this.state.downloadOpen}, "Download"),
+            this.state.downloadOpen ? h("div", {className: "sfi-support__download-options", role: "menu", "aria-label": "Download report as"},
+              h("button", {type: "button", role: "menuitem", onClick: () => this.downloadCsv()}, "CSV"),
+              h("button", {type: "button", role: "menuitem", onClick: () => this.downloadPdf()}, "PDF"),
+              h("button", {type: "button", role: "menuitem", onClick: () => this.downloadJson()}, "JSON")) : null))
         : h("button", {type: "button", className: "sfi-open sfi-support__primary", onClick: () => this.generate(), disabled: loading},
           loading ? "Creating report…" : "Create report")),
       previewOpen && preview ? h("div", {className: "sfi-notepad-backdrop", onClick: () => this.setState({previewOpen: false})},
-        h("section", {className: "sfi-notepad sfi-report-preview", role: "dialog", "aria-modal": "true", "aria-labelledby": "sfi-report-preview-title",
+        h("section", {className: "sfi-notepad sfi-report-preview",
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-labelledby": "sfi-report-preview-title",
           onClick: event => event.stopPropagation()},
         h("div", {className: "sfi-notepad__head"}, h("h3", {id: "sfi-report-preview-title"}, "Report preview"),
           h("button", {type: "button", className: "sfi-open", onClick: () => this.setState({previewOpen: false})}, "Close")),

@@ -2228,6 +2228,10 @@ a:hover:has(.sfir-copy-userid-icon:hover) {
 .sfi-support-check { display: flex; gap: .3rem; align-items: center; font-size: .65rem; }
 .sfi-support__actions { justify-content: flex-end; margin: .55rem 0 0; padding-top: .5rem; border-top: 1px solid var(--sfi-line); }
 .sfi-support__report-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem; }
+.sfi-support__download-menu { position: relative; }
+.sfi-support__download-options { position: absolute; z-index: 10001; top: calc(100% + .25rem); right: 0; display: grid; min-width: 7rem; padding: .2rem; border: 1px solid var(--sfi-line); border-radius: 7px; background: var(--sfi-surface); box-shadow: 0 5px 16px rgb(0 0 0 / 20%); }
+.sfi-support__download-options button { padding: .4rem .55rem; border: 0; border-radius: 4px; color: var(--sfi-text); background: transparent; text-align: left; font: inherit; font-size: .7rem; cursor: pointer; }
+.sfi-support__download-options button:hover, .sfi-support__download-options button:focus-visible { outline: none; color: var(--sfir-brand-40); background: var(--sfir-brand-95); }
 .sfi-support__downloads { display: flex; flex-wrap: wrap; gap: .35rem; }
 .sfi-report-preview { width: min(760px, calc(100vw - 1rem)); }
 .sfi-report-preview pre { max-height: calc(92vh - 5rem); overflow: auto; margin: 0; padding: .6rem; border: 1px solid var(--sfi-line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: .68rem/1.45 Consolas, "Courier New", monospace; }

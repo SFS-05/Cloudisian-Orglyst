@@ -1,6 +1,7 @@
 import {describe, test} from "node:test";
 import assert from "node:assert/strict";
-import {appendSupportBreadcrumb, isSalesforcePageUrl, maskSalesforceId, safetyScanSupportText, supportPageContext, sanitizeSupportUrl} from "../../addon/shared/support-bundle.js";
+import {appendSupportBreadcrumb, finalSafetyScan, isSalesforcePageUrl, maskSalesforceId, safetyScanSupportText, supportPageContext, sanitizeSupportUrl} from "../../addon/shared/support-bundle.js";
+import {buildSupportPdf, filterSupportBundleSections, supportBundleCsv} from "../../addon/shared/support-bundle-export.js";
 
 describe("Support Bundle privacy helpers", () => {
   test("URL sanitizer keeps host and path and drops query/hash by default", () => {
@@ -30,5 +31,56 @@ describe("Support Bundle privacy helpers", () => {
     assert.equal(events.length, 20);
     assert.equal(events[0].at, "5");
     assert.equal(events.at(-1).at, "24");
+  });
+});
+
+describe("Support Bundle report exports", () => {
+  const bundle = {
+    schemaVersion: "1.0",
+    generatedAt: "2026-10-22T12:00:00.000Z",
+    redactionApplied: true,
+    sections: {
+      org: {label: "Org", included: true, data: {instance: "Example Org", note: "line one, line two\nquoted \"text\""}},
+      notes: {label: "Reproduction notes", included: true, data: {steps: "=HYPERLINK(\"https://example.com\")"}}
+    }
+  };
+
+  test("include filters apply to exports without mutating the collected report", () => {
+    const selected = filterSupportBundleSections(bundle, {org: true, notes: false});
+    assert.deepEqual(Object.keys(selected.sections), ["org"]);
+    assert.deepEqual(Object.keys(bundle.sections), ["org", "notes"]);
+    assert.equal(selected.sections.org.included, true);
+  });
+
+  test("CSV quotes commas, line breaks and quotes, and neutralizes spreadsheet formulas", () => {
+    const csv = supportBundleCsv(filterSupportBundleSections(bundle, {org: true, notes: true}));
+    assert.ok(csv.startsWith("\uFEFF\"Section\",\"Field\",\"Value\""));
+    assert.ok(csv.includes('"line one, line two\nquoted ""text"""'));
+    assert.ok(csv.includes("'=HYPERLINK"));
+  });
+
+  test("JSON remains parseable and honors the same section selection", () => {
+    const json = finalSafetyScan(filterSupportBundleSections(bundle, {org: false, notes: true}));
+    const parsed = JSON.parse(json);
+    assert.deepEqual(Object.keys(parsed.sections), ["notes"]);
+    assert.equal(parsed.sections.notes.included, true);
+  });
+
+  test("PDF output has a valid cross-reference pointer and only renders included sections", () => {
+    const selected = filterSupportBundleSections(bundle, {org: true, notes: false});
+    const markdown = `# Orglyst Support Bundle\n\n## ${selected.sections.org.label}\n\n- instance: ${selected.sections.org.data.instance}`;
+    const pdf = buildSupportPdf(markdown);
+    assert.ok(pdf.startsWith("%PDF-1.4\n"));
+    assert.ok(pdf.includes("Orglyst Support Bundle"));
+    assert.ok(pdf.includes("Example Org"));
+    assert.ok(!pdf.includes("Reproduction notes"));
+    const xrefOffset = Number(pdf.match(/startxref\n(\d+)\n%%EOF$/)?.[1]);
+    assert.equal(pdf.slice(xrefOffset, xrefOffset + 4), "xref");
+    const xrefLines = pdf.slice(xrefOffset).split("\n");
+    const objectCount = Number(xrefLines[1].split(" ")[1]);
+    for (let id = 1; id < objectCount; id += 1) {
+      const offset = Number(xrefLines[id + 2].slice(0, 10));
+      assert.ok(pdf.startsWith(`${id} 0 obj`, offset), `xref entry ${id} points to its object`);
+    }
   });
 });

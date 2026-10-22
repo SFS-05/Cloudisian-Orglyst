@@ -19,8 +19,10 @@ body { margin: 0; color: #1f2d36; background: var(--lum-canvas); }
 .likely-unused h3 { font-size: .9rem; }
 .likely-unused p { margin: .25rem 0 0; }
 .likely-unused__muted { color: var(--lum-muted); }
-.likely-unused__progress { margin-bottom: 1rem; padding: .7rem 1.25rem; border-left: 3px solid var(--lum-blue); color: var(--lum-navy); background: #e9f5fb; }
-.likely-unused__progress-track { height: .25rem; margin-top: .45rem; overflow: hidden; border-radius: 1rem; background: #d4ebf7; }
+.likely-unused__progress { display: flex; align-items: center; gap: .65rem; margin-bottom: 1rem; padding: .7rem 1.25rem; border-left: 3px solid var(--lum-blue); color: var(--lum-navy); background: #e9f5fb; }
+.likely-unused__progress .slds-is-relative { position: relative; width: 1rem; height: 1rem; flex: 0 0 1rem; }
+.likely-unused__progress .slds-spinner_inline { position: relative; top: auto; left: auto; transform: none; }
+.likely-unused__progress-track { height: .25rem; flex: 1 0 100%; margin-top: .45rem; margin-left: 1.65rem; overflow: hidden; border-radius: 1rem; background: #d4ebf7; }
 .likely-unused__progress-bar { height: 100%; background: var(--lum-blue); transition: width .15s ease; }
 .likely-unused__loading { display: flex; min-height: 18rem; align-items: center; justify-content: center; }
 .likely-unused__loading .slds-is-relative { width: 3rem; height: 3rem; }
@@ -83,6 +85,9 @@ body { margin: 0; color: #1f2d36; background: var(--lum-canvas); }
 .likely-unused__impact-metric span { color: var(--lum-muted); font-size: .72rem; font-weight: 700; text-transform: uppercase; }
 .likely-unused__impact-metric strong { margin-top: .15rem; color: var(--lum-navy); font-size: 1.25rem; line-height: 1.2; }
 .likely-unused__impact-note { margin-top: .65rem !important; color: var(--lum-muted); font-size: .75rem; }
+.likely-unused__busy { display: flex; align-items: center; gap: .4rem; }
+.likely-unused__busy .slds-is-relative { position: relative; width: 1rem; height: 1rem; flex: 0 0 1rem; }
+.likely-unused__busy .slds-spinner_inline { position: relative; top: auto; left: auto; transform: none; }
 .likely-unused__evidence-counts { display: grid; grid-template-columns: repeat(5, minmax(5rem, 1fr)); gap: .4rem; margin-top: .5rem; }
 .likely-unused__evidence-counts div { padding: .5rem; border: 1px solid var(--lum-light-border); border-radius: .2rem; }
 .likely-unused__evidence-counts span, .likely-unused__evidence-counts strong { display: block; }

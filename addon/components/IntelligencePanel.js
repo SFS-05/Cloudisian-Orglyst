@@ -2,8 +2,8 @@
 /* eslint-disable react/prop-types -- React 15 here ships without the PropTypes package (same as other components). */
 
 /**
- * Intelligence: the four tools that explain a Salesforce org (Flow
- * Intelligence, Permission Analysis, Unused Metadata, Dependency Explorer),
+ * Intelligence: the tools that explain a Salesforce org (Flow Intelligence,
+ * Permission Analysis, Unused Metadata, Dependency Explorer, Impact Analysis),
  * each a card that opens its page. When the open Salesforce page gives a
  * subject (a flow, an object, a field, a user), Open goes straight to it and
  * the card says so. Nothing loads here: each tool loads its own evidence.
@@ -19,7 +19,8 @@ export const INTELLIGENCE_TOOLS = Object.freeze([
   ["flow-intelligence", "flow"],
   ["permission-analysis", "users"],
   ["likely-unused", "target"],
-  ["dependencies-explorer", "link"]
+  ["dependencies-explorer", "link"],
+  ["impact", "target"]
 ]);
 
 /** Where a tool opens for the open page's subject, with a short label for the card; null without a subject. */
@@ -43,6 +44,13 @@ export function subjectLinkFor(featureId, context, host) {
         : ((kind === PAGE_KINDS.RECORD || kind === PAGE_KINDS.OBJECT) && objectApiName ? {type: "CustomObject", q: objectApiName} : null));
       return component ? {label: `Dependencies of ${component.name || component.q}`,
         href: extensionLink("metadata-360", {type: component.type, q: component.q, tab: "Dependencies"}, host)} : null;
+    }
+    case "impact": {
+      const component = kind === PAGE_KINDS.FIELD && qualifiedField ? {type: "CustomField", q: qualifiedField}
+        : (kind === PAGE_KINDS.FLOW && context.flowDefinitionId ? {type: "Flow", q: context.flowDefinitionId}
+        : ((kind === PAGE_KINDS.RECORD || kind === PAGE_KINDS.OBJECT) && objectApiName ? {type: "CustomObject", q: objectApiName} : null));
+      return component ? {label: `Impact of changing ${component.q}`,
+        href: extensionLink("impact-analysis", component, host)} : null;
     }
     default:
       return null;
