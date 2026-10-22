@@ -411,6 +411,35 @@ class App extends React.Component {
     const unavailable = Object.entries(this.state.sourceStates).filter(([, state]) => state.state === "unavailable");
     const recentMatches = this.state.recentSubjects.filter(item =>
       `${item.label} ${item.apiName} ${typeLabel(item.type)}`.toLowerCase().includes(this.state.query.trim().toLowerCase()));
+    const recentSuggestions = this.state.searchFocused && !this.state.query.trim() && recentMatches.length
+      ? h("div", {id: "ia-search-suggestions", className: "ia-results ia-recent", role: "listbox", "aria-label": "Recently selected subjects"},
+        h("div", {className: "ia-recent__label"}, "Recently selected"),
+        recentMatches.map(item => {
+          const label = item.label || item.apiName;
+          const subtitle = [typeLabel(item.type)];
+          if (item.apiName && item.apiName !== label) subtitle.push(item.apiName);
+          return h("button", {key: item.key,
+            type: "button", role: "option", className: "ia-result",
+            onClick: () => this.choose({component: item})},
+          h("strong", null, label),
+          h("small", null, subtitle.join(" · ")));
+        }))
+      : null;
+    const resultSuggestions = this.state.results.length
+      ? h("div", {id: "ia-search-suggestions", className: "ia-results", role: "listbox", "aria-label": "Component search results"},
+        this.state.results.map(item => {
+          const component = item.component;
+          const label = component.label || component.apiName;
+          const subtitle = [typeLabel(component.type)];
+          if (component.apiName && component.apiName !== label) subtitle.push(component.apiName);
+          if (item.status) subtitle.push(item.status);
+          return h("button", {key: component.key,
+            type: "button", role: "option", className: "ia-result",
+            onClick: () => this.choose(item)},
+          h("strong", null, label),
+          h("small", null, subtitle.join(" · ")));
+        }))
+      : null;
     return h("section", {className: "ia-card ia-search"},
         h("div", {className: "ia-search__grid"},
           h("div", {className: "ia-field"}, h("label", {htmlFor: "ia-type"}, "Component type"),
@@ -430,7 +459,7 @@ class App extends React.Component {
             h("input", {id: "ia-query",
               type: "search",
               maxLength: 255,
-              placeholder: "For example: Account.Industry, Account, MyFlow",
+              placeholder: "Search metadata...",
               value: this.state.query,
               "aria-autocomplete": "list",
               "aria-controls": "ia-search-suggestions",
@@ -451,17 +480,10 @@ class App extends React.Component {
               className: "slds-button slds-button_brand",
               disabled: !this.state.service || this.state.query.trim().length < 2 || this.state.searching,
               onClick: () => this.search(false)},
-            this.state.searching ? h(Spinner, {size: "x-small", type: "brand", text: "Searching Salesforce", className: "slds-spinner_inline"}) : null,
-            this.state.searching ? "Searching..." : "Search Salesforce"))),
-      this.state.searchFocused && !this.state.query.trim() && recentMatches.length ? h("div", {id: "ia-search-suggestions", className: "ia-results ia-recent", role: "listbox", "aria-label": "Recently selected subjects"},
-        h("div", {className: "ia-recent__label"}, "Recently selected"),
-        recentMatches.map(item => h("button", {key: item.key,
-          type: "button", role: "option", className: "ia-result",
-          onClick: () => this.choose({component: item})},
-        h("strong", null, item.label),
-        h("small", null, `${typeLabel(item.type)} · ${item.apiName}`)))) : null,
+            "Search"))),
+      recentSuggestions,
       this.state.searching && this.state.query.trim().length >= 2
-        ? h("div", {id: "ia-search-suggestions", className: "ia-results ia-searching ia-busy", role: "status"},
+        ? h("div", {id: "ia-search-suggestions", className: "ia-searching ia-busy", role: "status"},
           h(Spinner, {size: "x-small", type: "brand", text: "Searching Salesforce", className: "slds-spinner_inline"}),
           h("span", null, "Searching Salesforce...")) : null,
       unavailable.length ? h("div", {className: "ia-notice", role: "status"},
@@ -469,26 +491,21 @@ class App extends React.Component {
       this.state.searchError ? h("div", {className: "ia-notice ia-notice--error", role: "alert"},
         h("strong", null, "Search unavailable. "),
         this.state.searchError.message || "Salesforce could not search the selected source.") : null,
-      this.state.results.length ? h("div", {id: "ia-search-suggestions", className: "ia-results", role: "listbox", "aria-label": "Component search results"},
-        this.state.results.map(item => h("button", {key: item.component.key,
-          type: "button",
-          role: "option",
-          className: "ia-result",
-          onClick: () => this.choose(item)},
-        h("strong", null, item.component.label || item.component.apiName),
-        h("small", null, `${typeLabel(item.component.type)} · ${item.component.apiName} · ${item.status}`)))) : null,
+      resultSuggestions,
       this.state.searchComplete && !this.state.results.length && !this.state.searchError
         ? h("div", {className: "ia-not-found", role: "status"}, "Not Found") : null);
   }
 
   renderSubject() {
     const {subject, subjectLabel, analysis, analyzing} = this.state;
+    const subjectUrl = setupUrl(subject);
     return h("section", {className: "ia-card ia-subject"},
       h("div", {className: "ia-subject__head"},
         h("div", {className: "ia-subject__identity"},
           h("h2", null, subjectLabel || subject.apiName),
-          h("p", {className: "ia-subject__api"}, `${typeLabel(subject.type)} · ${subject.apiName}`)),
+          h("p", {className: "ia-subject__api"}, typeLabel(subject.type))),
         h("div", {className: "ia-subject__actions"},
+          subjectUrl ? h("a", {className: "slds-button slds-button_neutral", href: subjectUrl, target: "_blank", rel: "noopener noreferrer"}, "Open in Salesforce") : null,
           h("button", {type: "button", className: "slds-button slds-button_neutral",
             disabled: analyzing, onClick: () => this.analyze(true)},
           analyzing ? h(Spinner, {size: "x-small", type: "brand", text: "Scanning dependencies", className: "slds-spinner_inline"}) : null,
@@ -542,8 +559,7 @@ class App extends React.Component {
     }
     if (!nodes.length) {
       return h("div", {className: "ia-empty"},
-        h("h3", null, direction === "usedBy" ? "No dependencies found" : "No required dependencies found"),
-        h("p", null, "Salesforce's dependency index returned no dependencies for this direction."));
+        h("h3", null, direction === "usedBy" ? "No dependencies found" : "No required dependencies found"));
     }
     const byType = new Map();
     for (const node of nodes) {

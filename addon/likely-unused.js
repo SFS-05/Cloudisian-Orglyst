@@ -296,6 +296,8 @@ class App extends React.Component {
             "aria-label": "Metadata suggestions"},
           suggestions.length ? suggestions.map((result, index) => {
             const component = result.candidate.component;
+            const label = component.label || component.apiName || component.qualifiedName;
+            const apiName = component.apiName || component.qualifiedName;
             return h("button", {type: "button",
               id: `likely-unused-search-option-${index}`,
               key: result.componentKey,
@@ -305,8 +307,8 @@ class App extends React.Component {
               onMouseDown: event => event.preventDefault(),
               onMouseEnter: () => this.setState({searchActiveIndex: index}),
               onClick: () => this.selectSearchSuggestion(result)},
-            h("strong", null, component.label || component.apiName),
-            h("span", null, `${component.qualifiedName || component.apiName} · ${displayType(component.type)}`));
+            h("strong", null, label),
+            h("span", null, [apiName && apiName !== label ? apiName : null, displayType(component.type)].filter(Boolean).join(" · ")));
           }) : h("div", {className: "likely-unused__suggestion-empty"}, "Not Found")) : null),
         h("button", {type: "submit", className: "likely-unused__icon-button", title: "Find metadata", "aria-label": "Find metadata"},
           h("svg", {className: "slds-icon slds-icon_x-small", "aria-hidden": "true"}, h("use", {xlinkHref: "symbols.svg#search"}))),
@@ -345,17 +347,17 @@ class App extends React.Component {
     const filtered = this.filteredResults();
     const visible = filtered.slice(0, this.state.shown);
     return h("div", {className: "likely-unused__list"},
-      h("div", {className: "likely-unused__list-header"}, h("h2", null, "Candidates"),
-        h("p", {className: "likely-unused__muted"}, `${filtered.length} ${this.state.classification === UNUSED_VIEW ? "components with no evidence of use"
-        : "matching components"} · classifications describe evidence, not deletion safety.`)),
+      h("div", {className: "likely-unused__list-header"}, h("h2", null, "Candidates")),
       h("div", {className: "likely-unused__results"}, visible.length ? visible.map(result => {
         const component = result.candidate.component;
+        const label = component.label || component.apiName || component.qualifiedName;
+        const apiName = component.apiName || component.qualifiedName;
         return h("button", {type: "button",
           key: result.componentKey,
           className: `likely-unused__result ${this.state.selectedKey === result.componentKey ? "is-selected" : ""}`,
           onClick: () => this.selectCandidate(result)},
-        h("span", {className: "likely-unused__result-name"}, h("strong", null, component.label || component.apiName),
-          h("span", null, `${component.apiName} · ${displayType(component.type)}`)),
+        h("span", {className: "likely-unused__result-name"}, h("strong", null, label),
+          h("span", null, [apiName && apiName !== label ? apiName : null, displayType(component.type)].filter(Boolean).join(" · "))),
         h("span", {className: "likely-unused__result-meta"},
           h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification),
           h("small", null, `${displayType(result.confidence)} confidence`)));
@@ -374,31 +376,30 @@ class App extends React.Component {
     if (!result) return h("div", {className: "likely-unused__detail likely-unused__empty"}, "Select a candidate to inspect its evidence.");
     const candidate = result.candidate;
     const component = candidate.component;
-    const evidence = result.evidence.filter(item => item.sourceType !== "aggregate"
+    const label = component.label || component.apiName || component.qualifiedName;
+    const apiName = component.apiName || component.qualifiedName;
+    const availableEvidence = result.evidence.filter(item => item.sourceType !== "aggregate"
       || item.payload?.incomingReferences
       || item.payload?.available === false
       || item.payload?.definitionInspected
       || item.source?.startsWith("Salesforce inventory:"));
+    const seenSources = new Set();
+    const evidence = [];
+    availableEvidence.forEach(item => {
+      const source = String(item.source || "Unavailable").trim().toLowerCase();
+      if (item.sourceType === "aggregate" && seenSources.has(source)) return;
+      const title = evidenceTitle(item);
+      evidence.push({...item, showSource: !seenSources.has(source) && title !== item.source});
+      seenSources.add(source);
+    });
+    const confidence = displayType(result.confidence);
+    const confidenceLabel = confidence ? `${confidence[0].toUpperCase()}${confidence.slice(1)}` : "Unknown";
+    const counts = result.evidenceCounts || {};
+    const evidenceSummary = `${counts.flowReferences || 0} ${counts.flowReferences === 1 ? "flow" : "flows"}, ${counts.apexReferences || 0} Apex, ${counts.validationReferences || 0} validation ${counts.validationReferences === 1 ? "rule" : "rules"}, ${counts.layoutReferences || 0} ${counts.layoutReferences === 1 ? "layout" : "layouts"}`;
     return h("aside", {className: "likely-unused__detail", "aria-label": "Candidate details"},
       h("div", {className: "likely-unused__detail-heading"},
-        h("div", null, h("h2", null, component.label || component.apiName), h("div", {className: "likely-unused__identity"}, component.qualifiedName)),
+        h("div", null, h("h2", null, label), apiName && apiName !== label ? h("div", {className: "likely-unused__identity"}, apiName) : null),
         h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification)),
-      h("div", {className: "likely-unused__detail-grid"},
-        [["Type", displayType(component.type)], ["Confidence", displayType(result.confidence)], ["Status", candidate.status],
-          ["Object", candidate.parentObject || "Not applicable"], ["Package state", candidate.packageState]]
-          .map(([label, value]) => h("div", {className: "likely-unused__fact", key: label}, h("span", null, label), h("strong", null, value)))),
-      h("section", {className: "likely-unused__section"}, h("h3", null, "Evidence coverage"),
-        h("div", {className: "likely-unused__evidence-counts"}, [
-          ["Native dependencies", result.evidenceCounts.nativeDependencies],
-          ["Flow references", result.evidenceCounts.flowReferences],
-          ["Apex references", result.evidenceCounts.apexReferences],
-          ["Validation references", result.evidenceCounts.validationReferences],
-          ["Layout references", result.evidenceCounts.layoutReferences]
-        ].map(([label, count]) => h("div", {key: label}, h("span", null, label), h("strong", null, count))))),
-      h("section", {className: "likely-unused__section"}, h("h3", null, "Evidence"),
-        h("ul", {className: "likely-unused__evidence"}, evidence.length ? evidence.map(item => h("li", {key: item.id},
-          h("strong", null, evidenceTitle(item)),
-          h("small", null, `Source: ${item.source || "Unavailable"}`))) : h("li", null, "No positive references were detected in the evaluated sources."))),
       h("section", {className: "likely-unused__section likely-unused__impact", "aria-busy": this.state.deepLoading},
         h("div", {className: "likely-unused__impact-heading"},
           h("h3", null, "Impact"),
@@ -416,11 +417,16 @@ class App extends React.Component {
           ? h("p", {className: "likely-unused__impact-note likely-unused__busy", role: "status"},
             h(Spinner, {size: "x-small", type: "brand", text: "Updating impact analysis", className: "slds-spinner_inline"}),
             "Updating analysis...")
-          : result.impact.incomplete
-            ? h("p", {className: "likely-unused__impact-note"}, "Some static, runtime, or external sources are unavailable.")
-            : null),
+          : null),
+      h("p", {className: "likely-unused__detail-summary"}, `${displayType(component.type)} | ${confidenceLabel} confidence`),
+      h("section", {className: "likely-unused__section"}, h("h3", null, "Evidence"),
+        h("p", {className: "likely-unused__evidence-summary"}, evidenceSummary),
+        h("ul", {className: "likely-unused__evidence"}, evidence.length ? evidence.map(item => h("li", {key: item.id},
+          h("strong", {className: "likely-unused__evidence-title"}, evidenceTitle(item)),
+          item.showSource ? h("small", null, `Source: ${item.source || "Unavailable"}`) : null))
+          : h("li", null, "No positive references were detected in the evaluated sources."))),
       h("section", {className: "likely-unused__section"}, h("h3", null, "Unknown / Missing Evidence"),
-        h("ul", {className: "likely-unused__evidence"}, result.missingEvidence.map((item, index) => h("li", {key: `${item.source}:${index}`}, h("strong", null, item.source), h("small", null, item.state)))))
+        h("p", {className: "likely-unused__missing-note"}, "Not checked: runtime usage, external integrations."))
     );
   }
 

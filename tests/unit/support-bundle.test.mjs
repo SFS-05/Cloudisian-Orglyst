@@ -1,7 +1,7 @@
 import {describe, test} from "node:test";
 import assert from "node:assert/strict";
-import {appendSupportBreadcrumb, finalSafetyScan, isSalesforcePageUrl, maskSalesforceId, safetyScanSupportText, supportPageContext, sanitizeSupportUrl} from "../../addon/shared/support-bundle.js";
-import {buildSupportPdf, filterSupportBundleSections, supportBundleCsv} from "../../addon/shared/support-bundle-export.js";
+import {appendSupportBreadcrumb, finalSafetyScan, formatSupportBundleMarkdown, isSalesforcePageUrl, maskSalesforceId, safetyScanSupportText, supportBundleSettings, supportPageContext, sanitizeSupportUrl} from "../../addon/shared/support-bundle.js";
+import {buildSupportPdf, filterSupportBundleSections, supportBundleCsv, supportBundleJson, supportBundleRedactionState} from "../../addon/shared/support-bundle-export.js";
 
 describe("Support Bundle privacy helpers", () => {
   test("URL sanitizer keeps host and path and drops query/hash by default", () => {
@@ -32,6 +32,10 @@ describe("Support Bundle privacy helpers", () => {
     assert.equal(events[0].at, "5");
     assert.equal(events.at(-1).at, "24");
   });
+  test("sensitive-text redaction and masking filters are off by default", () => {
+    const settings = supportBundleSettings({getItem: () => null});
+    assert.deepEqual(settings, {tracking: false, redact: false, maskRecordIds: false, maskOrgId: false, maskUsername: false});
+  });
 });
 
 describe("Support Bundle report exports", () => {
@@ -54,16 +58,38 @@ describe("Support Bundle report exports", () => {
 
   test("CSV quotes commas, line breaks and quotes, and neutralizes spreadsheet formulas", () => {
     const csv = supportBundleCsv(filterSupportBundleSections(bundle, {org: true, notes: true}));
-    assert.ok(csv.startsWith("\uFEFF\"Section\",\"Field\",\"Value\""));
+    assert.ok(csv.startsWith("\uFEFF\"Section / Field\",\"Value\""));
     assert.ok(csv.includes('"line one, line two\nquoted ""text"""'));
     assert.ok(csv.includes("'=HYPERLINK"));
   });
 
   test("JSON remains parseable and honors the same section selection", () => {
-    const json = finalSafetyScan(filterSupportBundleSections(bundle, {org: false, notes: true}));
+    const json = supportBundleJson(filterSupportBundleSections(bundle, {org: false, notes: true}), finalSafetyScan);
     const parsed = JSON.parse(json);
     assert.deepEqual(Object.keys(parsed.sections), ["notes"]);
     assert.equal(parsed.sections.notes.included, true);
+  });
+
+  test("redaction flags reflect selected filters and sensitive text is masked only when selected", () => {
+    assert.deepEqual(supportBundleRedactionState({}), {
+      redactionApplied: false,
+      redactionOptions: {sensitiveTextMasked: false, recordIdsMasked: false, orgIdMasked: false, usernameMasked: false}
+    });
+    assert.equal(supportBundleRedactionState({maskOrgId: true}).redactionApplied, true);
+    const report = {schemaVersion: "1.0",
+      generatedAt: "now",
+      redactionApplied: false,
+      redactionOptions: {sensitiveTextMasked: false},
+      sections: {org: {label: "Org", included: true, data: {instance: "acme.my.salesforce.com"}},
+        user: {label: "User", included: true, data: {username: "admin@example.com"}}}};
+    assert.match(supportBundleJson(report, finalSafetyScan), /admin@example\.com/);
+    assert.match(formatSupportBundleMarkdown(report), /admin@example\.com/);
+    report.redactionOptions.sensitiveTextMasked = true;
+    report.redactionApplied = true;
+    assert.match(supportBundleJson(report, finalSafetyScan), /\[REDACTED EMAIL\]/);
+    assert.match(supportBundleJson(report, finalSafetyScan), /acme\.my\.salesforce\.com/);
+    assert.match(formatSupportBundleMarkdown(report), /\[REDACTED EMAIL\]/);
+    assert.match(formatSupportBundleMarkdown(report), /acme\.my\.salesforce\.com/);
   });
 
   test("PDF output has a valid cross-reference pointer and only renders included sections", () => {

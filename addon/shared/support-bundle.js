@@ -8,10 +8,10 @@ export const SUPPORT_BUNDLE_TRAIL_LIMIT = 20;
 
 const DEFAULT_SETTINGS = Object.freeze({
   tracking: false,
-  redact: true,
-  maskRecordIds: true,
-  maskOrgId: true,
-  maskUsername: true
+  redact: false,
+  maskRecordIds: false,
+  maskOrgId: false,
+  maskUsername: false
 });
 
 export function supportBundleSettings(storage = globalThis.localStorage) {
@@ -75,11 +75,15 @@ export function supportPageContext(value) {
 
 /** Defense-in-depth for both report text and user-entered notes. */
 export function safetyScanSupportText(value) {
+  const protectedHosts = [];
   return String(value ?? "")
+    .replace(/\b(?:[a-z0-9-]+\.)*(?:salesforce\.com|salesforce-setup\.com|force\.com|visualforce\.com|cloudforce\.com)\b/gi,
+      host => `\uE000ORG_HOST_${protectedHosts.push(host) - 1}\uE001`)
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED EMAIL]")
     .replace(/(?<![A-Za-z0-9])(?:\+?\d{1,3}[-. ]?)?(?:\(\d{2,4}\)|\d{2,4})[-. ]\d{3,4}[-. ]\d{3,4}(?![A-Za-z0-9])|(?<![A-Za-z0-9])\d{10,15}(?![A-Za-z0-9])/g, "[REDACTED PHONE]")
     .replace(/\b(?:Bearer\s+)?[A-Za-z0-9._~+/-]{32,}={0,2}\b/g, "[REDACTED SECRET]")
-    .replace(/\b[a-f0-9]{8}-[a-f0-9-]{27,}\b/gi, "[REDACTED SECRET]");
+    .replace(/\b[a-f0-9]{8}-[a-f0-9-]{27,}\b/gi, "[REDACTED SECRET]")
+    .replace(/\uE000ORG_HOST_(\d+)\uE001/g, (_, index) => protectedHosts[Number(index)] || "[REDACTED HOST]");
 }
 
 export function sanitizeSupportValue(value, {redact = true, kind = "text", mask = true} = {}) {
@@ -106,8 +110,10 @@ export function appendSupportBreadcrumb(trail, event, limit = SUPPORT_BUNDLE_TRA
 }
 
 export function formatSupportBundleMarkdown(bundle) {
+  const redactionOptions = bundle.redactionOptions || {};
   const lines = ["# Orglyst Support Bundle", "", `- Schema version: ${bundle.schemaVersion}`,
     `- Generated: ${bundle.generatedAt}`, `- Redaction: ${bundle.redactionApplied ? "on" : "off"}`,
+    `- Sensitive text masked: ${redactionOptions.sensitiveTextMasked ? "yes" : "no"}`,
     `- Record IDs masked: ${bundle.redactionOptions?.recordIdsMasked ? "yes" : "no"}`,
     `- Org ID masked: ${bundle.redactionOptions?.orgIdMasked ? "yes" : "no"}`,
     `- Username masked: ${bundle.redactionOptions?.usernameMasked ? "yes" : "no"}`, ""];
@@ -126,7 +132,8 @@ export function formatSupportBundleMarkdown(bundle) {
     } else lines.push(String(section.error || section.data || "Not available"));
     lines.push("");
   }
-  return safetyScanSupportText(lines.join("\n"));
+  const report = lines.join("\n");
+  return redactionOptions.sensitiveTextMasked ? safetyScanSupportText(report) : report;
 }
 
 export function finalSafetyScan(value) {

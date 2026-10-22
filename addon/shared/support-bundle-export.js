@@ -7,6 +7,19 @@ export function filterSupportBundleSections(bundle, includes = {}) {
       .map(([key, section]) => [key, {...section, included: true}]))};
 }
 
+export function supportBundleRedactionState(settings = {}) {
+  const redactionOptions = {sensitiveTextMasked: settings.redact === true,
+    recordIdsMasked: settings.maskRecordIds === true,
+    orgIdMasked: settings.maskOrgId === true,
+    usernameMasked: settings.maskUsername === true};
+  return {redactionApplied: Object.values(redactionOptions).some(Boolean), redactionOptions};
+}
+
+export function supportBundleJson(bundle, safetyScan = value => value) {
+  const json = JSON.stringify(bundle, null, 2);
+  return bundle.redactionOptions?.sensitiveTextMasked ? safetyScan(json) : json;
+}
+
 function escapeCsvCell(value) {
   const text = String(value ?? "");
   // Prevent spreadsheet applications from evaluating user-provided report text as a formula.
@@ -16,10 +29,11 @@ function escapeCsvCell(value) {
 
 /** Flat, RFC 4180-style export with one row per report value. */
 export function supportBundleCsv(bundle, safetyScan = value => value) {
-  const rows = [["Section", "Field", "Value"],
+  const rows = [["Section / Field", "Value"],
     ["Report", "Schema version", bundle.schemaVersion],
     ["Report", "Generated", bundle.generatedAt],
-    ["Report", "Redaction", bundle.redactionApplied ? "On" : "Off"]];
+    ["Report", "Redaction applied", bundle.redactionApplied ? "Yes" : "No"],
+    ...Object.entries(bundle.redactionOptions || {}).map(([key, enabled]) => ["Redaction filters", key, enabled ? "On" : "Off"])];
   for (const [key, item] of Object.entries(bundle.sections || {})) {
     if (!item?.included) continue;
     const title = item.label || key;
@@ -35,7 +49,8 @@ export function supportBundleCsv(bundle, safetyScan = value => value) {
       Object.entries(item.data).forEach(([field, value]) => rows.push([title, field, typeof value === "object" ? JSON.stringify(value) : value]));
     } else rows.push([title, "", item.data ?? "Not available"]);
   }
-  return `\uFEFF${safetyScan(rows.map(row => row.map(escapeCsvCell).join(",")).join("\r\n"))}`;
+  const combinedRows = rows.map(([section, field, value]) => [field ? `${section} / ${field}` : section, value]);
+  return `\uFEFF${safetyScan(combinedRows.map(row => row.map(escapeCsvCell).join(",")).join("\r\n"))}`;
 }
 
 function pdfEscape(value) {
@@ -43,55 +58,151 @@ function pdfEscape(value) {
     .replace(/[^\x20-\x7E]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
 
-/** Creates a compact, paginated PDF from the already-redacted report text. */
+/** Creates a paginated, label/value PDF from the already-redacted report text. */
 export function buildSupportPdf(markdown) {
   const width = 595;
   const height = 842;
-  const left = 48;
+  const left = 62;
   const right = width - left;
   const pages = [];
   let page = [];
-  let y = 752;
-  const newPage = () => { page = []; pages.push(page); y = 780; };
+  let y = height - 75;
+  const newPage = () => {
+    page = [];
+    pages.push(page);
+    y = height - 58;
+    drawText("Orglyst Support Bundle", "F2", 11, "0.13 0.17 0.23");
+    y -= 12;
+    page.push(`0.84 0.87 0.90 RG 0.6 w ${left} ${y} m ${right} ${y} l S`);
+    y -= 18;
+  };
   const drawText = (text, font, size, color, x = left) => {
     page.push(`BT /${font} ${size} Tf ${color} rg 1 0 0 1 ${x} ${y} Tm (${pdfEscape(text)}) Tj ET`);
   };
-  const addLine = (text, font = "F1", size = 9, color = "0.16 0.20 0.25", indent = 0) => {
-    const max = Math.max(28, Math.floor((right - left - indent) / (size * 0.51)));
-    const words = String(text).split(/\s+/);
+  const wrapText = (value, maxChars) => {
+    const words = String(value ?? "").split(/\s+/).filter(Boolean);
     const lines = [];
     let current = "";
     words.forEach(word => {
-      if (word.length > max) {
+      if (word.length > maxChars) {
         if (current) lines.push(current);
         current = "";
-        for (let index = 0; index < word.length; index += max) lines.push(word.slice(index, index + max));
-      } else if (current && `${current} ${word}`.length > max) {
+        for (let index = 0; index < word.length; index += maxChars) lines.push(word.slice(index, index + maxChars));
+      } else if (current && `${current} ${word}`.length > maxChars) {
         lines.push(current);
         current = word;
       } else current = current ? `${current} ${word}` : word;
     });
     if (current) lines.push(current);
-    lines.forEach(line => {
-      if (y < 54) newPage();
-      drawText(line, font, size, color, left + indent);
-      y -= size + 5;
-    });
+    return lines.length ? lines : [""];
   };
-  newPage();
-  drawText("Orglyst Support Bundle", "F2", 20, "0.13 0.17 0.23");
-  y -= 30;
-  String(markdown || "").split("\n").slice(1).forEach(line => {
-    const trimmed = line.trim();
-    if (!trimmed) { y -= 5; return; }
-    if (trimmed.startsWith("## ")) {
-      if (y < 85) newPage();
-      y -= 5;
-      page.push(`0.84 0.87 0.90 RG 0.7 w ${left} ${y + 9} m ${right} ${y + 9} l S`);
-      addLine(trimmed.slice(3), "F2", 12, "0.13 0.17 0.23");
-    } else {
-      addLine(trimmed.replace(/^-\s*/, "").replace(/\*\*/g, ""), "F1", 9, "0.20 0.24 0.29", trimmed.startsWith("-") ? 8 : 0);
+  const drawWrapped = (value, font, size, color, x, maxWidth, leading = 14) => {
+    const lines = wrapText(value, Math.max(12, Math.floor(maxWidth / (size * 0.5))));
+    lines.forEach(line => {
+      if (y < 48) newPage();
+      drawText(line, font, size, color, x);
+      y -= leading;
+    });
+    return lines.length;
+  };
+  const sections = [];
+  const metadata = {};
+  let currentSection = null;
+  const parseJsonRow = (value, index) => {
+    let item;
+    try { item = JSON.parse(value); } catch (_) { return null; }
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    if (item.at) {
+      const details = [];
+      if (item.type === "page navigation") {
+        details.push(`Visited ${item.pageType || "unknown"} page`);
+        if (item.objectApiName) details.push(item.objectApiName);
+      } else {
+        [item.feature, item.type, item.pageType, item.objectApiName, item.status, item.code, item.message, item.recordId]
+          .filter(value => value != null && value !== "")
+          .forEach(value => details.push(String(value)));
+      }
+      return {label: item.at, value: details.join(" | ") || "Activity"};
     }
+    const labelKey = ["label", "name", "apiName", "title"].find(key => item[key] != null);
+    const label = labelKey ? String(item[labelKey]) : `Item ${index + 1}`;
+    const valueText = Object.entries(item).filter(([key]) => key !== labelKey)
+      .map(([key, entry]) => `${key}: ${typeof entry === "object" ? JSON.stringify(entry) : entry}`)
+      .join(" | ");
+    return {label, value: valueText || "Details available"};
+  };
+  String(markdown || "").split("\n").forEach(rawLine => {
+    const line = rawLine.trim();
+    if (!line) return;
+    if (line.startsWith("## ")) {
+      currentSection = {title: line.slice(3), rows: []};
+      sections.push(currentSection);
+      return;
+    }
+    if (line.startsWith("# ")) return;
+    if (!currentSection) {
+      const entry = line.match(/^-\s+([^:]+):\s*(.*)$/);
+      if (entry) metadata[entry[1]] = entry[2];
+      return;
+    }
+    const keyed = line.match(/^-\s+\*\*(.+?):\*\*\s*(.*)$/);
+    if (keyed) {
+      currentSection.rows.push({label: keyed[1], value: keyed[2]});
+      return;
+    }
+    const bullet = line.replace(/^-\s*/, "").replace(/\*\*/g, "");
+    if (bullet === "None") {
+      currentSection.rows.push({label: "", value: "None"});
+      return;
+    }
+    const jsonRow = parseJsonRow(bullet, currentSection.rows.length);
+    if (jsonRow) {
+      currentSection.rows.push(jsonRow);
+      return;
+    }
+    const divider = bullet.indexOf(" · ");
+    if (divider >= 0) currentSection.rows.push({label: bullet.slice(0, divider), value: bullet.slice(divider + 3)});
+    else currentSection.rows.push({label: "", value: bullet});
+  });
+
+  pages.push(page);
+  drawText("Orglyst Support Bundle", "F2", 22, "0.12 0.16 0.22");
+  y -= 24;
+  const metaColor = "0.42 0.45 0.50";
+  const firstMeta = [`Schema version ${metadata["Schema version"] || "Not available"}`,
+    metadata.Generated ? `Generated ${metadata.Generated}` : null].filter(Boolean).join("  |  ");
+  drawWrapped(firstMeta, "F1", 9.5, metaColor, left, right - left, 14);
+  const redactionMeta = [`Redaction: ${metadata.Redaction || "off"}`,
+    metadata["Sensitive text masked"] != null ? `Text masked: ${metadata["Sensitive text masked"]}` : null,
+    metadata["Record IDs masked"] != null ? `Record IDs masked: ${metadata["Record IDs masked"]}` : null,
+    metadata["Org ID masked"] != null ? `Org ID masked: ${metadata["Org ID masked"]}` : null,
+    metadata["Username masked"] != null ? `Username masked: ${metadata["Username masked"]}` : null]
+    .filter(Boolean).join(" | ");
+  drawWrapped(redactionMeta, "F1", 9.5, metaColor, left, right - left, 14);
+
+  sections.forEach(section => {
+    if (y < 82) newPage();
+    y -= 18;
+    drawText(section.title.toUpperCase(), "F2", 9.5, "0.42 0.45 0.50");
+    y -= 11;
+    page.push(`0.84 0.87 0.90 RG 0.6 w ${left} ${y + 5} m ${right} ${y + 5} l S`);
+    y -= 11;
+    const keyColumn = section.title.toLowerCase().includes("recent activity") ? 136 : 96;
+    section.rows.forEach(row => {
+      const labelLines = wrapText(row.label, Math.max(12, Math.floor(keyColumn / 5)));
+      const valueLines = wrapText(row.value, Math.max(16, Math.floor((right - left - keyColumn) / 4.75)));
+      const lineCount = Math.max(labelLines.length, valueLines.length, 1);
+      if (y - (lineCount * 14) < 45) newPage();
+      const muted = /^(not provided|none|not available)$/i.test(String(row.value).trim());
+      const labelColor = "0.42 0.45 0.50";
+      const valueColor = muted ? "0.58 0.61 0.66" : "0.12 0.16 0.22";
+      for (let index = 0; index < lineCount; index += 1) {
+        if (labelLines[index]) drawText(labelLines[index], "F1", 9.5, labelColor, left);
+        if (valueLines[index]) drawText(valueLines[index], "F1", 9.5, valueColor, left + keyColumn);
+        y -= 14;
+      }
+      y -= 4;
+    });
   });
   const objects = [];
   const pageIds = pages.map((_, index) => 5 + (index * 2));

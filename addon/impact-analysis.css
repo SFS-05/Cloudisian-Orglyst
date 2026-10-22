@@ -65,7 +65,7 @@ body { margin: 0; color: #1f2d36; background: var(--ia-bg); }
 .ia-busy { display: flex; align-items: center; justify-content: center; gap: .65rem; }
 .ia-busy .slds-is-relative { position: relative; display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: auto; height: auto; overflow: visible; }
 .ia-busy .slds-spinner_inline { position: relative; top: auto; left: auto; transform: none; }
-.ia-searching { min-height: 2.6rem; padding: .45rem .8rem; color: var(--ia-muted); font-size: .8rem; white-space: nowrap; }
+.ia-searching { margin-top: .75rem; min-height: 2.6rem; padding: .45rem .8rem; color: var(--ia-muted); font-size: .8rem; white-space: nowrap; }
 .ia-initial-loading { margin: 0 0 1rem; min-height: 3.25rem; color: var(--ia-muted); font-size: .85rem; }
 .ia-analysis-loading { min-height: 2.75rem; color: var(--ia-muted); font-size: .82rem; }
 .ia-search__actions .slds-is-relative, .ia-subject__actions .slds-is-relative { display: inline-block; width: 1rem; height: 1rem; vertical-align: middle; }
@@ -85,7 +85,7 @@ body { margin: 0; color: #1f2d36; background: var(--ia-bg); }
 /* --- subject hero --- */
 .ia-subject { padding: 1.25rem 1.5rem; }
 .ia-subject__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.ia-subject__identity h2 { margin-top: .15rem; font-size: 1.35rem; }
+.ia-subject__identity h2 { margin-top: .15rem; font-size: 1.1rem; }
 .ia-subject__api { margin-top: .15rem; color: var(--ia-muted); font-family: monospace; font-size: .8rem; }
 .ia-subject__badges { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
 .ia-subject__actions { display: flex; flex-wrap: wrap; gap: .5rem; }

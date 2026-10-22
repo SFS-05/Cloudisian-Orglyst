@@ -5,7 +5,8 @@ import {SUPPORT_BUNDLE_TRAIL_KEY, SUPPORT_BUNDLE_TRACKING_KEY, SUPPORT_BUNDLE_VE
   finalSafetyScan, formatSupportBundleMarkdown, isSalesforcePageUrl, maskSalesforceId, saveSupportBundleSettings,
   supportBundleSettings, supportPageContext} from "../shared/support-bundle.js";
 import {orgEnvironment} from "../shared/org-environment.js";
-import {buildSupportPdf, filterSupportBundleSections, supportBundleCsv} from "../shared/support-bundle-export.js";
+import {buildSupportPdf, filterSupportBundleSections, supportBundleCsv, supportBundleJson,
+  supportBundleRedactionState} from "../shared/support-bundle-export.js";
 import {Icon} from "./PopupIcons.js";
 
 const h = React.createElement;
@@ -62,6 +63,8 @@ async function collectBundle(props, settings, notes) {
       ...(objectApiName ? {objectApiName} : {}),
       ...(recordId ? {recordId: maskId(recordId)} : {})})) : null;
   const extensionApi = typeof chrome !== "undefined" ? chrome : (typeof browser !== "undefined" ? browser : null);
+  const generatedAt = new Date().toISOString();
+  const redaction = supportBundleRedactionState(settings);
   const sections = {
     ...(pageAvailable ? {page: {label: LABELS.page,
       ...section({url: settings.maskRecordIds
@@ -77,7 +80,7 @@ async function collectBundle(props, settings, notes) {
         profile: identity?.profileName || unavailable(profileResult.error || "Profile name was not returned"),
         role: identity?.roleName || unavailable(profileResult.error || "No role name was returned")})},
     environment: {label: LABELS.environment,
-      ...section({timestamp: new Date().toISOString(),
+      ...section({timestamp: generatedAt,
         timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone || "Not available",
         extensionVersion: extensionApi?.runtime?.getManifest?.().version || "Not available",
         browser: navigator.userAgentData?.brands?.map(item => `${item.brand} ${item.version}`).join(", ") || navigator.userAgent,
@@ -93,11 +96,8 @@ async function collectBundle(props, settings, notes) {
         : section("Breadcrumb tracking was disabled."))}
   };
   return {schemaVersion: SUPPORT_BUNDLE_VERSION,
-    generatedAt: new Date().toISOString(),
-    redactionApplied: settings.redact,
-    redactionOptions: {recordIdsMasked: settings.maskRecordIds,
-      orgIdMasked: settings.maskOrgId,
-      usernameMasked: settings.maskUsername},
+    generatedAt,
+    ...redaction,
     sections};
 }
 
@@ -149,10 +149,10 @@ export default class SupportBundlePanel extends React.PureComponent {
       const bundle = await collectBundle(this.props, this.state.settings, this.state.notes);
       this.setState({bundle, loading: false});
     } catch (error) {
+      const settings = this.state.settings;
       this.setState({bundle: {schemaVersion: SUPPORT_BUNDLE_VERSION,
         generatedAt: new Date().toISOString(),
-        redactionApplied: true,
-        redactionOptions: {},
+        ...supportBundleRedactionState(settings),
         sections: Object.fromEntries(Object.keys(LABELS).map(key => [key, {label: LABELS[key], included: true, error: unavailable(error?.message)}]))},
       loading: false});
     }
@@ -162,7 +162,8 @@ export default class SupportBundlePanel extends React.PureComponent {
     const sections = Object.fromEntries(Object.entries(this.state.bundle.sections).map(([key, value]) =>
       [key, {...value, included: this.state.includes[key] !== false}]));
     if (sections.notes?.data) {
-      sections.notes.data = Object.fromEntries(Object.entries(this.state.notes).map(([key, value]) => [key, finalSafetyScan(value)]));
+      sections.notes.data = Object.fromEntries(Object.entries(this.state.notes).map(([key, value]) => [key,
+        this.state.settings.redact ? finalSafetyScan(value) : value]));
       sections.notes.data.attribution = "Written by the user";
     }
     return {...this.state.bundle, sections};
@@ -171,7 +172,7 @@ export default class SupportBundlePanel extends React.PureComponent {
     return filterSupportBundleSections(this.currentBundle(), this.state.includes);
   }
   reportMarkdown() {
-    return finalSafetyScan(formatSupportBundleMarkdown(this.exportBundle()));
+    return formatSupportBundleMarkdown(this.exportBundle());
   }
   async copyMarkdown() {
     const text = this.reportMarkdown();
@@ -189,10 +190,13 @@ export default class SupportBundlePanel extends React.PureComponent {
     this.setState({message: `${extension.toUpperCase()} downloaded.`, downloadOpen: false});
   }
   downloadJson() {
-    this.downloadFile(finalSafetyScan(this.exportBundle()), "application/json;charset=utf-8", "json");
+    const bundle = this.exportBundle();
+    this.downloadFile(supportBundleJson(bundle, finalSafetyScan), "application/json;charset=utf-8", "json");
   }
   downloadCsv() {
-    this.downloadFile(supportBundleCsv(this.exportBundle(), finalSafetyScan), "text/csv;charset=utf-8", "csv");
+    const bundle = this.exportBundle();
+    this.downloadFile(supportBundleCsv(bundle,
+      bundle.redactionOptions?.sensitiveTextMasked ? finalSafetyScan : value => value), "text/csv;charset=utf-8", "csv");
   }
   downloadPdf() {
     const markdown = this.reportMarkdown();
@@ -224,7 +228,7 @@ export default class SupportBundlePanel extends React.PureComponent {
               onChange: event => this.setState({notes: {...notes, [key]: event.target.value}})}))))) : null,
       h("div", {className: "sfi-support__settings"},
         h("h4", {className: "sfi-support__settings-title"}, "Privacy and activity"),
-        checkbox("Redaction on (emails and secret-like strings are always masked)", settings.redact, () => this.updateSettings({redact: !settings.redact})),
+        checkbox("Redact emails, phone numbers, and secret-like strings", settings.redact, () => this.updateSettings({redact: !settings.redact})),
         checkbox("Mask record IDs", settings.maskRecordIds, () => this.updateSettings({maskRecordIds: !settings.maskRecordIds})),
         checkbox("Mask org ID", settings.maskOrgId, () => this.updateSettings({maskOrgId: !settings.maskOrgId})),
         checkbox("Mask username", settings.maskUsername, () => this.updateSettings({maskUsername: !settings.maskUsername})),
