@@ -68,7 +68,7 @@ export const DEFAULT_TYPE_COVERAGE = Object.freeze({coverage: "medium",
 
 const SALESFORCE_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 const AUTOMATION_TYPES = new Set(["Flow", "ApexClass", "ApexTrigger", "ValidationRule", "WorkflowRule"]);
-const NON_DEPLOYABLE_TYPES = new Set(["Installed Package", "User", "PermissionSet", "Profile", "StandardEntity", "StandardField"]);
+const NON_DEPLOYABLE_TYPES = new Set(["Installed Package", "User", "PermissionSet", "Profile", "StandardField"]);
 
 function text(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -181,8 +181,8 @@ export class ImpactAnalysisService {
     const subjectKey = `subject:${component.id || component.apiName}`;
 
     if (!component.id || !SALESFORCE_ID.test(component.id)) {
-      sourceStates.usedBy = {state: "unavailable", reason: "The component exposes no Salesforce ID, so the dependency index cannot be queried for it."};
-      sourceStates.dependsOn = {state: "unavailable", reason: "The component exposes no Salesforce ID, so the dependency index cannot be queried for it."};
+      sourceStates.usedBy = {state: "unavailable", reason: "Salesforce does not provide a dependency-index identifier for this component."};
+      sourceStates.dependsOn = {state: "unavailable", reason: "Salesforce does not provide a dependency-index identifier for this component."};
     } else {
       for (const direction of ["usedBy", "dependsOn"]) {
         await this._walkDirection({component, direction, depth, maxNodes, forceRefresh, signal, nodes, edges, sourceStates, subjectKey});
@@ -396,7 +396,9 @@ export class ImpactAnalysisService {
       const metadata = byField.get(field.key);
       if (!metadata) continue;
       const referenceTo = text(metadata.referenceTo);
-      if (referenceTo) addDerived(field, {id: objectIds[referenceTo] || null, type: "CustomObject", apiName: referenceTo}, "Object in lookup field");
+      if (referenceTo?.includes("__")) {
+        addDerived(field, {id: objectIds[referenceTo] || null, type: "CustomObject", apiName: referenceTo}, "Object in lookup field");
+      }
       const valueSetName = text(metadata.valueSet?.valueSetName);
       if (valueSetName) addDerived(field, {id: null, type: "GlobalValueSet", apiName: valueSetName}, "Controlling global value set");
       const controllingField = text(metadata.valueSet?.controllingField);

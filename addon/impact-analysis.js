@@ -201,6 +201,7 @@ class App extends React.Component {
     this.state = {service: null,
       impactService: null,
       initializing: true,
+      initializationError: null,
       query: "",
       type: "All",
       results: [],
@@ -249,6 +250,7 @@ class App extends React.Component {
   }
 
   async initialize() {
+    if (this.mounted) this.setState({initializing: true, initializationError: null});
     try {
       const cacheStore = new CacheStore({backend: new MemoryStorage()});
       const capabilities = new SalesforceCapabilityLayer({sfConn, apiVersion, cacheStore});
@@ -259,7 +261,7 @@ class App extends React.Component {
         impactService: new ImpactAnalysisService({capabilities, orgId: sfHost}), initializing: false},
       () => this.openLinked());
     } catch (analysisError) {
-      if (this.mounted) this.setState({analysisError, initializing: false});
+      if (this.mounted) this.setState({initializationError: analysisError, initializing: false});
     }
   }
 
@@ -283,7 +285,8 @@ class App extends React.Component {
     this.searchController = controller;
     this.setState({searching: true, searchComplete: false, results: [], sourceStates: {}, searchError: null});
     try {
-      const response = await service.search(query, {type, forceRefresh, signal: controller.signal, limit: 30});
+      const response = await service.search(query, {type, forceRefresh, signal: controller.signal, limit: 30,
+        excludeStandardObjects: true});
       if (this.mounted && !controller.signal.aborted) {
         this.setState({searching: false,
           searchComplete: true,
@@ -613,6 +616,10 @@ class App extends React.Component {
         this.state.initializing ? h("div", {className: "ia-initial-loading ia-busy", role: "status"},
           h(Spinner, {size: "medium", type: "brand", text: "Loading Impact Analysis", className: "slds-spinner_inline"}),
           h("span", null, "Loading Impact Analysis...")) : null,
+        this.state.initializationError ? h("section", {className: "ia-card ia-empty", role: "alert"},
+          h("h2", null, "Impact Analysis could not connect to Salesforce"),
+          h("p", null, this.state.initializationError.message || "Salesforce session initialization failed."),
+          h("button", {type: "button", className: "slds-button slds-button_brand", onClick: this.initialize}, "Retry connection")) : null,
         this.renderSearch(),
         this.renderAnalysis()));
   }

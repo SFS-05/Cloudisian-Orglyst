@@ -171,7 +171,8 @@ export function normalizeMetadata360SearchRecord(record, type, {orgId = null, so
     sourceReference: `${source}:${type}:${item.id || item.apiName}`,
     retrievedAt});
   return Object.freeze({component,
-    status: status || "Unavailable",
+    // Object inventory rows have no active/inactive status; don't label them unavailable.
+    status: status || (type === COMPONENT_TYPES.CUSTOM_OBJECT ? null : "Unavailable"),
     active,
     parentObject: parent,
     packageState: metadata.packageState || (component.namespace ? "Managed/Namespaced" : "Unavailable"),
@@ -289,12 +290,14 @@ export class Metadata360Service {
     this.now = now;
   }
 
-  async search(term, {type = COMPONENT_TYPES.FLOW, limit = 25, signal = null, forceRefresh = false} = {}) {
+  async search(term, {type = COMPONENT_TYPES.FLOW, limit = 25, signal = null, forceRefresh = false,
+    excludeStandardObjects = false} = {}) {
     const query = String(term || "").trim();
     if (!query || query.length > 255) throw new TypeError("Search must contain between 1 and 255 characters");
     const types = type === "All" ? METADATA_360_TYPES : [type];
     if (types.some(item => !METADATA_360_TYPES.includes(item))) throw new TypeError("Unsupported component type filter");
-    const key = `metadata-360:search:${this.orgId || "current-org"}:${type}:${query.toLocaleLowerCase()}:${limit}`;
+    const key = `metadata-360:search:${this.orgId || "current-org"}:${type}:${query.toLocaleLowerCase()}:${limit}`
+      + (excludeStandardObjects ? ":custom-objects-only" : "");
     const cached = await this.cacheStore.read(key, {maxAgeMs: this.cacheMaxAgeMs, now: this.now()});
     if (!forceRefresh && cached.state === CACHE_STATES.FRESH) return {...cached.entry.data, cacheState: CACHE_STATES.FRESH};
     const states = {};
@@ -302,11 +305,14 @@ export class Metadata360Service {
       if (signal?.aborted) throw new Error("Search cancelled");
       try {
         const response = await this.capabilities.searchMetadataComponents(currentType, query, {limit, signal, forceRefresh});
+        const records = currentType === COMPONENT_TYPES.CUSTOM_OBJECT && excludeStandardObjects
+          ? (response.records || []).filter(record => SALESFORCE_ID.test(text(record.DurableId) || ""))
+          : response.records || [];
         states[currentType] = {state: "available",
           source: response.source || "Salesforce API",
-          returnedCount: (response.records || []).length,
-          truncated: response.totalSize > (response.records || []).length};
-        return (response.records || []).map(record => normalizeMetadata360SearchRecord(record, currentType, {
+          returnedCount: records.length,
+          truncated: response.totalSize > records.length};
+        return records.map(record => normalizeMetadata360SearchRecord(record, currentType, {
           orgId: this.orgId, source: response.source || "Salesforce API", retrievedAt: this.now()})).filter(Boolean);
       } catch (error) {
         if (signal?.aborted) throw error;

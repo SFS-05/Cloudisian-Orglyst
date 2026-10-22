@@ -982,10 +982,22 @@ export class SalesforceCapabilityLayer {
   }
 
   async searchPermissionObjects(searchTerm, {limit = 25, ...options} = {}) {
-    const term = escapeSoqlLike(requireSearchTerm(searchTerm, "searchTerm"));
+    const rawTerm = requireSearchTerm(searchTerm, "searchTerm");
+    const term = escapeSoqlLike(rawTerm);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
     const key = options.key || `permission-object-search:${term}:${limit}`;
     const responses = [];
+    const isId = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(rawTerm);
+    if (isId || /^[A-Za-z][A-Za-z0-9_]{0,254}$/.test(rawTerm)) {
+      // Keep API-name underscores literal. LIKE treats underscores as wildcards,
+      // so exact object lookups should not depend on LIKE-pattern escaping.
+      const literal = rawTerm.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
+      responses.push(await this.queryTooling(
+        "SELECT DurableId, QualifiedApiName, Label FROM EntityDefinition "
+          + `WHERE ${isId ? "DurableId" : "QualifiedApiName"} = '${literal}' LIMIT ${limit}`,
+        {...options, key: `${key}:exact`}
+      ));
+    }
     responses.push(await this.queryTooling(
       "SELECT DurableId, QualifiedApiName, Label FROM EntityDefinition "
         + `WHERE QualifiedApiName LIKE '%${term}%' ORDER BY QualifiedApiName LIMIT ${limit}`,

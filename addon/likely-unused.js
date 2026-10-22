@@ -58,7 +58,6 @@ class App extends React.Component {
       type: "All",
       status: "All",
       classification: initialClassification,
-      confidence: "All",
       search: "",
       searchOpen: false,
       searchActiveIndex: -1,
@@ -177,7 +176,7 @@ class App extends React.Component {
   };
 
   filteredResults() {
-    const {report, type, status, classification, confidence, search} = this.state;
+    const {report, type, status, classification, search} = this.state;
     return (report?.results || []).filter(result => {
       if (type !== "All" && result.candidate.component.type !== type) return false;
       if (status !== "All" && result.candidate.status !== status) return false;
@@ -185,7 +184,6 @@ class App extends React.Component {
         && ![UNUSED_CLASSIFICATIONS.REFERENCED, UNUSED_CLASSIFICATIONS.LIKELY_USED].includes(result.classification)) return false;
       if (classification === "Unused"
         && ![UNUSED_CLASSIFICATIONS.POSSIBLY_UNUSED, UNUSED_CLASSIFICATIONS.LIKELY_UNUSED].includes(result.classification)) return false;
-      if (confidence !== "All" && result.confidence !== confidence) return false;
       return !normalized(search) || resultSearchText(result).includes(normalized(search));
     });
   }
@@ -240,13 +238,13 @@ class App extends React.Component {
   renderProgress() {
     const progress = this.state.progress;
     const {loading, deepLoading} = this.state;
-    if (!progress && !loading && !deepLoading) return null;
+    if (deepLoading || (!progress && !loading)) return null;
     const percent = progress?.total ? Math.min(100, Math.round(progress.completed / progress.total * 100)) : 0;
     return h("div", {className: "likely-unused__progress", role: "status", "aria-live": "polite"},
       h(Spinner, {size: "x-small", type: "brand", text: "Loading metadata analysis", className: "slds-spinner_inline"}),
       h("span", null, progress
         ? `${progress.stage === "inventory" ? "Loading metadata inventories" : progress.stage === "deep" ? "Deep analysis" : progress.stage === "persist" ? "Saving local analysis" : "Analyzing"}: ${progress.completed} / ${progress.total}${progress.candidates != null ? ` · ${progress.candidates} components discovered` : ""}`
-        : (deepLoading ? "Analyzing selected metadata..." : "Loading metadata...")),
+        : "Loading metadata..."),
       progress ? h("div", {className: "likely-unused__progress-track"}, h("div", {className: "likely-unused__progress-bar", style: {width: `${percent}%`}})) : null
     );
   }
@@ -269,8 +267,6 @@ class App extends React.Component {
       field("Type", select(this.state.type, ["All", ...UNUSED_SUPPORTED_TYPES], setFilter("type"))),
       field("Status", select(this.state.status, ["All", ...statuses], setFilter("status"))),
       field("Classification", select(this.state.classification, ["All", "Used", "Unused"], setFilter("classification"))),
-      field("Confidence", select(this.state.confidence, ["All", "high", "medium", "low"], setFilter("confidence"))),
-      field("Evidence", select(this.state.evidence, ["All", "Referenced", "No detected references", "Missing source"], setFilter("evidence"))),
       field("Search", h("form", {className: "likely-unused__search-controls", onSubmit: this.applySearch},
         h("div", {className: "likely-unused__search-input"},
           h("input", {type: "search", value: this.state.search, placeholder: "Search metadata...",
@@ -333,12 +329,12 @@ class App extends React.Component {
           h("span", null, `${filtered.length} discovered`)),
         states.map(item => h("div", {className: "likely-unused__source-item", key: item.type},
           h("strong", null, displayType(item.type)),
-          h("span", null, item.state === "available" ? `${item.count} discovered` : "Unavailable"),
+          h("span", null, item.state === "available" ? `${item.count} discovered` : "Not Found"),
           item.error ? h("small", null, item.error.message) : null)),
         h("div", {className: "likely-unused__source-item"},
           h("strong", null, "Native Dependencies"),
           h("span", null, report.dependencyState?.state === "available"
-            ? `${nativeDependencies} relationships` : "Unavailable"),
+            ? `${nativeDependencies} relationships` : "Not Found"),
           report.dependencyState?.error ? h("small", null, report.dependencyState.error.message) : null))
     );
   }
@@ -361,11 +357,7 @@ class App extends React.Component {
         h("span", {className: "likely-unused__result-meta"},
           h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification),
           h("small", null, `${displayType(result.confidence)} confidence`)));
-      }) : h("div", {className: "likely-unused__empty"}, this.state.search.trim()
-        ? "Not Found"
-        : this.state.classification === UNUSED_VIEW
-          ? "No component is without evidence of use in this scan. Choose “All analyzed” to see every component."
-          : "No candidates match the current filters.")),
+      }) : h("div", {className: "likely-unused__empty"}, "Not Found")),
       filtered.length > visible.length ? h("div", {className: "likely-unused__footer-note"},
         h("button", {type: "button", className: "slds-button slds-button_neutral", onClick: () => this.setState({shown: this.state.shown + PAGE_SIZE})}, `Show more (${filtered.length - visible.length} remaining)`)) : null
     );
@@ -396,11 +388,16 @@ class App extends React.Component {
     const confidenceLabel = confidence ? `${confidence[0].toUpperCase()}${confidence.slice(1)}` : "Unknown";
     const counts = result.evidenceCounts || {};
     const evidenceSummary = `${counts.flowReferences || 0} ${counts.flowReferences === 1 ? "flow" : "flows"}, ${counts.apexReferences || 0} Apex, ${counts.validationReferences || 0} validation ${counts.validationReferences === 1 ? "rule" : "rules"}, ${counts.layoutReferences || 0} ${counts.layoutReferences === 1 ? "layout" : "layouts"}`;
-    return h("aside", {className: "likely-unused__detail", "aria-label": "Candidate details"},
+    return h("aside", {className: "likely-unused__detail", "aria-label": "Candidate details", "aria-busy": this.state.deepLoading},
       h("div", {className: "likely-unused__detail-heading"},
         h("div", null, h("h2", null, label), apiName && apiName !== label ? h("div", {className: "likely-unused__identity"}, apiName) : null),
         h("span", {className: `likely-unused__badge likely-unused__badge--${cssValue(result.classification)}`}, result.classification)),
-      h("section", {className: "likely-unused__section likely-unused__impact", "aria-busy": this.state.deepLoading},
+      this.state.deepLoading
+        ? h("div", {className: "likely-unused__deep-progress likely-unused__busy", role: "status"},
+          h(Spinner, {size: "x-small", type: "brand", text: "Updating analysis", className: "slds-spinner_inline"}),
+          h("span", null, "Updating analysis..."))
+        : null,
+      h("section", {className: "likely-unused__section likely-unused__impact"},
         h("div", {className: "likely-unused__impact-heading"},
           h("h3", null, "Impact"),
           h("a", {className: "slds-button slds-button_neutral likely-unused__impact-action",
@@ -413,31 +410,25 @@ class App extends React.Component {
           ["Depends on", result.impact.dependsOn.length]
         ].map(([label, count]) => h("div", {className: "likely-unused__impact-metric", key: label},
           h("span", null, label), h("strong", null, count)))),
-        this.state.deepLoading
-          ? h("p", {className: "likely-unused__impact-note likely-unused__busy", role: "status"},
-            h(Spinner, {size: "x-small", type: "brand", text: "Updating impact analysis", className: "slds-spinner_inline"}),
-            "Updating analysis...")
-          : null),
+      ),
       h("p", {className: "likely-unused__detail-summary"}, `${displayType(component.type)} | ${confidenceLabel} confidence`),
       h("section", {className: "likely-unused__section"}, h("h3", null, "Evidence"),
         h("p", {className: "likely-unused__evidence-summary"}, evidenceSummary),
         h("ul", {className: "likely-unused__evidence"}, evidence.length ? evidence.map(item => h("li", {key: item.id},
           h("strong", {className: "likely-unused__evidence-title"}, evidenceTitle(item)),
-          item.showSource ? h("small", null, `Source: ${item.source || "Unavailable"}`) : null))
-          : h("li", null, "No positive references were detected in the evaluated sources."))),
-      h("section", {className: "likely-unused__section"}, h("h3", null, "Unknown / Missing Evidence"),
-        h("p", {className: "likely-unused__missing-note"}, "Not checked: runtime usage, external integrations."))
+          item.showSource ? h("small", null, `Source: ${item.source || "Not Found"}`) : null))
+          : h("li", null, "Not Found"))),
     );
   }
 
   render() {
-    const {loading, deepLoading, error, refreshError, report, userInfoLoading} = this.state;
+    const {loading, error, refreshError, report, userInfoLoading} = this.state;
     return h("main", {className: "likely-unused"},
       h(PageHeader, {pageTitle: "Likely Unused Metadata",
         orgName,
         sfLink: sfHost ? `https://${sfHost}` : "#",
         sfHost,
-        spinnerCount: Number(loading) + Number(deepLoading) + Number(userInfoLoading),
+        spinnerCount: Number(loading) + Number(userInfoLoading),
         ...this.userProps()}),
       h("div", {className: "likely-unused__page"},
         refreshError ? h("div", {className: "likely-unused__card likely-unused__notice likely-unused__notice--error"},
