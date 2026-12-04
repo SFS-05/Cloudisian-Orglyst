@@ -53,8 +53,9 @@ describe("Utilities: the legacy tools, secondary but complete", () => {
 });
 
 describe("Command: quick actions, explore and recent", () => {
-  test("the same eight quick actions everywhere, each a full feature aimed at the open page", () => {
-    const ids = ["inspect-record", "analyze-object", "check-access", "find-dependencies", "compare-records", "metadata-360", "explain-ai", "ask-agent"];
+  test("the same nine quick actions everywhere, each a full feature aimed at the open page", () => {
+    const ids = ["inspect-record", "impact-explorer", "analyze-object", "check-access", "find-dependencies", "compare-records", "metadata-360", "explain-ai",
+      "ask-agent"];
     const home = commandTiles({kind: PAGE_KINDS.HOME}, {host});
     const onRecord = commandTiles(record, {host});
     assert.deepEqual(home.map(tile => tile.id), ids);
@@ -63,9 +64,19 @@ describe("Command: quick actions, explore and recent", () => {
     // Inspect record is Record 360 on this record (or its open box without one).
     assert.deepEqual(tile(onRecord, "inspect-record").action, {type: "record360", recordId: record.recordId, objectApiName: "Account"});
     assert.deepEqual(tile(home, "inspect-record").action, {type: "record360", recordId: null, objectApiName: null});
+    // Impact Explorer: the newest feature, aimed at the page's object (or a field, or a flow); without one it opens its picker.
+    assert.equal(tile(onRecord, "impact-explorer").label, "Impact Explorer");
+    assert.equal(tile(onRecord, "impact-explorer").isNew, true, "the newest feature carries a NEW badge");
+    assert.equal(onRecord.filter(item => item.isNew).length, 1, "one NEW badge at a time");
+    assert.deepEqual(tile(onRecord, "impact-explorer").action, {type: "impact", subject: {type: "CustomObject", q: "Account"}});
+    assert.deepEqual(tile(home, "impact-explorer").action, {type: "impact", subject: null});
+    const onField = commandTiles({kind: PAGE_KINDS.FIELD, objectRef: "Account", fieldRef: "Region__c"}, {host});
+    assert.deepEqual(tile(onField, "impact-explorer").action.subject, {type: "CustomField", q: "Account.Region__c"});
+    const onFlow = commandTiles({kind: PAGE_KINDS.FLOW, flowDefinitionId: "300000000000001AAA"}, {host});
+    assert.deepEqual(tile(onFlow, "impact-explorer").action.subject, {type: "Flow", q: "300000000000001AAA"});
+    assert.equal(tile(onFlow, "impact-explorer").detail, "What a change to this flow would reach");
     // Analyze object and Analyze impact are one feature: Object & impact.
     assert.equal(tile(onRecord, "analyze-object").label, "Object & impact");
-    assert.equal(tile(onRecord, "analyze-object").isNew, true, "the newest feature carries a NEW badge");
     assert.deepEqual(tile(onRecord, "analyze-object").action, {type: "object-analysis", objectApiName: "Account"});
     assert.deepEqual(tile(home, "analyze-object").action, {type: "object-analysis", objectApiName: null});
     assert.equal(home.some(item => item.id === "analyze-impact"), false);
@@ -79,8 +90,8 @@ describe("Command: quick actions, explore and recent", () => {
     assert.deepEqual(tile(home, "ask-agent").action, {type: "agent"});
   });
 
-  test("without the Agent (store build): six quick actions, none of them opens the Agent", () => {
-    const ids = ["inspect-record", "analyze-object", "check-access", "find-dependencies", "compare-records", "metadata-360"];
+  test("without the Agent (store build): seven quick actions, none of them opens the Agent", () => {
+    const ids = ["inspect-record", "impact-explorer", "analyze-object", "check-access", "find-dependencies", "compare-records", "metadata-360"];
     assert.deepEqual(commandTiles({kind: PAGE_KINDS.HOME}, {host, agent: false}).map(tile => tile.id), ids);
     assert.deepEqual(commandTiles(record, {host, agent: false}).map(tile => tile.id), ids);
   });
@@ -97,7 +108,10 @@ describe("Command: quick actions, explore and recent", () => {
     const question = localResults("Why can't John edit Account?", {host});
     assert.deepEqual(question[0].action, {type: "investigate", question: "Why can't John edit Account?"});
     assert.equal(question[0].group, RESULT_GROUPS.EXPLORE);
-    assert.equal(localResults("explorer", {host})[0].label, "Org Explorer 360");
+    assert.deepEqual(localResults("explorer", {host}).filter(item => item.group === RESULT_GROUPS.EXPLORE).map(item => item.label),
+      ["Impact Explorer", "Org Explorer 360"]);
+    assert.deepEqual(localResults("blast radius", {host}).length, 0, "a phrase is not a keyword");
+    assert.deepEqual(localResults("impact", {host})[0].action, {type: "impact"});
     assert.equal(localResults("investigat", {host})[0].label, "Investigation Center");
     assert.equal(localResults("flow", {host}).some(item => item.group === RESULT_GROUPS.EXPLORE), false);
     assert.equal(localResults("export", {host}).find(item => item.group === RESULT_GROUPS.TOOLS).group, "Tools");

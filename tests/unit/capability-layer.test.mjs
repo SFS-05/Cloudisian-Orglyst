@@ -2,6 +2,8 @@ import {test, describe} from "node:test";
 import assert from "node:assert/strict";
 import {
   SalesforceCapabilityLayer,
+  CacheStore,
+  MemoryStorage,
   CAPABILITIES,
   ERROR_CATEGORIES,
   SalesforceError
@@ -971,5 +973,362 @@ describe("salesforce capability layer", () => {
     const layer = new SalesforceCapabilityLayer({sfConn: createFakeSfConn()});
     const err = layer.unsupportedCapability("streaming");
     assert.equal(err.category, ERROR_CATEGORIES.UNSUPPORTED_CAPABILITY);
+  });
+});
+
+describe("capability layer: the Universal Finder's searches", () => {
+  test("search scope: the object names from Salesforce's scopeOrder list, cached; anything that is not an API name is dropped", async () => {
+    const sfConn = createFakeSfConn();
+    const rest = sfConn.rest.bind(sfConn);
+    let asked = 0;
+    sfConn.rest = async (url, options = {}) => {
+      if (/\/search\/scopeOrder$/.test(url)) {
+        asked++;
+        return [{type: "Account", url: "/services/data/v66.0/sobjects/Account"}, {type: "Project__c", url: "/services/data/v66.0/sobjects/Project__c"},
+          {type: "x' OR y"}, null];
+      }
+      return rest(url, options);
+    };
+    // The popup's layer has a memory cache store.
+    const layer = new SalesforceCapabilityLayer({sfConn, cacheStore: new CacheStore({backend: new MemoryStorage()})});
+    assert.deepEqual(await layer.searchScopeOrder(), ["Account", "Project__c"]);
+    assert.deepEqual(await layer.searchScopeOrder(), ["Account", "Project__c"]);
+    assert.equal(asked, 1, "read once, then cached");
+  });
+
+  test("custom fields anywhere: __c and the namespace dropped, spaces as one-character wildcards, and every field's object named", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      if (/FROM CustomField\b/.test(soql)) {
+        return {records: [
+          {Id: "00N000000000001AAA", DeveloperName: "Annual_Revenue", NamespacePrefix: null, TableEnumOrId: "Account"},
+          // A standard object whose name is 18 letters long, like an Id: it is still a name.
+          {Id: "00N000000000002AAA", DeveloperName: "Annual_Revenue", NamespacePrefix: null, TableEnumOrId: "ServiceAppointment"},
+          {Id: "00N000000000003AAA", DeveloperName: "Annual_Revenue", NamespacePrefix: "acme", TableEnumOrId: "01I000000000001AAA"}],
+        done: true};
+      }
+      if (/FROM CustomObject\b/.test(soql)) return {records: [{Id: "01I000000000001AAA", DeveloperName: "Invoice", NamespacePrefix: "acme"}], done: true};
+      throw new Error(`Unexpected Tooling query: ${soql}`);
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const found = await layer.searchCustomFields("annual revenue", {limit: 10});
+    assert.equal(queries[0], "SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId FROM CustomField WHERE DeveloperName LIKE '%annual_revenue%' "
+      + "ORDER BY DeveloperName LIMIT 10");
+    assert.deepEqual(found.records.map(record => `${record.EntityDefinition.QualifiedApiName}.${record.QualifiedApiName}`),
+      ["Account.Annual_Revenue__c", "ServiceAppointment.Annual_Revenue__c", "acme__Invoice__c.acme__Annual_Revenue__c"]);
+    assert.equal(queries.filter(query => /FROM CustomObject/.test(query)).length, 1, "only the custom object's Id is looked up");
+    assert.match(queries[1], /WHERE Id IN \('01I000000000001AAA'\)/);
+
+    const lastFieldQuery = () => queries.findLast(query => /FROM CustomField\b/.test(query));
+    await layer.searchCustomFields("acme__Rate__c");
+    assert.match(lastFieldQuery(), /WHERE DeveloperName LIKE '%Rate%' AND NamespacePrefix = 'acme' /);
+    await layer.searchCustomFields("x' OR Id != null");
+    assert.match(lastFieldQuery(), /DeveloperName LIKE '%x\\'_OR_Id_!=_null%'/, "quotes escaped; words joined by a one-character wildcard");
+    await layer.searchCustomFields("00N000000000002AAA");
+    assert.match(lastFieldQuery(), /WHERE Id = '00N000000000002AAA' /);
+  });
+
+  test("a custom object's API name by its Id", async () => {
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      assert.match(soql, /^SELECT Id, DeveloperName, NamespacePrefix FROM CustomObject WHERE Id = '01I000000000001AAA' LIMIT 1$/);
+      return {records: [{Id: "01I000000000001AAA", DeveloperName: "Invoice", NamespacePrefix: null}], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    assert.equal(await layer.customObjectById("01I000000000001AAA"), "Invoice__c");
+    await assert.rejects(() => layer.customObjectById("Account"), /Salesforce ID/);
+  });
+
+  test("code search: Tooling SOSL per kind; one kind Salesforce refuses is reported, the other still answers", async () => {
+    const urls = [];
+    const sfConn = createFakeSfConn();
+    sfConn.rest = async url => {
+      const decoded = decodeURIComponent(url);
+      urls.push(decoded);
+      if (/ApexPage/.test(decoded)) throw Object.assign(new Error("Access denied"), {name: "Forbidden"});
+      return {searchRecords: [{attributes: {type: "ApexClass", url: "/services/data/v66.0/tooling/sobjects/ApexClass/01p000000000001AAA"},
+        Id: "01p000000000001AAA",
+        Name: "Billing",
+        NamespacePrefix: null}]};
+    };
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const result = await layer.searchCode("Region__c {x}", {limit: 7, kinds: ["apex", "visualforce"]});
+    // The two requests run at once, in either order.
+    const apex = urls.find(url => url.includes("ApexClass("));
+    assert.ok(apex.endsWith("/services/data/v66.0/tooling/search/?q=FIND {Region__c \\{x\\}*} IN ALL FIELDS RETURNING "
+      + "ApexClass(Id, Name, NamespacePrefix), ApexTrigger(Id, Name, NamespacePrefix, TableEnumOrId) LIMIT 7"), apex);
+    assert.ok(urls.some(url => url.endsWith("RETURNING ApexPage(Id, Name, NamespacePrefix), ApexComponent(Id, Name, NamespacePrefix) LIMIT 7")));
+    assert.deepEqual(result.records.map(record => record.Name), ["Billing"]);
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0].kind, "visualforce");
+    assert.equal(result.failures[0].category, ERROR_CATEGORIES.AUTHORIZATION);
+    assert.deepEqual(await layer.searchCode("a"), {records: [], failures: []}, "under 2 characters, nothing is asked");
+  });
+
+  test("the Recycle Bin: queryAll for one deleted record, by validated names and Id", async () => {
+    const urls = [];
+    const sfConn = createFakeSfConn();
+    sfConn.rest = async url => {
+      urls.push(decodeURIComponent(url));
+      return {records: [{attributes: {type: "Account"}, Id: "001000000000001AAA", Name: "Old Co"}]};
+    };
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const deleted = await layer.findDeletedRecord("Account", "001000000000001AAA", ["Name"]);
+    assert.equal(deleted.Name, "Old Co");
+    assert.ok(urls[0].endsWith("/queryAll/?q=SELECT Id, Name FROM Account WHERE Id = '001000000000001AAA' AND IsDeleted = true LIMIT 1"), urls[0]);
+    await assert.rejects(() => layer.findDeletedRecord("Account; DELETE", "001000000000001AAA"), /API name/);
+    await assert.rejects(() => layer.findDeletedRecord("Account", "001000000000001AAA", ["Name, Secret__c"]), /API name/);
+  });
+});
+
+describe("capability layer: Impact Explorer's reads", () => {
+  test("dependencies for several Ids at once, in one bounded Tooling query", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    await layer.getDependenciesFor(["300000000000001AAA", "301000000000001AAA", "300000000000001AAA"], {direction: "usedBy"});
+    assert.match(queries[0], /FROM MetadataComponentDependency WHERE RefMetadataComponentId IN \('300000000000001AAA', '301000000000001AAA'\)$/);
+    await layer.getDependenciesFor(["01p000000000001AAA"], {direction: "dependsOn"});
+    assert.match(queries[1], /WHERE MetadataComponentId IN \('01p000000000001AAA'\)$/);
+    await assert.rejects(async () => layer.getDependenciesFor(["x' OR 1=1"]), /Salesforce ID/);
+    await assert.rejects(async () => layer.getDependenciesFor(["01p000000000001AAA"], {direction: "sideways"}), /direction/);
+  });
+
+  test("one flow by exact identity: its DurableId (an Id or a name), its namespaced API name, then its label, first match wins", async () => {
+    const queries = [];
+    const provided = {DurableId: "standard_approvals__EvaluateApproval", ApiName: "EvaluateApproval", NamespacePrefix: "standard_approvals"};
+    const sfConn = createFakeSfConn({normalHandler(soql) {
+      queries.push(soql);
+      // This org's view has no RecordTriggerType: the richest field set falls back to the next.
+      if (/\bRecordTriggerType\b/.test(soql)) {
+        throw new SalesforceError(ERROR_CATEGORIES.BAD_REQUEST, "No such column 'RecordTriggerType'", {statusCode: 400,
+          body: [{errorCode: "INVALID_FIELD", message: "No such column 'RecordTriggerType'"}]});
+      }
+      if (/WHERE NamespacePrefix = 'standard_approvals' AND ApiName = 'EvaluateApproval' LIMIT 5$/.test(soql)
+        || /WHERE DurableId = 'standard_approvals__EvaluateApproval' LIMIT 5$/.test(soql)) return {records: [provided], done: true};
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const byDurableId = await layer.findFlowDefinition("standard_approvals__EvaluateApproval");
+    assert.deepEqual(byDurableId.records, [provided]);
+    assert.equal(byDurableId.matchedBy, "DurableId");
+    assert.equal(queries.length, 2, "one retry without the missing field, then the first shape matched");
+    assert.match(queries[1], /^SELECT DurableId, ApiName, Label, Description, .* FROM FlowDefinitionView WHERE DurableId = 'standard_approvals__EvaluateApproval' LIMIT 5$/);
+
+    queries.length = 0;
+    const missing = await layer.findFlowDefinition("Evaluate it: O'Brien's \\ flow");
+    assert.deepEqual(missing.records, []);
+    assert.deepEqual(queries, [String.raw`SELECT DurableId, ApiName, Label, Description, ProcessType, TriggerType, TriggerObjectOrEventLabel, NamespacePrefix, ManageableState, `
+      + String.raw`IsTemplate, ActiveVersionId, LatestVersionId, VersionNumber, IsActive, LastModifiedDate, LastModifiedBy FROM FlowDefinitionView `
+      + String.raw`WHERE Label = 'Evaluate it: O\'Brien\'s \\ flow' LIMIT 5`], "a label is the only shape it can be, quoted for an exact match");
+
+    queries.length = 0;
+    await layer.findFlowDefinition("other__Thing");
+    assert.deepEqual(queries.map(soql => soql.replace(/^.* WHERE /, "")), ["DurableId = 'other__Thing' LIMIT 5", "ApiName = 'other__Thing' LIMIT 5",
+      "NamespacePrefix = 'other' AND ApiName = 'Thing' LIMIT 5", "Label = 'other__Thing' LIMIT 5"]);
+    await assert.rejects(async () => layer.findFlowDefinition("  "), /between 1 and 255/);
+  });
+
+  test("Permission Analysis suggestions: recent sign-ins, recent custom fields, the org's own code first; bounded, read-only", async () => {
+    const queries = [];
+    let ownCode = false;
+    const sfConn = createFakeSfConn({
+      normalHandler(soql) {
+        queries.push(soql);
+        if (/FROM ApexClass WHERE NamespacePrefix = null/.test(soql)) return {records: ownCode ? [{Id: "01p000000000001AAA", Name: "Mine"}] : [], done: true};
+        if (/FROM ApexClass ORDER BY/.test(soql)) return {records: [{Id: "01p000000000002AAA", Name: "Packaged", NamespacePrefix: "acme"}], done: true};
+        return {records: [], done: true};
+      },
+      toolingHandler(soql) {
+        queries.push(soql);
+        return {records: [{Id: "00N000000000001AAA", DeveloperName: "Region", NamespacePrefix: null, TableEnumOrId: "Account"}], done: true};
+      }
+    });
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    await layer.recentlyActiveUsers({limit: 25});
+    assert.match(queries.at(-1), /FROM User WHERE IsActive = true AND LastLoginDate != null WITH USER_MODE ORDER BY LastLoginDate DESC LIMIT 25$/);
+    const fields = await layer.recentCustomFields({limit: 50});
+    assert.match(queries.at(-1), /FROM CustomField ORDER BY LastModifiedDate DESC LIMIT 50$/);
+    assert.equal(`${fields.records[0].EntityDefinition.QualifiedApiName}.${fields.records[0].QualifiedApiName}`, "Account.Region__c");
+    const packaged = await layer.recentCode("ApexClass", {limit: 50});
+    assert.deepEqual([packaged.managedIncluded, packaged.records[0].Name], [true, "Packaged"], "no code of its own: the packages' code, said so");
+    ownCode = true;
+    const own = await layer.recentCode("ApexClass", {limit: 40});
+    assert.deepEqual([own.managedIncluded, own.records[0].Name], [false, "Mine"]);
+    assert.match(queries.at(-1), /^SELECT Id, Name, NamespacePrefix, Status, ApiVersion, LastModifiedDate, LastModifiedBy\.Name FROM ApexClass WHERE NamespacePrefix = null ORDER BY LastModifiedDate DESC LIMIT 40$/);
+    await assert.rejects(async () => layer.recentCode("User"), /ApexClass or ApexPage/);
+    await assert.rejects(async () => layer.recentlyActiveUsers({limit: 500}), /limit/);
+  });
+
+  test("custom fields named with their object, by validated Ids", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      queries.push(soql);
+      if (/FROM CustomField WHERE Id IN/.test(soql)) {
+        return {records: [{Id: "00N000000000002AAA", DeveloperName: "Region_Label", NamespacePrefix: null, TableEnumOrId: "Account"},
+          {Id: "00N000000000003AAA", DeveloperName: "Score", NamespacePrefix: "acme", TableEnumOrId: "01I000000000001AAA"}],
+        done: true};
+      }
+      if (/FROM CustomObject WHERE Id IN/.test(soql)) return {records: [{Id: "01I000000000001AAA", DeveloperName: "Project", NamespacePrefix: null}], done: true};
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const named = await layer.getCustomFieldNames(["00N000000000002AAA", "00N000000000003AAA", "00N000000000002AAA"]);
+    assert.match(queries[0], /FROM CustomField WHERE Id IN \('00N000000000002AAA', '00N000000000003AAA'\)$/);
+    assert.deepEqual(named.records.map(record => `${record.EntityDefinition.QualifiedApiName}.${record.QualifiedApiName}`), ["Account.Region_Label__c", "Project__c.acme__Score__c"]);
+    await assert.rejects(async () => layer.getCustomFieldNames(["00N' OR Id != null"]), /Salesforce ID/);
+  });
+
+  test("one field's grants, editors, fill and values: validated names, read-only aggregate queries", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({normalHandler(soql) {
+      queries.push(soql);
+      if (/COUNT_DISTINCT/.test(soql)) return {records: [{n: 12}], done: true};
+      if (/^SELECT COUNT\(Id\) total/.test(soql)) return {records: [{total: 50, c0: 20}], done: true};
+      if (/GROUP BY/.test(soql)) return {records: [{v: "EMEA", n: 9}, {v: null, n: 3}], done: true};
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    await layer.getFieldGrants("Account", "Region__c");
+    assert.match(queries[0], /FROM FieldPermissions WHERE SobjectType = 'Account' AND Field = 'Account\.Region__c'$/);
+    assert.equal(await layer.countFieldEditors("Account", "Region__c"), 12);
+    assert.match(queries[1], /PermissionSetId IN \(SELECT ParentId FROM FieldPermissions WHERE SobjectType = 'Account' AND Field = 'Account\.Region__c' AND PermissionsEdit = true\)$/);
+    assert.deepEqual(await layer.countFieldValues("Account", "Region__c"), {total: 50, filled: 20});
+    assert.equal(queries[2], "SELECT COUNT(Id) total, COUNT(Region__c) c0 FROM Account");
+    assert.deepEqual(await layer.topFieldValues("Account", "Region__c", {limit: 5}), [{value: "EMEA", count: 9}]);
+    assert.equal(queries[3], "SELECT Region__c v, COUNT(Id) n FROM Account WHERE Region__c != null GROUP BY Region__c ORDER BY COUNT(Id) DESC LIMIT 5");
+    await assert.rejects(async () => layer.countFieldValues("Account", "Name) FROM User --"), /API name/);
+    await assert.rejects(async () => layer.getFieldGrants("Account; DELETE", "Name"), /API name/);
+  });
+
+  test("Apex code and test coverage, by validated Ids only", async () => {
+    const urls = [];
+    const sfConn = createFakeSfConn({toolingHandler(soql) {
+      urls.push(soql);
+      if (/FROM ApexCodeCoverageAggregate/.test(soql)) return {records: [{NumLinesCovered: 30, NumLinesUncovered: 10}], done: true};
+      if (/FROM ApexCodeCoverage\b/.test(soql)) {
+        return {records: [{ApexTestClassId: "01p000000000009AAA", TestMethodName: "b"}, {ApexTestClassId: "01p000000000009AAA", TestMethodName: "a"}], done: true};
+      }
+      if (/FROM ApexClass WHERE Id IN/.test(soql)) return {records: [{Id: "01p000000000009AAA", Name: "ServiceTest", NamespacePrefix: null}], done: true};
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const coverage = await layer.getApexTestCoverage("01p000000000001AAA");
+    assert.deepEqual(coverage, {covered: 30, uncovered: 10, tests: [{id: "01p000000000009AAA", name: "ServiceTest", methods: ["a", "b"]}]});
+    await layer.getApexSources("ApexClass", ["01p000000000001AAA"]);
+    assert.ok(urls.some(soql => soql === "SELECT Id, Name, NamespacePrefix, Body FROM ApexClass WHERE Id IN ('01p000000000001AAA')"));
+    assert.throws(() => layer.getApexSources("ApexPage", ["066000000000001AAA"]), /ApexClass or ApexTrigger/);
+    assert.throws(() => layer.getApexSources("ApexClass", Array.from({length: 26}, (_, index) => `01p${String(index).padStart(15, "0")}`)), /At most 25/);
+  });
+});
+
+describe("capability layer: Impact Explorer's recommendations", () => {
+  test("recent changes per kind, bounded and newest first; a kind Salesforce refuses does not hide the others", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({
+      toolingHandler(soql) {
+        queries.push(soql);
+        if (/FROM CustomField\b/.test(soql)) {
+          return {records: [{Id: "00N000000000001AAA",
+            DeveloperName: "Region",
+            NamespacePrefix: null,
+            TableEnumOrId: "Account",
+            LastModifiedDate: "2026-10-22T09:00:00.000+0000",
+            LastModifiedBy: {Name: "Ada Admin"}}],
+          done: true};
+        }
+        throw Object.assign(new Error("Access denied"), {name: "Forbidden"});
+      },
+      normalHandler(soql) {
+        queries.push(soql);
+        return {records: [], done: true};
+      }
+    });
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const result = await layer.recentComponentChanges({days: 30, limit: 4});
+    assert.equal(result.records.CustomField[0].QualifiedApiName, "Region__c");
+    assert.equal(result.records.CustomField[0].EntityDefinition.QualifiedApiName, "Account");
+    assert.deepEqual(result.records.ValidationRule, []);
+    assert.deepEqual(result.failures, [{kind: "ValidationRule", message: "Access denied"}]);
+    assert.ok(queries.every(soql => !/FROM (?:CustomField|FlowDefinitionView|ApexClass|ApexTrigger|ValidationRule)\b/.test(soql)
+      || /LastModifiedDate = LAST_N_DAYS:30 ORDER BY LastModifiedDate DESC LIMIT 4$/.test(soql)), queries.join("\n"));
+    assert.ok(queries.some(soql => /FROM ApexClass WHERE NamespacePrefix = null AND /.test(soql)), "managed code is not recommended");
+    await assert.rejects(async () => layer.recentComponentChanges({days: 0}), /days/);
+    await assert.rejects(async () => layer.recentComponentChanges({limit: 50}), /limit/);
+  });
+
+  test("what runs on every save: active record-triggered flows and active unmanaged triggers", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({normalHandler(soql) {
+      queries.push(soql);
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    await layer.activeSaveAutomation({limit: 3});
+    assert.ok(queries.some(soql => /FROM FlowDefinitionView WHERE IsActive = true AND TriggerType IN \('RecordBeforeSave', 'RecordAfterSave', 'RecordBeforeDelete'\) ORDER BY LastModifiedDate DESC LIMIT 3$/.test(soql)));
+    assert.ok(queries.some(soql => /FROM ApexTrigger WHERE Status = 'Active' AND NamespacePrefix = null ORDER BY LastModifiedDate DESC LIMIT 3$/.test(soql)));
+  });
+
+  test("record counts: only well-formed rows, cached", async () => {
+    const sfConn = createFakeSfConn();
+    const rest = sfConn.rest.bind(sfConn);
+    let asked = 0;
+    sfConn.rest = async (url, options = {}) => {
+      if (/\/limits\/recordCount$/.test(url)) {
+        asked++;
+        return {sObjects: [{name: "Account", count: 12}, {name: "Bad"}, null]};
+      }
+      return rest(url, options);
+    };
+    const layer = new SalesforceCapabilityLayer({sfConn, cacheStore: new CacheStore({backend: new MemoryStorage()})});
+    assert.deepEqual(await layer.getRecordCounts(), [{name: "Account", count: 12}]);
+    await layer.getRecordCounts();
+    assert.equal(asked, 1);
+  });
+});
+
+describe("capability layer: who has access through permission set groups", () => {
+  test("custom permissions by label, API name or Id, with the term escaped", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({normalHandler(soql) {
+      queries.push(soql);
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    await layer.searchCustomPermissions("refund's");
+    assert.match(queries[0], /FROM CustomPermission WHERE MasterLabel LIKE '%refund\\'s%' OR DeveloperName LIKE '%refund\\'s%' ORDER BY MasterLabel LIMIT 25$/);
+    await layer.searchCustomPermissions("0CP000000000001AAA");
+    assert.match(queries[1], /WHERE Id = '0CP000000000001AAA' ORDER BY/);
+    await layer.searchCustomPermissions("");
+    assert.match(queries[2], /FROM CustomPermission ORDER BY MasterLabel LIMIT 25$/);
+  });
+
+  test("a group's structure: the group, its components, its combined permission set and its muting permission set", async () => {
+    const queries = [];
+    const sfConn = createFakeSfConn({normalHandler(soql) {
+      queries.push(soql);
+      if (/FROM PermissionSetGroup WHERE/.test(soql)) return {records: [{Id: "0PG000000000001AAA", MasterLabel: "Support Bundle", Status: "Updated"}], done: true};
+      if (/FROM PermissionSetGroupComponent WHERE PermissionSetGroupId/.test(soql)) {
+        return {records: [{PermissionSetGroupId: "0PG000000000001AAA", PermissionSetId: "0PS000000000003AAA"},
+          {PermissionSetGroupId: "0PG000000000001AAA", PermissionSetId: "0QM000000000001AAA"}],
+        done: true};
+      }
+      if (/FROM PermissionSet WHERE PermissionSetGroupId/.test(soql)) return {records: [{Id: "0PS000000000005AAA", PermissionSetGroupId: "0PG000000000001AAA"}], done: true};
+      if (/FROM MutingPermissionSet/.test(soql)) return {records: [{Id: "0QM000000000001AAA", MasterLabel: "No Edit"}], done: true};
+      return {records: [], done: true};
+    }});
+    const layer = new SalesforceCapabilityLayer({sfConn});
+    const structure = await layer.getPermissionSetGroupStructure(["0PG000000000001AAA"]);
+    assert.equal(structure.groups[0].MasterLabel, "Support Bundle");
+    assert.equal(structure.components.length, 2);
+    assert.equal(structure.combined[0].Id, "0PS000000000005AAA");
+    assert.deepEqual(structure.muting.map(row => row.MasterLabel), ["No Edit"]);
+    assert.ok(queries.some(soql => /FROM MutingPermissionSet WHERE Id IN \('0QM000000000001AAA'\)$/.test(soql)), "only the muting component is looked up");
+    await layer.getGroupsContainingPermissionSets(["0PS000000000003AAA"]);
+    assert.ok(queries.some(soql => /FROM PermissionSetGroupComponent WHERE PermissionSetId IN \('0PS000000000003AAA'\)$/.test(soql)));
+    await assert.rejects(async () => layer.getPermissionSetGroupStructure(["x' OR Id != null"]), /Salesforce ID/);
   });
 });

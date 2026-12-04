@@ -46,6 +46,22 @@ test.describe("Popup navigation", () => {
     ActiveVersionId: "301000000000001AAA",
     LastModifiedDate: hoursAgo(2),
     LastModifiedBy: "Ada Admin"};
+  // A flow Salesforce provides in a managed package: FlowDefinitionView gives its namespaced name, not an Id, as its DurableId.
+  const providedFlow = {DurableId: "standard_approvals__EvaluateApproval",
+    ApiName: "EvaluateApproval",
+    Label: "Approvals Workflow: Evaluate Approval Requests",
+    Description: "Evaluates approval requests and routes them.",
+    ProcessType: "Flow",
+    TriggerType: null,
+    NamespacePrefix: "standard_approvals",
+    ManageableState: "installed",
+    IsTemplate: false,
+    IsActive: true,
+    ActiveVersionId: "301000000000009AAA",
+    LatestVersionId: "301000000000009AAA",
+    VersionNumber: 1,
+    LastModifiedDate: hoursAgo(500),
+    LastModifiedBy: "Jyoti Bhalse"};
   const records = list => ({records: list, totalSize: list.length, done: true});
   // A custom field on a standard object: its DurableId holds its Id, not its name.
   const regionField = {DurableId: "Account.00N000000000001", QualifiedApiName: "Region__c", Label: "Region", EntityDefinition: {QualifiedApiName: "Account"}};
@@ -62,6 +78,16 @@ test.describe("Popup navigation", () => {
       RefMetadataComponentId: "00N000000000001AAA",
       RefMetadataComponentName: "Region",
       RefMetadataComponentType: "CustomField"}];
+  // What the provided flow needs, as the dependency index lists it by its version's Id: a field is named bare.
+  const providedFlowRefersTo = [["01p000000000005AAA", "ApprovalEvaluator", "ApexClass", "standard_approvals"], ["00N000000000001AAA", "Region", "CustomField", null],
+    ["01I000000000001AAA", "Approval_Request", "CustomObject", null]].map(([id, name, type, namespace]) => ({MetadataComponentId: "301000000000009AAA",
+    MetadataComponentName: "EvaluateApproval",
+    MetadataComponentType: "Flow",
+    MetadataComponentNamespace: "standard_approvals",
+    RefMetadataComponentId: id,
+    RefMetadataComponentName: name,
+    RefMetadataComponentType: type,
+    RefMetadataComponentNamespace: namespace}));
   const denied = route => route.fulfill({status: 403,
     contentType: "application/json",
     body: JSON.stringify([{errorCode: "INSUFFICIENT_ACCESS", message: "You do not have access to Apex jobs"}])});
@@ -93,6 +119,31 @@ test.describe("Popup navigation", () => {
         await fulfillSuccess(route, {DailyApiRequests: {Max: 15000, Remaining: 1500},
           DataStorageMB: {Max: 1000, Remaining: 600},
           FileStorageMB: {Max: 1000, Remaining: 900}});
+        return;
+      }
+      // The user's search scope: the objects Salesforce's own search box uses for them.
+      if (/\/search\/scopeOrder$/.test(path)) {
+        await fulfillSuccess(route, [{type: "Account", url: `/services/data/v${apiVersion}/sobjects/Account`},
+          {type: "Contact", url: `/services/data/v${apiVersion}/sobjects/Contact`}]);
+        return;
+      }
+      // Code search (Tooling SOSL): Billing mentions Account in its code.
+      if (/\/tooling\/search\/?$/.test(path)) {
+        const q = new URL(url).searchParams.get("q") || "";
+        queries.push(q);
+        const apex = (id, name) => ({attributes: {type: "ApexClass", url: `/services/data/v${apiVersion}/tooling/sobjects/ApexClass/${id}`},
+          Id: id,
+          Name: name,
+          NamespacePrefix: null});
+        let found = [];
+        if (/RETURNING ApexClass/.test(q) && /FIND \{Region__c/.test(q)) found = [apex("01p000000000001AAA", "AccountService"), apex("01p000000000003AAA", "RegionSync")];
+        else if (/RETURNING ApexClass/.test(q) && /FIND \{acc/i.test(q)) found = [apex("01p000000000002AAA", "Billing")];
+        await fulfillSuccess(route, {searchRecords: found});
+        return;
+      }
+      if (/\/queryAll\/?$/.test(path)) {
+        queries.push(new URL(url).searchParams.get("q"));
+        await fulfillSuccess(route, records([]));
         return;
       }
       if (/\/search\/?$/.test(path)) {
@@ -177,12 +228,33 @@ test.describe("Popup navigation", () => {
           await fulfillSuccess(route, records(!/LIKE/i.test(query) || /LIKE '%acc/i.test(query) ? [account] : []));
           return;
         }
+        if (/^SELECT Id, Name, NamespacePrefix, Body FROM ApexClass WHERE Id IN/.test(query)) {
+          await fulfillSuccess(route, records([
+            {Id: "01p000000000001AAA", Name: "AccountService", NamespacePrefix: null, Body: "public class AccountService {\n  void go(Account a) {\n    a.Region__c = 'EMEA';\n  }\n}"},
+            {Id: "01p000000000003AAA", Name: "RegionSync", NamespacePrefix: null, Body: "public class RegionSync {\n  String f = 'Region__c';\n  Object v = rec.get(f);\n}"},
+            {Id: "01p000000000002AAA", Name: "Billing", NamespacePrefix: null, Body: "public class Billing { Account acc; }"}
+          ].filter(record => query.includes(record.Id))));
+          return;
+        }
+        if (/FROM ApexClass WHERE (?:Id = '01p000000000001AAA'|Name LIKE '%AccountService%')/.test(query)) {
+          await fulfillSuccess(route, records([{Id: "01p000000000001AAA", Name: "AccountService", NamespacePrefix: null, Status: "Active", LastModifiedDate: hoursAgo(30)}]));
+          return;
+        }
         if (/FROM FieldDefinition\b/i.test(query)) {
           await fulfillSuccess(route, records(/Region|00N000000000001/i.test(query) ? [regionField] : []));
           return;
         }
         if (/FROM MetadataComponentDependency\b/i.test(query)) {
-          await fulfillSuccess(route, records(/RefMetadataComponentId (= '00N000000000001'|IN \(.*'00N000000000001AAA')/.test(query) ? regionUsedBy : []));
+          if (/WHERE MetadataComponentId IN \('301000000000009AAA'\)/.test(query)) {
+            await fulfillSuccess(route, records(providedFlowRefersTo));
+            return;
+          }
+          await fulfillSuccess(route, records(/RefMetadataComponentId (= '00N000000000001'|IN \(.*'00N000000000001(AAA)?')/.test(query) ? regionUsedBy : []));
+          return;
+        }
+        // The dependency index names a custom field bare: Tooling CustomField gives its object.
+        if (/FROM CustomField WHERE Id IN \(.*'00N000000000001AAA'/.test(query)) {
+          await fulfillSuccess(route, records([{Id: "00N000000000001AAA", DeveloperName: "Region", NamespacePrefix: null, TableEnumOrId: "Account"}]));
           return;
         }
         // Object & impact: the object's custom fields.
@@ -279,9 +351,29 @@ test.describe("Popup navigation", () => {
           else await fulfillSuccess(route, records([]));
           return;
         }
+        // The provided flow: by exact identity (its DurableId is its name), or by its label in a name search.
+        if (/FROM FlowDefinitionView WHERE (?:DurableId = 'standard_approvals__EvaluateApproval'|NamespacePrefix = 'standard_approvals' AND ApiName = 'EvaluateApproval') /
+          .test(query) || /FROM FlowDefinitionView WHERE Label LIKE '%[^']*evaluate/i.test(query)) {
+          await fulfillSuccess(route, records([providedFlow]));
+          return;
+        }
+        if (/FROM FlowDefinitionView WHERE (?:ApiName LIKE '%[^']*evaluate|DurableId = |ApiName = |NamespacePrefix = |Label = )/i.test(query)
+          && !/'300000000000001AAA'|'Account_Before_Save'/.test(query)) {
+          await fulfillSuccess(route, records([]));
+          return;
+        }
+        // Also Impact Explorer's recommendations: changed recently, and active record-triggered flows.
         if (/FROM FlowDefinitionView\b/i.test(query) && (/TriggerObjectOrEventLabel =/i.test(query) || /IsTemplate = false/i.test(query)
-          || /LIKE/i.test(query))) {
+          || /LIKE/i.test(query) || /LAST_N_DAYS|IsActive = true/.test(query))) {
           await fulfillSuccess(route, records([flow]));
+          return;
+        }
+        if (/FROM ApexClass WHERE NamespacePrefix = null AND LastModifiedDate = LAST_N_DAYS/.test(query)) {
+          await fulfillSuccess(route, records([{Id: "01p000000000001AAA", Name: "AccountService", LastModifiedDate: hoursAgo(30), LastModifiedBy: {Name: "Ada Admin"}}]));
+          return;
+        }
+        if (/FROM ApexTrigger WHERE Status = 'Active'/.test(query)) {
+          await fulfillSuccess(route, records([{Id: "01q000000000001AAA", Name: "AccountTrigger", TableEnumOrId: "Account", LastModifiedDate: hoursAgo(80)}]));
           return;
         }
         if (/FROM User\b/i.test(query) && /WHERE Id =/i.test(query)) {
@@ -325,6 +417,13 @@ test.describe("Popup navigation", () => {
         }
         if (/SELECT COUNT\(\) FROM (\w+) WHERE OwnerId/i.test(query)) {
           await fulfillSuccess(route, {records: [], totalSize: 4, done: true});
+          return;
+        }
+        if (/FROM FieldPermissions WHERE SobjectType = 'Account' AND Field = 'Account\.Region__c'$/.test(query)) {
+          await fulfillSuccess(route, records([
+            {ParentId: profileSet.Id, Parent: {Label: "Standard User", IsOwnedByProfile: true, Profile: {Name: "Standard User"}}, PermissionsRead: true, PermissionsEdit: true},
+            {ParentId: salesAdmin.Id, Parent: {Label: "Sales Admin", Name: "Sales_Admin", IsOwnedByProfile: false}, PermissionsRead: true, PermissionsEdit: true},
+            {ParentId: "0PS000000000003AAA", Parent: {Label: "Viewers", Name: "Viewers", IsOwnedByProfile: false}, PermissionsRead: true, PermissionsEdit: false}]));
           return;
         }
         if (/FROM UserRecordAccess\b/i.test(query)) {
@@ -514,7 +613,8 @@ test.describe("Popup navigation", () => {
   test("universal search: grouped results arrive and open the existing features", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await search(popup).fill("acc");
-    const group = name => popup.locator(".sfi-group", {has: popup.locator(".sfi-group__title", {hasText: name})});
+    // By its name: a title also says what was searched (Records: "in 2 objects").
+    const group = name => popup.locator(`.sfi-group[aria-label="${name}"]`);
 
     await expect(group("Objects").getByRole("option", {name: /Account/}).first()).toBeVisible();
     await expect(group("Objects").locator("a.sfi-result__main").first()).toHaveAttribute("href", `inspect.html?host=${mockHost}&objectType=Account`);
@@ -525,7 +625,8 @@ test.describe("Popup navigation", () => {
     await expect(group("Flows").locator("a.sfi-result__main", {hasText: "Account Before Save"}))
       .toHaveAttribute("href", `flow-intelligence.html?host=${mockHost}&flowId=301000000000001AAA&flowDefId=300000000000001AAA`);
     await expect(group("Metadata").getByText('Search "acc" in Metadata 360')).toBeVisible();
-    expect(queries.some(query => /^FIND \{acc\*\} IN NAME FIELDS/.test(query || ""))).toBe(true);
+    expect(queries.some(query => /^FIND \{acc\*\} IN ALL FIELDS RETURNING Account\(Id, Name LIMIT 3\), Contact\(Id, Name LIMIT 3\) LIMIT 7$/
+      .test(query || ""))).toBe(true);
 
     // Object.Field finds fields; the keyboard picks a result.
     await search(popup).fill("Account.Annual");
@@ -538,18 +639,85 @@ test.describe("Popup navigation", () => {
     expect(errors).toEqual([]);
   });
 
-  test("a search that finds nothing says No results found and offers the Investigation Center (QA TC_CMD_03)", async ({page, extensionId}) => {
+  test("a search that finds nothing says No results found, in what you can see, says why, and offers the Investigation Center (QA TC_CMD_03)", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await search(popup).fill("XYZ999Metadata");
-    const empty = popup.getByRole("status").filter({hasText: "No results found"});
-    await expect(empty).toBeVisible();
-    await expect(empty).toContainText("Nothing in this org matches “XYZ999Metadata”.");
+    await expect(popup.getByRole("status").filter({hasText: "No results found"})).toBeVisible();
+    const empty = popup.getByRole("region", {name: "No results"});
+    // Never "does not exist": only what this user can see was searched.
+    await expect(empty).toContainText("Nothing matches “XYZ999Metadata” in what you can see in this org.");
     // Salesforce was asked before saying so.
     expect(queries.some(query => /XYZ999Metadata/i.test(query))).toBe(true);
+    // What was checked: the objects searched, their names read directly (not through the search index), and sharing.
+    const checks = empty.getByRole("list", {name: "What Orglyst checked"});
+    await expect(checks).toContainText("Searched records in 2 objects");
+    await expect(checks).toContainText("Account and Contact: every searchable field.");
+    await expect(checks).toContainText("Not searchable for you");
+    await expect(checks).toContainText("Opportunity, Lead and Case");
+    await expect(checks).toContainText("No record you can see has it in its name");
+    await expect(checks).toContainText("Read directly in Account and Contact, without the search index.");
+    expect(queries).toContain("SELECT Id, Name FROM Account WHERE Name LIKE '%XYZ999Metadata%' LIMIT 3");
+    // John has View All Data (Sales Admin), so sharing hides nothing from him.
+    await expect(checks).toContainText("Sharing hides nothing from you");
+    await expect(checks).toContainText("Search matches the start of words");
+    await expect(empty.getByText("Checking…")).toHaveCount(0);
     await empty.getByRole("button", {name: "Investigate it in the Investigation Center"}).click();
     const center = region(popup, "Investigation Center");
     await expect(center.locator("#sfi-inv-question")).toHaveValue('Where is "XYZ999Metadata" used in this org?');
     await popup.getByRole("button", {name: "Back to Search"}).click();
+    expect(errors).toEqual([]);
+  });
+
+  test("Universal Finder: filters narrow and deepen the search, every group says what it searched, and results copy their Id", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await search(popup).fill("acc");
+    const filters = popup.getByRole("group", {name: "Show only"});
+    const chip = name => filters.getByRole("button", {name: new RegExp(`^${name}`)});
+    // By its name: a title also says what was searched (Records: "in 2 objects").
+    const group = name => popup.locator(`.sfi-group[aria-label="${name}"]`);
+    await expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    // Each group says what it searched; the filters count where the matches are.
+    await expect(group("Records").locator(".sfi-group__meta")).toHaveText("in 2 objects");
+    await expect(chip("Records").locator(".sfi-filter__count")).toHaveText("1");
+    // Code: names first, then code that mentions the term, from Salesforce's search index.
+    await expect(group("Code")).toContainText("Billing");
+    await expect(group("Code")).toContainText("“acc” in its code");
+    // What was searched, and what could not be.
+    await popup.getByRole("button", {name: /What was searched/}).click();
+    const coverage = popup.getByRole("region", {name: "What was searched"});
+    await expect(coverage).toContainText("Only what your Salesforce access lets you see");
+    await expect(coverage).toContainText("Account and Contact: every searchable field, only the records you can see.");
+    await expect(coverage).toContainText("Not searchable for you: Opportunity, Lead and Case");
+    // Copy: the record's Id, said on the button and to screen readers.
+    await group("Records").getByRole("button", {name: "Copy Id of Acme Corp"}).click();
+    await expect(group("Records").getByRole("button", {name: "Copy Id of Acme Corp"})).toHaveText("Copied ✓");
+    await expect(popup.locator(".sfi-sr-only")).toHaveText(`Id copied: ${accountRecordId}`);
+    // Records only, searched deeper: more of each object's records, nothing else.
+    await chip("Records").click();
+    await expect(chip("Records")).toHaveAttribute("aria-pressed", "true");
+    await expect(group("Records").locator("a.sfi-result__main", {hasText: "Acme Corp"})).toBeVisible();
+    await expect(group("Users")).toHaveCount(0);
+    expect(queries.some(query => /^FIND \{acc\*\} IN ALL FIELDS RETURNING Account\(Id, Name LIMIT 10\), Contact\(Id, Name LIMIT 10\) LIMIT 41$/
+      .test(query || ""))).toBe(true);
+    // Escape starts over, at All.
+    await search(popup).press("Escape");
+    await search(popup).fill("acc");
+    await expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    await expect(group("Users")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("an Id is looked up whatever the filter: the record by its name, or none you can see, said so", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await search(popup).fill(accountRecordId);
+    await expect(popup.getByRole("group", {name: "Show only"})).toHaveCount(0);
+    const records = popup.locator(".sfi-group", {has: popup.locator(".sfi-group__title", {hasText: "Records"})});
+    await expect(records.locator("a.sfi-result__main", {hasText: "Acme Corp"})).toHaveAttribute("href", `https://${mockHost}/${accountRecordId}`);
+    await search(popup).fill("003000000000009AAA");
+    const empty = popup.getByRole("region", {name: "No results"});
+    await expect(empty.getByRole("list", {name: "What Orglyst checked"})).toContainText("No Contact with this Id that you can see");
+    await expect(empty).toContainText("It is not in the Recycle Bin either.");
+    expect(queries).toContain("SELECT Id, Name FROM Contact WHERE Id = '003000000000009AAA' AND IsDeleted = true LIMIT 1");
     expect(errors).toEqual([]);
   });
 
@@ -1153,6 +1321,182 @@ test.describe("Popup navigation", () => {
     expect(errors).toEqual([]);
   });
 
+  test("Impact Explorer: a field's reach, the code that names it, who can edit it, a checklist, and the next component in turn", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await tab(popup, "Command").click();
+    const tile = region(popup, "Quick actions").getByRole("button", {name: /Impact Explorer/});
+    await expect(tile).toContainText("NEW");
+    await tile.click();
+    const impact = region(popup, "Impact Explorer");
+    await expect(impact.getByRole("heading", {name: "What happens if I change this?"})).toBeVisible();
+    // Object.Field suggests that object's fields; Enter analyzes the one marked.
+    const box = impact.getByRole("combobox", {name: "What do you want to change?"});
+    await box.fill("Account.Reg");
+    await expect(impact.getByRole("listbox", {name: "Suggestions"}).getByRole("option")).toHaveText([/Account\.Region__c.*Region · picklist/]);
+    await box.press("Enter");
+
+    // The verdict, from evidence: what uses it, what names it only in code, who can edit it, how full it is.
+    await expect(impact.locator(".sfi-ix-hero code")).toHaveText("Account.Region__c");
+    const verdict = impact.locator(".sfi-ix-verdict");
+    await expect(verdict).toContainText("Change risk");
+    await expect(verdict.locator(".sfi-ix-verdict__top strong")).toHaveText("Medium");
+    await expect(verdict).toContainText("2 components use it, 1 more names it in code, 7 active users can edit it and 0% of 10 records hold a value.");
+    await expect(verdict.getByRole("listitem")).toHaveCount(3);
+    await verdict.getByRole("button", {name: "Show all 4 reasons"}).click();
+    await expect(verdict.getByRole("listitem")).toHaveCount(4);
+    expect(queries).toContain("SELECT COUNT(Id) total, COUNT(Region__c) c0 FROM Account");
+
+    // How it's connected: what it affects on the left (with the class that only names it in code), what it needs on the right.
+    const connections = impact.locator(".sfi-ix-conn");
+    await expect(connections.locator(".sfi-ix-conn__side--left .sfi-ix-conn__count")).toHaveText("3");
+    await expect(connections.locator(".sfi-ix-conn__side--right .sfi-ix-conn__count")).toHaveText("0");
+    const map = impact.getByRole("group", {name: "How Region is connected"});
+    await expect(map.getByRole("button")).toHaveCount(3);
+    await expect(map.getByRole("button", {name: "What it affects: Automation (flows), 1"})).toBeVisible();
+    await expect(map.locator(".sfi-ix-pill__label")).toContainText(["Automation", "Apex", "In code", "Nothing found"]);
+    // The number tiles under the map are gone: what they said is in the map and the tabs.
+    await expect(impact.locator(".sfi-ix-stat")).toHaveCount(0);
+    await expect(map.getByRole("button", {name: "What it affects: Apex and Visualforce, 1"})).toBeVisible();
+    await expect(map).toContainText("Nothing found");
+    await map.getByRole("button", {name: "What it affects: Named only in code, 1"}).click();
+    const panel = impact.getByRole("tabpanel");
+    const rows = panel.locator(".sfi-ix-item");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("RegionSync");
+    await expect(rows.first()).toContainText("named in code only");
+    await expect(rows.first().locator(".sfi-ix-code")).toContainText("L2String f = 'Region__c';");
+    await panel.getByRole("button", {name: /^All/}).click();
+    await expect(rows).toHaveCount(3);
+    await expect(panel.locator(".sfi-ix-item", {hasText: "AccountService"})).toContainText("also named in code");
+
+    // Access: the active users who can edit it, and the grants that give it.
+    await impact.getByRole("tab", {name: "Access"}).click();
+    await expect(panel.locator(".sfi-ix-access__big")).toContainText("7 active users can edit it");
+    await expect(panel.locator(".sfi-ix-grants").first()).toContainText("Sales Admin");
+    await expect(panel.locator(".sfi-ix-grants.is-read")).toContainText("Viewers");
+
+    // The checklist is ticked off here; blind spots say what none of this can see.
+    await impact.getByRole("tab", {name: /^Checklist/}).click();
+    await panel.getByRole("checkbox").first().check();
+    await expect(panel).toContainText(/1 of \d+ done/);
+    await expect(impact.getByRole("tab", {name: /^Checklist/})).toContainText(/1\/\d+/);
+    await impact.getByRole("tab", {name: "Not checked"}).click();
+    await expect(panel).toContainText("Integrations and other systems");
+    await expect(panel).toContainText("Reports, list views and dashboards");
+    await impact.getByRole("button", {name: "Copy impact summary"}).click();
+    await expect(impact.getByRole("button", {name: "Copied"})).toBeVisible();
+
+    // A component it affects opens in turn, with the way back.
+    await impact.getByRole("tab", {name: /^Affects/}).click();
+    await panel.locator(".sfi-ix-item", {hasText: "AccountService"}).getByRole("button", {name: "Impact ›"}).click();
+    await expect(impact.locator(".sfi-ix-hero code")).toHaveText("AccountService");
+    await expect(impact.getByRole("tab", {name: "Tests"})).toBeVisible();
+    await impact.getByRole("button", {name: /Back to Account\.Region__c/}).click();
+    await expect(impact.locator(".sfi-ix-hero code")).toHaveText("Account.Region__c");
+
+    // Command remembers it under Recent > Analyzed in Search.
+    await popup.getByRole("button", {name: "Back to Command"}).click();
+    await tab(popup, "Search").click();
+    await popup.getByRole("tablist", {name: "Recent"}).getByRole("tab", {name: "Analyzed"}).click();
+    await expect(popup.getByRole("tabpanel", {name: "Analyzed"})).toContainText("Account.Region__c");
+    expect(errors).toEqual([]);
+  });
+
+  test("Impact Explorer recommends from the org when the box is clicked: recent changes, what runs on save, the largest objects", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await tab(popup, "Command").click();
+    await region(popup, "Quick actions").getByRole("button", {name: /Impact Explorer/}).click();
+    const impact = region(popup, "Impact Explorer");
+    const box = impact.getByRole("combobox", {name: "What do you want to change?"});
+    const recs = impact.getByRole("listbox", {name: "Recommended from your org"});
+    // The box has focus when Impact Explorer opens, so the org's recommendations are there at once.
+    await expect(recs).toBeVisible();
+    await expect(recs.locator(".sfi-ix-recs__title")).toHaveText(["Changed in the last 30 days", "Runs on every save", "Objects with the most records"]);
+    const changed = recs.locator(".sfi-ix-recs__group").first().getByRole("option");
+    await expect(changed).toHaveCount(3);
+    await expect(changed.nth(0)).toContainText("Account Before Save");
+    await expect(changed.nth(1)).toContainText("Account.Region__c");
+    await expect(changed.nth(1)).toContainText("by Ada Admin");
+    await expect(recs).toContainText("AccountTrigger");
+    await expect(recs).toContainText("Apex trigger on Account");
+    await expect(recs).toContainText("1,234 records");
+    await expect(impact).toContainText("read just now · refresh");
+    // Clicking elsewhere closes it; clicking the box opens it again, without asking Salesforce twice.
+    const asked = queries.filter(query => /LAST_N_DAYS:30/.test(query)).length;
+    await impact.locator(".sfi-ix-intro").click();
+    await expect(recs).toHaveCount(0);
+    await box.click();
+    await expect(recs).toBeVisible();
+    expect(queries.filter(query => /LAST_N_DAYS:30/.test(query)).length).toBe(asked);
+    // The keyboard picks one: the second recent change is the field.
+    await box.press("ArrowDown");
+    await box.press("ArrowDown");
+    await expect(changed.nth(1)).toHaveAttribute("aria-selected", "true");
+    await box.press("Enter");
+    await expect(impact.locator(".sfi-ix-hero code")).toHaveText("Account.Region__c");
+    expect(errors).toEqual([]);
+  });
+
+  test("Impact Explorer opens a flow Salesforce provides from its suggestion, and says what it affects and what it needs", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await tab(popup, "Command").click();
+    await region(popup, "Quick actions").getByRole("button", {name: /Impact Explorer/}).click();
+    const impact = region(popup, "Impact Explorer");
+    await impact.getByRole("combobox", {name: "What do you want to change?"}).fill("Evaluate Approval");
+    const option = impact.getByRole("listbox", {name: "Suggestions"}).getByRole("option", {name: /Approvals Workflow: Evaluate Approval Requests/});
+    await expect(option).toContainText("Screen flow · standard_approvals__EvaluateApproval");
+    await option.getByRole("button").click();
+
+    // Found by its DurableId, which is its name, not an Id; what it is, from Salesforce.
+    await expect(impact.locator(".sfi-ix-hero code")).toHaveText("standard_approvals__EvaluateApproval");
+    await expect(impact.getByRole("alert")).toHaveCount(0);
+    expect(queries.some(query => /FROM FlowDefinitionView WHERE DurableId = 'standard_approvals__EvaluateApproval' LIMIT 5$/.test(query))).toBe(true);
+    await expect(impact.locator(".sfi-ix-hero small")).toHaveText("Screen flow");
+    const facts = impact.locator(".sfi-ix-facts");
+    await expect(facts).toContainText("When a user runs it from a page, button or action");
+    await expect(facts).toContainText("Managed packagestandard_approvals");
+    await expect(facts).toContainText("by Jyoti Bhalse");
+    await expect(impact.locator(".sfi-ix-hero__desc")).toHaveText("Evaluates approval requests and routes them.");
+    await expect(impact.locator(".sfi-ix-hero__note")).toContainText("Installed from a managed package");
+
+    // How it's connected: it affects nothing; it needs an Apex class, a field and an object.
+    const connections = impact.locator(".sfi-ix-conn");
+    await expect(connections.locator(".sfi-ix-conn__side--left .sfi-ix-conn__count")).toHaveText("0");
+    await expect(connections.locator(".sfi-ix-conn__side--right .sfi-ix-conn__count")).toHaveText("3");
+    const map = impact.getByRole("group", {name: "How Approvals Workflow: Evaluate Approval Requests is connected"});
+    await expect(map).toContainText("Nothing found");
+    await map.getByRole("button", {name: "What it needs: Fields, 1"}).click();
+    await expect(impact.getByRole("tab", {name: /^Needs/})).toHaveAttribute("aria-selected", "true");
+    const panel = impact.getByRole("tabpanel");
+    await expect(panel.locator(".sfi-ix-item")).toHaveCount(1);
+    // The index names the field bare ("Region"); Salesforce's CustomField gives its object.
+    await expect(panel.locator(".sfi-ix-item__name")).toHaveText("Account.Region__c");
+    await panel.getByRole("button", {name: /^All/}).click();
+    await expect(panel.locator(".sfi-ix-item__name")).toHaveText(["Account.Region__c", "Approval_Request", "standard_approvals__ApprovalEvaluator"]);
+
+    // Who can run it cannot be read without an Id: said plainly, and never counted as safe.
+    await impact.getByRole("tab", {name: "Access"}).click();
+    await expect(panel).toContainText("Salesforce gives this flow no record Id, so which profiles and permission sets can run it cannot be read.");
+    await expect(impact.locator(".sfi-ix-verdict")).toContainText("Not measured: who can run it");
+    await impact.getByRole("tab", {name: /^Affects/}).click();
+    await expect(panel).toContainText("Nothing uses it");
+    expect(errors).toEqual([]);
+  });
+
+  test("Impact Explorer opens on the page's field from its dashboard, and from a field in Search", async ({page, extensionId}) => {
+    const {popup, errors} = await openPopup(page, extensionId);
+    await search(popup).fill("Account.Reg");
+    const fields = popup.locator(".sfi-group[aria-label=\"Fields\"]");
+    await fields.locator(".sfi-result", {hasText: "Account.Region__c"}).getByRole("button", {name: "Impact"}).click();
+    await expect(region(popup, "Impact Explorer").locator(".sfi-ix-hero code")).toHaveText("Account.Region__c");
+    await popup.getByRole("button", {name: "Back to Search"}).click();
+    await showPage(page, `https://${mockHost}/lightning/setup/ObjectManager/Account/FieldsAndRelationships/Region__c/view`);
+    await tab(popup, "Command").click();
+    await popup.locator(".sfi-context").getByRole("group", {name: "Actions for this page"}).getByRole("button", {name: "Impact Explorer"}).click();
+    await expect(region(popup, "Impact Explorer").locator(".sfi-ix-hero code")).toHaveText("Account.Region__c");
+    expect(errors).toEqual([]);
+  });
+
   test("Record 360 without a record: a guide, your recent records, and finding one by name or Id", async ({page, extensionId}) => {
     const {popup, errors} = await openPopup(page, extensionId);
     await tab(popup, "Command").click();
@@ -1211,10 +1555,10 @@ test.describe("Popup navigation", () => {
     expect(await sections()).toEqual(["Quick actions"]);
     await expect(popup.getByText("Utilities")).toHaveCount(0);
     const tiles = region(popup, "Quick actions").locator(".sfi-tile-action__label");
-    await expect(tiles).toHaveText(["Inspect record", "Object & impact", "Check access", "Dependencies", "Compare records",
+    await expect(tiles).toHaveText(["Inspect record", "Impact Explorer", "Object & impact", "Check access", "Dependencies", "Compare records",
       "Metadata 360", "Explain with AI", "Ask Agent"]);
     await expect(region(popup, "Quick actions").locator(".sfi-tile-action__new")).toHaveCount(1);
-    await expect(region(popup, "Quick actions").locator(".sfi-tile-action", {hasText: "Object & impact"})).toContainText("NEW");
+    await expect(region(popup, "Quick actions").locator(".sfi-tile-action", {hasText: "Impact Explorer"})).toContainText("NEW");
     await expect(popup.locator(".sfi-explore-card")).toHaveCount(0);
     for (const heading of ["Data & Metadata", "Platform Tools", "Management"]) await expect(popup.getByText(heading, {exact: true})).toHaveCount(0);
 

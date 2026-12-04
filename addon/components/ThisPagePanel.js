@@ -202,6 +202,7 @@ export default class ThisPagePanel extends React.PureComponent {
         h(Badge, {ok: access.edit, label: "Edit"}), h(Badge, {ok: access.delete, label: "Delete"}))),
       this.renderAutomation(summary.automation, summary.automationError, summary.label),
       this.renderActions([
+        {label: "Impact Explorer", title: "What a change to this object would reach, before you make it", action: {type: "impact", subject: {type: "CustomObject", q: api}}},
         {label: "Analyze object & impact",
           title: "Change risk, automation, access, references and field health",
           action: {type: "object-analysis", objectApiName: api}},
@@ -241,6 +242,7 @@ export default class ThisPagePanel extends React.PureComponent {
       summary.formulaText ? h(Section, {title: "Formula"},
         h("pre", {className: "tp-code"}, `${summary.formulaText}${summary.formulaTruncated ? " …" : ""}`)) : null,
       this.renderActions([
+        {label: "Impact Explorer", title: "Everything a change to this field would reach, before you make it", action: {type: "impact", subject: {type: "CustomField", q: qualified}}},
         {label: "Where it's used", href: this.link("metadata-360", {type: "CustomField", q: qualified, tab: "Usage"})},
         {label: "How full it is",
           title: `Field health of ${summary.objectLabel}: how many records have a value in each field`,
@@ -278,6 +280,7 @@ export default class ThisPagePanel extends React.PureComponent {
         h(PartError, {error: summary.analysisError})),
       this.renderActions([
         {label: "Open in Flow Intelligence", href: this.link("flow-intelligence", {flowId: summary.flowVersionId, flowDefId: summary.flowDefinitionId || ""})},
+        summary.flowDefinitionId ? {label: "Impact Explorer", title: "What a change to this flow would reach", action: {type: "impact", subject: {type: "Flow", q: summary.flowDefinitionId}}} : null,
         summary.flowDefinitionId ? {label: "Flow Scanner", href: this.link("flow-scanner", {flowDefId: summary.flowDefinitionId, flowId: summary.flowVersionId})} : null,
         summary.flowDefinitionId ? {label: "Explore in Org Explorer", action: {type: "explore", component: {type: "Flow", q: summary.flowDefinitionId}}} : null]));
   }

@@ -28,7 +28,8 @@ export const RESULT_GROUPS = Object.freeze({
   OBJECTS: "Objects",
   FIELDS: "Fields",
   FLOWS: "Flows",
-  APEX: "Apex",
+  // Apex classes and triggers, Visualforce, Lightning web and Aura components.
+  CODE: "Code",
   PERMISSIONS: "Permissions",
   METADATA: "Metadata",
   SETUP: "Setup pages",
@@ -93,12 +94,6 @@ export const INTELLIGENCE_FEATURES = Object.freeze([
     detail: "Trace references across metadata and code",
     page: "dependencies-explorer",
     keywords: "dependency dependencies references where used"},
-  {id: "impact",
-    label: "Impact Analysis",
-    detail: "What a change to one component would affect",
-    page: "metadata-360",
-    params: {tab: "Impact"},
-    keywords: "impact change risk blast radius"},
   {id: "metadata-360",
     label: "Metadata 360",
     detail: "Everything about one component: dependencies, usage, access",
@@ -202,12 +197,19 @@ export function contextComponent(context) {
   }
 }
 
+/** The open page as something Impact Explorer analyzes: a field, an object (also on a record) or a flow; null elsewhere. */
+export function contextImpactSubject(context) {
+  const component = contextComponent(context);
+  return component && ["CustomField", "CustomObject", "Flow"].includes(component.type) ? {type: component.type, q: component.q} : null;
+}
+
 /**
- * Command's quick actions: the same eight every time (six without the Agent), each
+ * Command's quick actions: the same nine every time (seven without the Agent), each
  * aimed at the open page when there is one (otherwise it opens the place to choose
- * a subject). Inspect record opens Record 360; Object & impact is one view of the
- * object and what a change to it would affect; Compare records opens Record 360
- * side by side. `isNew` marks a tile with a NEW badge.
+ * a subject). Inspect record opens Record 360; Impact Explorer shows everything a
+ * change to a field, object, flow or Apex would reach; Object & impact is one view
+ * of an object; Compare records opens Record 360 side by side. `isNew` marks a
+ * tile with a NEW badge.
  */
 export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {}) {
   const {objectApiName, qualifiedField} = contextSubjects(context);
@@ -215,6 +217,7 @@ export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {})
   const onRecord = context?.kind === PAGE_KINDS.RECORD;
   const usedFirst = component && ["CustomObject", "CustomField"].includes(component.type);
   const describe = describeContext(context);
+  const impact = contextImpactSubject(context);
   const tile = (id, label, icon, detail, target) => ({key: `tile:${id}`, id, group: RESULT_GROUPS.ACTIONS, label, icon, detail, ...target});
   const access = (() => {
     switch (context?.kind) {
@@ -235,9 +238,13 @@ export function commandTiles(context, {host = null, agent = AGENT_ENABLED} = {})
     tile("inspect-record", "Inspect record", "inspect",
       onRecord ? "Record 360: every field, related record, change and access decision" : "Record 360: open a record by Id or URL",
       {action: {type: "record360", recordId: onRecord ? context.recordId : null, objectApiName: onRecord ? objectApiName : null}}),
+    tile("impact-explorer", "Impact Explorer", "target",
+      impact ? `What a change to ${impact.q === context?.flowDefinitionId ? "this flow" : impact.q} would reach`
+      : "What a change to a field, object, flow or Apex would reach",
+      {action: {type: "impact", subject: impact}, isNew: true}),
     tile("analyze-object", "Object & impact", "cube",
       objectApiName ? `${objectApiName}: change risk, automation, access, references and field health` : "Choose an object: change risk and impact",
-      {action: {type: "object-analysis", objectApiName: objectApiName || null}, isNew: true}),
+      {action: {type: "object-analysis", objectApiName: objectApiName || null}}),
     tile("check-access", "Check access", "shield", access.detail, {href: access.href}),
     tile("find-dependencies", "Dependencies", "link", component ? `${usedFirst ? "What uses" : "What it uses:"} ${component.q}` : "Choose a component",
       {action: {type: "explore", component, tab: usedFirst ? "Used By" : "Dependencies"}}),
@@ -281,7 +288,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
         add("permissions", "Check permissions", `Who can access ${objectApiName}`, {
           href: extensionLink("permission-analysis", {mode: "object", subject: objectApiName}, host)});
         add("dependencies", "Find dependencies", `What ${objectApiName} depends on`, {href: metadata360(host, "CustomObject", objectApiName, "Dependencies")});
-        add("impact", "Analyze impact", `What a change to ${objectApiName} would affect`, {href: metadata360(host, "CustomObject", objectApiName, "Impact")});
+        add("impact", "Analyze impact", `What a change to ${objectApiName} would affect`, {action: {type: "impact", subject: {type: "CustomObject", q: objectApiName}}});
       }
       explain(`Explain this ${objectApiName || "Salesforce"} record (${context.recordId}).`);
       break;
@@ -292,7 +299,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
         add("permissions", "Check permissions", `Who can access ${objectApiName}`, {
           href: extensionLink("permission-analysis", {mode: "object", subject: objectApiName}, host)});
         add("dependencies", "Find dependencies", "What it depends on", {href: metadata360(host, "CustomObject", objectApiName, "Dependencies")});
-        add("impact", "Analyze impact", "What a change would affect", {href: metadata360(host, "CustomObject", objectApiName, "Impact")});
+        add("impact", "Analyze impact", "What a change would affect", {action: {type: "impact", subject: {type: "CustomObject", q: objectApiName}}});
         add("metadata", "Open in Metadata 360", "Overview, usage and access", {href: metadata360(host, "CustomObject", objectApiName)});
         explain(`Tell me everything about the ${objectApiName} object.`);
       }
@@ -302,7 +309,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
         add("permissions", "Check permissions", `Who can read or edit ${qualifiedField}`, {
           href: extensionLink("permission-analysis", {mode: "field", subject: qualifiedField}, host)});
         add("used-by", "Where is it used?", "Flows, Apex and layouts that reference it", {href: metadata360(host, "CustomField", qualifiedField, "Used By")});
-        add("impact", "Analyze impact", "What a change would affect", {href: metadata360(host, "CustomField", qualifiedField, "Impact")});
+        add("impact", "Analyze impact", "What a change would reach, before you make it", {action: {type: "impact", subject: {type: "CustomField", q: qualifiedField}}});
         add("usage", "Is it unused?", "Usage evidence for this field", {href: metadata360(host, "CustomField", qualifiedField, "Usage")});
         explain(`Explain the ${qualifiedField} field and where it is used.`);
       }
@@ -311,7 +318,7 @@ export function quickActions(context, {host = null, agentUrl = DEFAULT_AGENT_URL
       add("open-flow", "Open in Flow Intelligence", "Logic, dependencies and risks", {href: flowLink(host, context)});
       if (context.flowDefinitionId) {
         add("dependencies", "Find dependencies", "What this flow depends on", {href: metadata360(host, "Flow", context.flowDefinitionId, "Dependencies")});
-        add("impact", "Analyze impact", "What a change would affect", {href: metadata360(host, "Flow", context.flowDefinitionId, "Impact")});
+        add("impact", "Analyze impact", "What a change would reach", {action: {type: "impact", subject: {type: "Flow", q: context.flowDefinitionId}}});
       }
       explain("Explain this flow: what starts it, what it changes, and its risks.");
       break;
@@ -450,10 +457,12 @@ export function routeQuestion(text, {context = null, host = null, agentUrl = DEF
     }
   }
   // Impact / dependencies.
-  if (/\bimpact\b/.test(lower)) {
-    const subject = qualifiedField || objectApiName;
-    add("impact", subject ? `Impact of changing ${subject}` : "Impact Analysis", "Metadata 360: what a change would affect",
-      {href: subject ? metadata360(host, qualifiedField ? "CustomField" : "CustomObject", subject, "Impact") : extensionLink("metadata-360", {tab: "Impact"}, host)});
+  // "High-impact" is about powerful permissions (Monitor), not about changing something.
+  if (/\bimpact\b/.test(lower) && !/\bhigh[- ]impact\b/.test(lower)) {
+    const named = query.match(/\b([A-Za-z][A-Za-z0-9_]{0,79}\.[A-Za-z][A-Za-z0-9_]{0,79})\b/)?.[1] || null;
+    const subject = named ? {type: "CustomField", q: named} : contextImpactSubject(context);
+    add("impact", subject ? `Impact of changing ${subject.q === context?.flowDefinitionId ? "this flow" : subject.q}` : "Impact Explorer",
+      "Impact Explorer: what a change would reach, before you make it", {action: {type: "impact", subject}});
   }
   if (/\bdepend(?:s|ency|encies)\b/.test(lower) && !used) {
     add("dependencies", "Dependency Explorer", "Browse native metadata dependencies", {href: extensionLink("dependencies-explorer", {}, host)});
@@ -536,8 +545,12 @@ export function contextResults(text, {context = null, host = null} = {}) {
   if (/^(?:dependencies|dependency|used|usage|where used|impact)$/.test(term)) {
     const component = contextComponent(context);
     if (component) {
-      add("explore-used", `What uses ${component.q}`, "Org Explorer 360: references and impact",
-        {action: {type: "explore", component, tab: term === "impact" ? "Impact" : "Used By"}});
+      const impact = contextImpactSubject(context);
+      if (term === "impact" && impact) {
+        add("impact", `Impact of changing ${impact.q}`, "Impact Explorer: what a change would reach, before you make it", {action: {type: "impact", subject: impact}});
+      } else {
+        add("explore-used", `What uses ${component.q}`, "Org Explorer 360: references and impact", {action: {type: "explore", component, tab: "Used By"}});
+      }
     }
   }
   if (/^(?:flows?|automations?|triggers?|process(?:es)?)$/.test(term) && context?.kind === PAGE_KINDS.FLOW) {
@@ -576,7 +589,12 @@ export const COMMAND_WORKSPACES = Object.freeze([
     label: "Investigation Center",
     detail: "Investigate a Salesforce question and keep the answer",
     keywords: "investigate investigation investigations saved evidence",
-    action: {type: "investigate"}}
+    action: {type: "investigate"}},
+  {id: "impact-explorer",
+    label: "Impact Explorer",
+    detail: "What a change to a field, object, flow or Apex would reach",
+    keywords: "impact explorer change risk blast radius before change safe where used",
+    action: {type: "impact"}}
 ]);
 
 /** Recent items whose name matches (opened, analyzed or investigated in this browser). */

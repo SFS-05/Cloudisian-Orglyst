@@ -372,9 +372,14 @@
 
   @media (prefers-reduced-motion: reduce) {
     #insext .insext-btn,
-    #insext .insext-btn img,
+    #insext .insext-btn__mark,
+    #insext .insext-btn__label,
+    #insext .insext-btn__chevron,
     #insext.insext-active .insext-popup {
       transition-duration: .001ms !important;
       animation-duration: .001ms !important;
+    }
+    #insext .insext-btn::after {
+      display: none;
     }
   }

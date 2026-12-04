@@ -36,6 +36,8 @@ export * from "./unused-metadata-service.js";
 
 // Evidence-first Permission Analysis service
 export * from "./permission-analysis-service.js";
+export * from "./access-path-service.js";
+export * from "./permission-browse-service.js";
 
 // User Access Intelligence (User Access 360) on the same permission engine
 export * from "./user-access-service.js";
@@ -57,6 +59,7 @@ export * from "./org-explorer-service.js";
 export * from "./investigation-service.js";
 export * from "./record-360-service.js";
 export * from "./object-analysis-service.js";
+export * from "./impact-explorer-service.js";
 
 // Cross-feature component profile orchestration
 export * from "./metadata-360-service.js";

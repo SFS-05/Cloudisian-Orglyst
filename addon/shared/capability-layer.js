@@ -95,6 +95,17 @@ const SETUP_ENTITY_QUERIES = Object.freeze({
   ])
 });
 
+// One flow's description in FlowDefinitionView, from the most to the fewest fields, for orgs and API
+// versions that lack some of them (RecordTriggerType, InstalledPackageName...).
+const FLOW_DETAIL_FIELDS = Object.freeze([
+  "DurableId, ApiName, Label, Description, ProcessType, TriggerType, RecordTriggerType, TriggerObjectOrEventLabel, NamespacePrefix, "
+    + "InstalledPackageName, ManageableState, IsTemplate, ActiveVersionId, LatestVersionId, VersionNumber, IsActive, LastModifiedDate, LastModifiedBy",
+  "DurableId, ApiName, Label, Description, ProcessType, TriggerType, TriggerObjectOrEventLabel, NamespacePrefix, ManageableState, IsTemplate, "
+    + "ActiveVersionId, LatestVersionId, VersionNumber, IsActive, LastModifiedDate, LastModifiedBy",
+  "DurableId, ApiName, Label, ProcessType, TriggerType, TriggerObjectOrEventLabel, NamespacePrefix, ActiveVersionId, LatestVersionId, VersionNumber, IsActive",
+  "DurableId, ApiName, Label, ActiveVersionId, LatestVersionId, IsActive"
+]);
+
 // Standard objects with an observable share table: object -> share table,
 // parent field and access-level field. Custom objects use <Object>__Share.
 const STANDARD_SHARE_TABLES = Object.freeze({
@@ -116,7 +127,7 @@ const SUPPORTED_SYSTEM_PERMISSION_FIELDS = new Set([
 export const METADATA_360_SEARCH_TYPES = Object.freeze([
   "Flow", "ApexClass", "ApexTrigger", "CustomObject", "CustomField", "ValidationRule", "Layout",
   "PermissionSet", "Profile", "User", "RecordType", "LightningWebComponent", "AuraComponent",
-  "EmailTemplate", "CustomLabel", "StaticResource"
+  "EmailTemplate", "CustomLabel", "StaticResource", "ApexPage", "ApexComponent"
 ]);
 const METADATA_360_SEARCH_TYPE_SET = new Set(METADATA_360_SEARCH_TYPES);
 
@@ -727,8 +738,19 @@ export class SalesforceCapabilityLayer {
       "SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId FROM CustomField ORDER BY DeveloperName",
       "SELECT Id, DeveloperName, TableEnumOrId FROM CustomField ORDER BY DeveloperName"
     ], {...options, allPages: true}, "unused-custom-fields", "unused-custom-fields");
-    const objectIds = [...new Set((result.records || []).map(record => record.TableEnumOrId)
-      .filter(value => typeof value === "string" && /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/.test(value)))];
+    return {...result, records: await this._withObjectNames(result.records || [], options)};
+  }
+
+  /**
+   * Tooling CustomField rows with their API name (QualifiedApiName) and their object's name. A
+   * standard object's TableEnumOrId is its name; a custom object's is its Id (01I...), looked up
+   * here. (Some standard names are 15 or 18 letters long, like ServiceAppointment: only the 01I
+   * prefix makes an Id.)
+   */
+  async _withObjectNames(records, options = {}) {
+    const customObjectId = /^01I[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/;
+    const objectIds = [...new Set(records.map(record => record.TableEnumOrId)
+      .filter(value => typeof value === "string" && customObjectId.test(value)))];
     const objectName = objectIds.length ? await this._customObjectApiName(options) : null;
     const objectNames = new Map();
     for (let offset = 0; offset < objectIds.length; offset += 100) {
@@ -741,16 +763,14 @@ export class SalesforceCapabilityLayer {
         if (object.DeveloperName) objectNames.set(object.Id, objectName(object.DeveloperName, object.NamespacePrefix));
       }
     }
-    return {
-      ...result,
-      records: (result.records || []).map(record => ({
-        ...record,
-        // The field's API name, which DeveloperName is not: it has neither the namespace nor __c.
-        QualifiedApiName: customFieldApiName(record.DeveloperName, record.NamespacePrefix),
-        EntityDefinition: objectNames.has(record.TableEnumOrId)
-          ? {QualifiedApiName: objectNames.get(record.TableEnumOrId)} : record.EntityDefinition
-      }))
-    };
+    return records.map(record => ({
+      ...record,
+      // The field's API name, which DeveloperName is not: it has neither the namespace nor __c.
+      QualifiedApiName: customFieldApiName(record.DeveloperName, record.NamespacePrefix),
+      EntityDefinition: objectNames.has(record.TableEnumOrId) ? {QualifiedApiName: objectNames.get(record.TableEnumOrId)}
+      : (record.EntityDefinition || (typeof record.TableEnumOrId === "string" && !customObjectId.test(record.TableEnumOrId)
+          && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(record.TableEnumOrId) ? {QualifiedApiName: record.TableEnumOrId} : record.EntityDefinition))
+    }));
   }
 
   async listCustomObjects(options = {}) {
@@ -1162,6 +1182,52 @@ export class SalesforceCapabilityLayer {
     "permission-users-for-profiles", "permission-users-for-profiles");
   }
 
+  // --- Who has access: assignment paths through permission set groups ------------------------
+
+  /** Custom permissions by label or API name (or the one with this Id); an empty term lists the first ones. */
+  searchCustomPermissions(searchTerm = "", {limit = 25, ...options} = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    const term = typeof searchTerm === "string" ? searchTerm.trim().slice(0, 255) : "";
+    let where = "";
+    if (/^0CP[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/.test(term)) where = ` WHERE Id = '${term}'`;
+    else if (term) where = ` WHERE MasterLabel LIKE '%${escapeSoqlLike(term)}%' OR DeveloperName LIKE '%${escapeSoqlLike(term)}%'`;
+    return this.query(`SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, Description FROM CustomPermission${where} ORDER BY MasterLabel LIMIT ${limit}`,
+      {key: options.key || `custom-permission-search:${term}:${limit}`, ...options});
+  }
+
+  /** The permission set groups that include any of these permission sets as a component. */
+  getGroupsContainingPermissionSets(permissionSetIds, options = {}) {
+    const ids = requireSalesforceIds(permissionSetIds, "permissionSetIds");
+    return this.query(`SELECT PermissionSetGroupId, PermissionSetId FROM PermissionSetGroupComponent WHERE PermissionSetId IN (${toSoqlIdList(ids)})`,
+      {key: options.key || `groups-containing:${ids.join(",")}`, allPages: true, ...options});
+  }
+
+  /**
+   * Permission set groups as Salesforce builds them: the group (name, recalculation status), its
+   * components, the combined permission set it is assigned through, and its muting permission set.
+   */
+  async getPermissionSetGroupStructure(groupIds, options = {}) {
+    const ids = requireSalesforceIds(groupIds, "groupIds");
+    const list = toSoqlIdList(ids);
+    const [groups, components, combined] = await Promise.all([
+      this.query(`SELECT Id, DeveloperName, MasterLabel, Status FROM PermissionSetGroup WHERE Id IN (${list})`,
+        {key: `group-structure:groups:${ids.join(",")}`, allPages: true, ...options}),
+      this.query(`SELECT PermissionSetGroupId, PermissionSetId FROM PermissionSetGroupComponent WHERE PermissionSetGroupId IN (${list})`,
+        {key: `group-structure:components:${ids.join(",")}`, allPages: true, ...options}),
+      this.query(`SELECT Id, PermissionSetGroupId FROM PermissionSet WHERE PermissionSetGroupId IN (${list})`,
+        {key: `group-structure:combined:${ids.join(",")}`, allPages: true, ...options})
+    ]);
+    // A group's muting permission set is one of its components (Id prefix 0QM).
+    const mutingIds = [...new Set((components?.records || []).map(row => row.PermissionSetId)
+      .filter(id => /^0QM[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/.test(id || "")))];
+    const muting = mutingIds.length ? await this.query(`SELECT Id, DeveloperName, MasterLabel FROM MutingPermissionSet WHERE Id IN (${toSoqlIdList(mutingIds)})`,
+      {key: `group-structure:muting:${mutingIds.join(",")}`, allPages: true, ...options}) : {records: []};
+    return {groups: groups?.records || [],
+      components: components?.records || [],
+      combined: combined?.records || [],
+      muting: muting?.records || []};
+  }
+
   getObjectPermissionSources(objectApiName, options = {}) {
     const name = requireApiName(objectApiName, "objectApiName", false);
     return this.query(
@@ -1504,7 +1570,17 @@ export class SalesforceCapabilityLayer {
         object: "StaticResource",
         id: "Id",
         name: "Name",
-        fields: "Id, Name, NamespacePrefix, ContentType, CacheControl, LastModifiedDate"}
+        fields: "Id, Name, NamespacePrefix, ContentType, CacheControl, LastModifiedDate"},
+      ApexPage: {tooling: true,
+        object: "ApexPage",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, MasterLabel, NamespacePrefix, LastModifiedDate"},
+      ApexComponent: {tooling: true,
+        object: "ApexComponent",
+        id: "Id",
+        name: "Name",
+        fields: "Id, Name, MasterLabel, NamespacePrefix, LastModifiedDate"}
     };
     const descriptor = descriptors[metadataType];
     const run = where => this.query(
@@ -1522,6 +1598,381 @@ export class SalesforceCapabilityLayer {
     return {...mergeSearchResponses(responses, limit, record => record[descriptor.id] || record[descriptor.name]),
       metadataType,
       source: descriptor.tooling ? "Tooling API" : "REST Query API"};
+  }
+
+  /**
+   * One flow by exact identity, with what it is: its DurableId (a 300 Id for flows built in the org,
+   * a name such as standard_approvals__EvaluateApproval for some flows Salesforce provides), its API
+   * name with or without its namespace, or its label. Each shape is its own query, first match wins;
+   * fields this org's API lacks fall back to fewer. Read-only, exact matches, at most 5 rows.
+   */
+  async findFlowDefinition(value, options = {}) {
+    const term = requireSearchTerm(value, "flow");
+    const wheres = [];
+    if (/^[A-Za-z0-9_]{1,255}$/.test(term)) wheres.push(`DurableId = '${term}'`);
+    if (/^[A-Za-z][A-Za-z0-9_]{0,254}$/.test(term)) {
+      wheres.push(`ApiName = '${term}'`);
+      const namespaced = term.match(/^([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*)__([A-Za-z][A-Za-z0-9_]*)$/);
+      if (namespaced) wheres.push(`NamespacePrefix = '${namespaced[1]}' AND ApiName = '${namespaced[2]}'`);
+    }
+    wheres.push(`Label = '${escapeSoqlString(term)}'`);
+    for (const where of wheres) {
+      let result;
+      try {
+        result = await this._queryNormalWithFieldFallback(FLOW_DETAIL_FIELDS.map(fields => `SELECT ${fields} FROM FlowDefinitionView WHERE ${where} LIMIT 5`),
+          options, `flow-definition-find:${where}`, "flow-definition-find");
+      } catch (error) {
+        // A filter on a field this org's view lacks (NamespacePrefix on an old API) only rules out that shape.
+        if (isUnsupportedFieldError(error)) continue;
+        throw error;
+      }
+      if (result.records?.length) return {records: result.records, matchedBy: where.replace(/ = .*$/, ""), source: "FlowDefinitionView"};
+    }
+    return {records: [], matchedBy: null, source: "FlowDefinitionView"};
+  }
+
+  /**
+   * The objects Salesforce's own search box searches for this user, most used first (the user's
+   * search scope). Read-only, cached for half an hour; API names only.
+   */
+  async searchScopeOrder(options = {}) {
+    const response = await this.rest(`/services/data/v${this.apiVersion}/search/scopeOrder`, {
+      method: "GET",
+      key: options.key || "search-scope-order",
+      cacheKey: options.cacheKey || "search-scope-order",
+      maxAgeMs: options.maxAgeMs ?? 30 * 60_000,
+      retryable: true,
+      ...options
+    });
+    return (Array.isArray(response) ? response : [])
+      .map(item => item?.type)
+      .filter(name => typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(name));
+  }
+
+  /**
+   * Custom fields on every object whose API name contains the term, or the one custom field with
+   * this Id. Tooling's DeveloperName has neither the namespace nor __c, so the term drops them;
+   * spaces match underscores ("annual revenue" finds Annual_Revenue__c). Each record gets its
+   * QualifiedApiName and its object's name.
+   */
+  async searchCustomFields(searchTerm, {limit = 25, ...options} = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    const term = requireSearchTerm(searchTerm, "searchTerm");
+    let where;
+    if (/^00N[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/.test(term)) {
+      where = `Id = '${term}'`;
+    } else {
+      const name = term.replace(/__(?:c|r|pc)$/i, "");
+      const split = name.indexOf("__");
+      const namespace = split > 0 ? name.slice(0, split) : null;
+      const base = split > 0 ? name.slice(split + 2) : name;
+      // Each word is escaped; the underscore between them is LIKE's one-character wildcard.
+      const pattern = base.split(/\s+/).filter(Boolean).map(escapeSoqlLike).join("_");
+      if (!pattern) return {records: [], totalSize: 0, done: true};
+      where = `DeveloperName LIKE '%${pattern}%'`
+        + (namespace && /^[A-Za-z][A-Za-z0-9]{0,14}$/.test(namespace) ? ` AND NamespacePrefix = '${namespace}'` : "");
+    }
+    const result = await this.queryTooling(
+      `SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId FROM CustomField WHERE ${where} ORDER BY DeveloperName LIMIT ${limit}`,
+      {key: options.key || `custom-field-search:${where}:${limit}`, ...options}
+    );
+    return {...result, records: await this._withObjectNames(result.records || [], options)};
+  }
+
+  /** The API name of one custom object, by its Id (01I...); null when Salesforce does not return it. */
+  /**
+   * Custom fields by Id, each with its API name and its object's. The dependency index names a
+   * custom field by its DeveloperName alone ("Region"); this gives Account.Region__c.
+   */
+  async getCustomFieldNames(fieldIds, options = {}) {
+    const ids = [...new Set(requireSalesforceIds(fieldIds, "fieldIds"))];
+    const result = await this.queryTooling(`SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId FROM CustomField WHERE Id IN (${toSoqlIdList(ids)})`,
+      {key: options.key || `custom-field-names:${ids.join(",")}`, ...options});
+    return {records: await this._withObjectNames(result?.records || [], options)};
+  }
+
+  async customObjectById(objectId, options = {}) {
+    const id = requireSalesforceId(objectId, "objectId");
+    const result = await this.queryTooling(`SELECT Id, DeveloperName, NamespacePrefix FROM CustomObject WHERE Id = '${id}' LIMIT 1`,
+      {key: options.key || `custom-object-by-id:${id}`, ...options});
+    const record = result?.records?.[0];
+    if (!record?.DeveloperName) return null;
+    return (await this._customObjectApiName(options))(record.DeveloperName, record.NamespacePrefix);
+  }
+
+  /**
+   * Apex classes and triggers (or Visualforce pages and components) whose name or code contains the
+   * term, from Salesforce's search index (Tooling SOSL). Each kind is its own request, so a kind
+   * Salesforce cannot search never hides the other; `failures` says which and why.
+   */
+  async searchCode(searchTerm, {limit = 25, kinds = ["apex"], ...options} = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    const term = soslSearchTerm(requireSearchTerm(searchTerm, "searchTerm"));
+    if (!term) return {records: [], failures: []};
+    const returning = {
+      apex: "ApexClass(Id, Name, NamespacePrefix), ApexTrigger(Id, Name, NamespacePrefix, TableEnumOrId)",
+      visualforce: "ApexPage(Id, Name, NamespacePrefix), ApexComponent(Id, Name, NamespacePrefix)"
+    };
+    const requested = kinds.filter(kind => returning[kind]);
+    const settled = await Promise.allSettled(requested.map(kind => this.rest(
+      `/services/data/v${this.apiVersion}/tooling/search/?q=${encodeURIComponent(`FIND {${term}} IN ALL FIELDS RETURNING ${returning[kind]} LIMIT ${limit}`)}`,
+      {method: "GET", key: options.key ? `${options.key}:${kind}` : `code-search:${kind}:${term}:${limit}`, ...options}
+    )));
+    const records = [];
+    const failures = [];
+    settled.forEach((outcome, index) => {
+      if (outcome.status === "fulfilled") {
+        const value = outcome.value;
+        records.push(...(Array.isArray(value) ? value : value?.searchRecords || []));
+      } else {
+        if (outcome.reason?.category === ERROR_CATEGORIES.CANCELLED || options.signal?.aborted) throw outcome.reason;
+        failures.push({kind: requested[index],
+          category: outcome.reason?.category || ERROR_CATEGORIES.UNKNOWN,
+          message: outcome.reason?.message || "Salesforce did not answer."});
+      }
+    });
+    return {records, failures};
+  }
+
+  // --- Impact Explorer: read-only, one component at a time ------------------------------------
+
+  /**
+   * The dependency index for several Ids of one component at once (a flow is known by its
+   * definition Id and its version Ids). `usedBy`: what references them; `dependsOn`: what they
+   * reference. Salesforce answers at most 2,000 rows; `done: false` or 2,000 rows means more exist.
+   */
+  getDependenciesFor(componentIds, {direction = "usedBy", ...options} = {}) {
+    const ids = [...new Set(requireSalesforceIds(componentIds, "componentIds"))];
+    if (!["dependsOn", "usedBy"].includes(direction)) throw new TypeError("direction must be dependsOn or usedBy");
+    const idField = direction === "usedBy" ? "RefMetadataComponentId" : "MetadataComponentId";
+    return this.queryTooling(
+      "SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType, MetadataComponentNamespace, RefMetadataComponentId, "
+        + "RefMetadataComponentName, RefMetadataComponentType, RefMetadataComponentNamespace "
+        + `FROM MetadataComponentDependency WHERE ${idField} IN (${toSoqlIdList(ids)})`,
+      {key: options.key || `dependencies-for:${direction}:${ids.join(",")}`, ...options}
+    );
+  }
+
+  /**
+   * What changed most recently, per kind Impact Explorer analyzes: custom fields (with their object's
+   * name), flows, Apex classes and triggers (unmanaged: managed code cannot be changed here), and
+   * validation rules. Each kind is its own query; `failures` names the kinds Salesforce refused.
+   */
+  async recentComponentChanges({days = 30, limit = 4, ...options} = {}) {
+    if (!Number.isInteger(days) || days < 1 || days > 365) throw new TypeError("days must be between 1 and 365");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new TypeError("limit must be between 1 and 20");
+    const recent = `LastModifiedDate = LAST_N_DAYS:${days} ORDER BY LastModifiedDate DESC LIMIT ${limit}`;
+    const sources = {
+      CustomField: async () => this._withObjectNames((await this.queryTooling("SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId, LastModifiedDate, "
+        + `LastModifiedBy.Name FROM CustomField WHERE ${recent}`, {key: `recent-changes:CustomField:${days}:${limit}`, ...options}))?.records || [], options),
+      Flow: async () => (await this.query("SELECT DurableId, ApiName, Label, ProcessType, TriggerType, TriggerObjectOrEventLabel, IsActive, "
+        + `LastModifiedDate, LastModifiedBy FROM FlowDefinitionView WHERE ${recent}`, {key: `recent-changes:Flow:${days}:${limit}`, ...options}))?.records || [],
+      ApexClass: async () => (await this.query("SELECT Id, Name, LastModifiedDate, LastModifiedBy.Name FROM ApexClass "
+        + `WHERE NamespacePrefix = null AND ${recent}`, {key: `recent-changes:ApexClass:${days}:${limit}`, ...options}))?.records || [],
+      ApexTrigger: async () => (await this.query("SELECT Id, Name, TableEnumOrId, LastModifiedDate, LastModifiedBy.Name FROM ApexTrigger "
+        + `WHERE NamespacePrefix = null AND ${recent}`, {key: `recent-changes:ApexTrigger:${days}:${limit}`, ...options}))?.records || [],
+      ValidationRule: async () => (await this.queryTooling("SELECT Id, ValidationName, Active, EntityDefinition.QualifiedApiName, LastModifiedDate, "
+        + `LastModifiedBy.Name FROM ValidationRule WHERE ${recent}`, {key: `recent-changes:ValidationRule:${days}:${limit}`, ...options}))?.records || []
+    };
+    return this._settleSources(sources, options.signal);
+  }
+
+  /** Active users who signed in most recently, latest first (Permission Analysis offers them before anything is typed). */
+  recentlyActiveUsers({limit = 25, ...options} = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("limit must be between 1 and 100");
+    const tail = `FROM User WHERE IsActive = true AND LastLoginDate != null WITH USER_MODE ORDER BY LastLoginDate DESC LIMIT ${limit}`;
+    return this._queryNormalWithFieldFallback([
+      `SELECT ${USER_LIST_FIELDS} ${tail}`,
+      `SELECT Id, Name, Username, Email, IsActive, UserType, ProfileId, Profile.Name, UserRoleId, UserRole.Name, LastLoginDate ${tail}`,
+      `SELECT Id, Name, Username, IsActive, ProfileId, Profile.Name, LastLoginDate ${tail}`
+    ], {key: options.key || `recent-users:${limit}`, ...options}, "recent-users", "recent-users");
+  }
+
+  /** Custom fields changed most recently, on every object, each with its API name and its object's. */
+  async recentCustomFields({limit = 50, ...options} = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new TypeError("limit must be between 1 and 200");
+    const result = await this.queryTooling("SELECT Id, DeveloperName, NamespacePrefix, TableEnumOrId, LastModifiedDate, LastModifiedBy.Name "
+      + `FROM CustomField ORDER BY LastModifiedDate DESC LIMIT ${limit}`, {key: options.key || `recent-custom-fields:${limit}`, ...options});
+    return {records: await this._withObjectNames(result?.records || [], options)};
+  }
+
+  /**
+   * The org's own Apex classes or Visualforce pages, changed most recently first. Installed packages'
+   * code is left out unless the org has nothing else (a packaging org's code carries its namespace).
+   */
+  async recentCode(type, {limit = 50, ...options} = {}) {
+    const fields = {ApexClass: "Id, Name, NamespacePrefix, Status, ApiVersion, LastModifiedDate, LastModifiedBy.Name",
+      ApexPage: "Id, Name, MasterLabel, NamespacePrefix, ApiVersion, LastModifiedDate, LastModifiedBy.Name"}[type];
+    if (!fields) throw new TypeError("type must be ApexClass or ApexPage");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new TypeError("limit must be between 1 and 200");
+    const run = where => this.query(`SELECT ${fields} FROM ${type}${where} ORDER BY LastModifiedDate DESC LIMIT ${limit}`,
+      {key: `recent-code:${type}:${where}:${limit}`, ...options});
+    const own = await run(" WHERE NamespacePrefix = null");
+    if (own?.records?.length) return {records: own.records, managedIncluded: false};
+    return {records: (await run(""))?.records || [], managedIncluded: true};
+  }
+
+  /** The automation that runs on every save: active record-triggered flows and active (unmanaged) Apex triggers. */
+  async activeSaveAutomation({limit = 4, ...options} = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new TypeError("limit must be between 1 and 20");
+    const sources = {
+      Flow: async () => (await this.query("SELECT DurableId, ApiName, Label, TriggerType, TriggerObjectOrEventLabel, LastModifiedDate FROM FlowDefinitionView "
+        + "WHERE IsActive = true AND TriggerType IN ('RecordBeforeSave', 'RecordAfterSave', 'RecordBeforeDelete') "
+        + `ORDER BY LastModifiedDate DESC LIMIT ${limit}`, {key: `save-automation:Flow:${limit}`, ...options}))?.records || [],
+      ApexTrigger: async () => (await this.query("SELECT Id, Name, TableEnumOrId, LastModifiedDate FROM ApexTrigger "
+        + `WHERE Status = 'Active' AND NamespacePrefix = null ORDER BY LastModifiedDate DESC LIMIT ${limit}`, {key: `save-automation:ApexTrigger:${limit}`, ...options}))
+        ?.records || []
+    };
+    return this._settleSources(sources, options.signal);
+  }
+
+  /** How many records each object holds (Salesforce's own approximate counts); cached for ten minutes. */
+  async getRecordCounts(options = {}) {
+    const response = await this.rest(`/services/data/v${this.apiVersion}/limits/recordCount`, {
+      method: "GET",
+      key: options.key || "record-counts",
+      cacheKey: options.cacheKey || "record-counts",
+      maxAgeMs: options.maxAgeMs ?? 10 * 60_000,
+      retryable: true,
+      ...options
+    });
+    return (response?.sObjects || []).filter(row => typeof row?.name === "string" && Number.isFinite(row.count));
+  }
+
+  /** Runs named sources at once: {records: {name: rows}, failures: [{kind, message}]}; a cancellation stops them all. */
+  async _settleSources(sources, signal) {
+    const names = Object.keys(sources);
+    const settled = await Promise.allSettled(names.map(name => sources[name]()));
+    const records = {};
+    const failures = [];
+    settled.forEach((outcome, index) => {
+      if (outcome.status === "fulfilled") {
+        records[names[index]] = outcome.value;
+        return;
+      }
+      if (outcome.reason?.category === ERROR_CATEGORIES.CANCELLED || signal?.aborted) throw outcome.reason;
+      records[names[index]] = [];
+      failures.push({kind: names[index], message: outcome.reason?.message || "Salesforce did not answer."});
+    });
+    return {records, failures};
+  }
+
+  /** One field's definition (its DurableId holds a custom field's own Id, which the dependency index knows). */
+  getFieldDefinition(objectApiName, fieldName, options = {}) {
+    const object = requireApiName(objectApiName, "objectApiName", false);
+    const field = requireApiName(fieldName, "fieldName", false);
+    return this.queryTooling("SELECT DurableId, QualifiedApiName, Label, DataType, EntityDefinition.QualifiedApiName FROM FieldDefinition "
+      + `WHERE EntityDefinition.QualifiedApiName = '${object}' AND QualifiedApiName = '${field}' LIMIT 1`,
+    {key: options.key || `field-definition:${object}.${field}`, ...options});
+  }
+
+  /** The profiles and permission sets that grant Read or Edit on one field. */
+  getFieldGrants(objectApiName, fieldName, options = {}) {
+    const object = requireApiName(objectApiName, "objectApiName", false);
+    const field = requireApiName(fieldName, "fieldName", false);
+    return this.query("SELECT ParentId, Parent.Label, Parent.Name, Parent.IsOwnedByProfile, Parent.Profile.Name, PermissionsRead, PermissionsEdit "
+      + `FROM FieldPermissions WHERE SobjectType = '${object}' AND Field = '${object}.${field}'`,
+    {key: options.key || `field-grants:${object}.${field}`, allPages: true, ...options});
+  }
+
+  /** How many active users hold Edit on one field, through any profile, permission set or group. */
+  async countFieldEditors(objectApiName, fieldName, options = {}) {
+    const object = requireApiName(objectApiName, "objectApiName", false);
+    const field = requireApiName(fieldName, "fieldName", false);
+    const response = await this.query("SELECT COUNT_DISTINCT(AssigneeId) n FROM PermissionSetAssignment WHERE Assignee.IsActive = true "
+      + `AND PermissionSetId IN (SELECT ParentId FROM FieldPermissions WHERE SobjectType = '${object}' AND Field = '${object}.${field}' `
+      + "AND PermissionsEdit = true)", {key: options.key || `field-editors:${object}.${field}`, ...options});
+    const value = response?.records?.[0]?.n;
+    if (!Number.isFinite(value)) throw new SalesforceError(ERROR_CATEGORIES.MALFORMED_RESPONSE, "Salesforce did not return the count of users.");
+    return value;
+  }
+
+  /** How many records (that you can see) there are, and how many hold a value in one field. */
+  async countFieldValues(objectApiName, fieldName, options = {}) {
+    const object = requireApiName(objectApiName, "objectApiName", false);
+    const field = requireApiName(fieldName, "fieldName", false);
+    const response = await this.query(`SELECT COUNT(Id) total, COUNT(${field}) c0 FROM ${object}`,
+      {key: options.key || `field-fill:${object}.${field}`, ...options});
+    const row = response?.records?.[0];
+    if (!row || !Number.isFinite(row.total)) throw new SalesforceError(ERROR_CATEGORIES.MALFORMED_RESPONSE, "Salesforce did not return the counts.");
+    return {total: row.total, filled: Number.isFinite(row.c0) ? row.c0 : null};
+  }
+
+  /** The values one field holds most often (picklists and checkboxes), with how many records hold each. */
+  async topFieldValues(objectApiName, fieldName, {limit = 25, ...options} = {}) {
+    const object = requireApiName(objectApiName, "objectApiName", false);
+    const field = requireApiName(fieldName, "fieldName", false);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new TypeError("limit must be between 1 and 50");
+    const response = await this.query(`SELECT ${field} v, COUNT(Id) n FROM ${object} WHERE ${field} != null GROUP BY ${field} `
+      + `ORDER BY COUNT(Id) DESC LIMIT ${limit}`, {key: options.key || `field-values:${object}.${field}:${limit}`, ...options});
+    return (response?.records || []).map(row => ({value: row.v, count: row.n})).filter(row => row.value != null && Number.isFinite(row.count));
+  }
+
+  /** The code of a few Apex classes or triggers (managed package code comes back hidden). */
+  getApexSources(type, ids, options = {}) {
+    if (!["ApexClass", "ApexTrigger"].includes(type)) throw new TypeError("type must be ApexClass or ApexTrigger");
+    const list = requireSalesforceIds(ids, "ids");
+    if (list.length > 25) throw new TypeError("At most 25 sources at a time");
+    return this.queryTooling(`SELECT Id, Name, NamespacePrefix, Body FROM ${type} WHERE Id IN (${toSoqlIdList(list)})`,
+      {key: options.key || `apex-sources:${type}:${list.join(",")}`, ...options});
+  }
+
+  /**
+   * Test coverage of one Apex class or trigger from the last test run: lines covered and not, and
+   * the test classes (and methods) that cover it.
+   */
+  async getApexTestCoverage(classOrTriggerId, options = {}) {
+    const id = requireSalesforceId(classOrTriggerId, "classOrTriggerId");
+    const [aggregate, coverage] = await Promise.all([
+      this.queryTooling(`SELECT NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate WHERE ApexClassOrTriggerId = '${id}'`,
+        {key: `apex-coverage-aggregate:${id}`, ...options}),
+      this.queryTooling(`SELECT ApexTestClassId, TestMethodName FROM ApexCodeCoverage WHERE ApexClassOrTriggerId = '${id}'`,
+        {key: `apex-coverage-tests:${id}`, allPages: true, ...options})
+    ]);
+    const methods = new Map();
+    for (const row of coverage?.records || []) {
+      if (!row.ApexTestClassId) continue;
+      if (!methods.has(row.ApexTestClassId)) methods.set(row.ApexTestClassId, new Set());
+      if (row.TestMethodName) methods.get(row.ApexTestClassId).add(row.TestMethodName);
+    }
+    const testIds = [...methods.keys()].slice(0, 100);
+    const names = testIds.length ? (await this.queryTooling(`SELECT Id, Name, NamespacePrefix FROM ApexClass WHERE Id IN (${toSoqlIdList(testIds)})`,
+      {key: `apex-test-names:${testIds.join(",")}`, ...options}))?.records || [] : [];
+    const nameOf = new Map(names.map(row => [row.Id, row.NamespacePrefix ? `${row.NamespacePrefix}__${row.Name}` : row.Name]));
+    const row = aggregate?.records?.[0] || null;
+    return {covered: row ? row.NumLinesCovered ?? null : null,
+      uncovered: row ? row.NumLinesUncovered ?? null : null,
+      tests: testIds.map(testId => ({id: testId, name: nameOf.get(testId) || testId, methods: [...methods.get(testId)].sort()}))
+        .sort((left, right) => left.name.localeCompare(right.name))};
+  }
+
+  /** When one Apex trigger runs: its object, status and the save events it handles. */
+  getApexTriggerDetail(triggerId, options = {}) {
+    const id = requireSalesforceId(triggerId, "triggerId");
+    return this.queryTooling("SELECT Id, Name, NamespacePrefix, TableEnumOrId, Status, UsageBeforeInsert, UsageAfterInsert, UsageBeforeUpdate, "
+      + `UsageAfterUpdate, UsageBeforeDelete, UsageAfterDelete, UsageAfterUndelete FROM ApexTrigger WHERE Id = '${id}'`,
+    {key: options.key || `apex-trigger-detail:${id}`, ...options});
+  }
+
+  /** One validation rule with its formula (the Metadata column is read one record at a time). */
+  getValidationRuleDetail(ruleId, options = {}) {
+    const id = requireSalesforceId(ruleId, "ruleId");
+    return this.queryTooling("SELECT Id, ValidationName, Active, ErrorMessage, ErrorDisplayField, EntityDefinition.QualifiedApiName, Metadata "
+      + `FROM ValidationRule WHERE Id = '${id}'`, {key: options.key || `validation-rule-detail:${id}`, ...options});
+  }
+
+  /**
+   * One record in the Recycle Bin, by Id (queryAll sees deleted records; query does not). Null when
+   * it is not there. Object and field names are validated API names.
+   */
+  async findDeletedRecord(objectApiName, recordId, fields = [], options = {}) {
+    const name = requireApiName(objectApiName, "objectApiName", false);
+    const id = requireSalesforceId(recordId, "recordId");
+    const columns = ["Id", ...fields.map(field => requireApiName(field, "field", false)).filter(field => field !== "Id")];
+    const soql = `SELECT ${columns.join(", ")} FROM ${name} WHERE Id = '${id}' AND IsDeleted = true LIMIT 1`;
+    const result = await this.rest(`/services/data/v${this.apiVersion}/queryAll/?q=${encodeURIComponent(soql)}`,
+      {method: "GET", key: options.key || `deleted-record:${id}`, ...options});
+    return result?.records?.[0] || null;
   }
 
   /** Get native metadata dependencies for one explicitly requested component. */
@@ -1623,6 +2074,17 @@ function requireSearchTerm(value, name) {
 function escapeSoqlLike(value) {
   return value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")
     .replaceAll("%", "\\%").replaceAll("_", "\\_");
+}
+
+/** A value for an exact `=` comparison: only the quote and backslash are special there. */
+function escapeSoqlString(value) {
+  return value.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
+}
+
+/** A SOSL FIND term: reserved characters escaped, then a prefix search; null under 2 characters. */
+function soslSearchTerm(value) {
+  const escaped = String(value).trim().slice(0, 100).replace(/[?&|!{}[\]()^~*:\\"'+-]/g, character => `\\${character}`);
+  return escaped.length >= 2 ? `${escaped}*` : null;
 }
 
 function mergeSearchResponses(responses, limit, identity) {

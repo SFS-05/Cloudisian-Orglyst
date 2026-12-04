@@ -150,7 +150,8 @@ function fakeCapabilities({fail = {}, assignments = null, sources = null, object
     ProfileId: ids.profile,
     Profile: {Name: "Standard"}}]});
   cap.searchPermissionObjects = async () => ({records: [{DurableId: "Account", QualifiedApiName: "Account", Label: "Account"}]});
-  cap.searchPermissionFields = async () => ({records: [{DurableId: "Account.Secret__c",
+  // Salesforce's real shape: a custom field's DurableId holds its Id, not its name.
+  cap.searchPermissionFields = async () => ({records: [{DurableId: "Account.00N000000000009",
     QualifiedApiName: "Secret__c",
     Label: "Secret",
     EntityDefinition: {QualifiedApiName: "Account"}}]});
@@ -360,7 +361,9 @@ describe("Permission Analysis service", () => {
       ["Jane Doe", false, "Sales Representative"]
     ]);
     assert.equal((await service.search(PERMISSION_MODES.OBJECT, "Acc"))[0].apiName, "Account");
-    assert.equal((await service.search(PERMISSION_MODES.FIELD, "Secret"))[0].apiName, "Account.Secret__c");
+    const [field] = await service.search(PERMISSION_MODES.FIELD, "Secret");
+    assert.equal(field.apiName, "Account.Secret__c", "Object.Field by name, never the custom field's Id (Account.00N...)");
+    assert.equal(field.id, "Account.Secret__c", "the permission queries take the name");
     assert.deepEqual((await service.search(PERMISSION_MODES.PERMISSION, "modify all")).map(item => item.id), ["ModifyAllData"]);
   });
 

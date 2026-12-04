@@ -426,8 +426,9 @@ export class PermissionAnalysisService {
           record};
       }
       const objectName = record.EntityDefinition?.QualifiedApiName;
-      const apiName = text(record.DurableId) || (objectName && record.QualifiedApiName
-        ? `${objectName}.${record.QualifiedApiName}` : record.QualifiedApiName);
+      // Object.Field by name: a custom field's DurableId holds its Id (Account.00N...), which no permission query accepts.
+      const apiName = (objectName && record.QualifiedApiName ? `${objectName}.${record.QualifiedApiName}` : null)
+        || (/^[A-Za-z][A-Za-z0-9_]*\.[A-Za-z][A-Za-z0-9_]*$/.test(record.DurableId || "") ? record.DurableId : null) || text(record.QualifiedApiName);
       return {id: apiName, apiName, label: record.Label || apiName, type: COMPONENT_TYPES.CUSTOM_FIELD, record};
     }).filter(item => item.id && item.apiName);
   }

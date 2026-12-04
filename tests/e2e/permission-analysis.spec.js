@@ -163,6 +163,10 @@ test.describe("Permission Analysis", () => {
           {name: "Name", type: "string", label: "Name"}]});
         return;
       }
+      if (/\/limits\/recordCount$/.test(new URL(url).pathname)) {
+        await fulfillSuccess(route, {sObjects: [{name: "Contact", count: 300}, {name: "Account", count: 1200}]});
+        return;
+      }
       if (/\/sobjects\/?$/.test(new URL(url).pathname)) {
         await fulfillSuccess(route, {sobjects: [{name: "Account", label: "Account", keyPrefix: "001", queryable: true},
           {name: "Contact", label: "Contact", keyPrefix: "003", queryable: true}]});
@@ -189,6 +193,40 @@ test.describe("Permission Analysis", () => {
           await route.fulfill({status: 503,
             contentType: "application/json",
             body: JSON.stringify([{errorCode: "SERVER_UNAVAILABLE", message: "identity refresh failed"}])});
+          return;
+        }
+        // The users the empty search box offers: who signed in most recently.
+        if (/FROM User WHERE IsActive = true AND LastLoginDate != null/.test(query)) {
+          await fulfillSuccess(route, {records: [{...user(ids.john, johnName), LastLoginDate: new Date(Date.now() - 7_200_000).toISOString()}], totalSize: 1, done: true});
+          return;
+        }
+        if (/FROM ApexClass WHERE NamespacePrefix = null ORDER BY LastModifiedDate DESC/.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: "01p000000000001AAA",
+            Name: "AccountService",
+            NamespacePrefix: null,
+            Status: "Active",
+            ApiVersion: 62,
+            LastModifiedDate: new Date(Date.now() - 18_000_000).toISOString(),
+            LastModifiedBy: {Name: "Ada Admin"}}],
+          totalSize: 1,
+          done: true});
+          return;
+        }
+        if (/FROM FlowDefinitionView ORDER BY Label, ApiName/.test(query)) {
+          await fulfillSuccess(route, {records: [{DurableId: "300000000000001AAA",
+            ApiName: "Approve_Refund",
+            Label: "Approve Refund",
+            ProcessType: "Flow",
+            TriggerType: null,
+            NamespacePrefix: null,
+            ActiveVersionId: "301000000000001AAA",
+            LatestVersionId: "301000000000001AAA",
+            VersionNumber: 2,
+            IsActive: true,
+            IsTemplate: false,
+            ManageableState: "unmanaged"}],
+          totalSize: 1,
+          done: true});
           return;
         }
         if (/FROM User WHERE IsActive = (true|false)/i.test(query)) {
@@ -269,6 +307,42 @@ test.describe("Permission Analysis", () => {
           }
           return;
         }
+        // Permission set groups: Support Bundle contains Sales Admin and mutes it (muting permission set "Restricted").
+        if (/FROM PermissionSetGroup WHERE Id IN/.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: "0PG000000000001", DeveloperName: "Support_Bundle", MasterLabel: "Support Bundle", Status: "Updated"}],
+            totalSize: 1,
+            done: true});
+          return;
+        }
+        if (/FROM PermissionSetGroupComponent WHERE PermissionSetId IN/.test(query)) {
+          await fulfillSuccess(route, {records: query.includes(ids.extraSet) ? [{PermissionSetGroupId: "0PG000000000001", PermissionSetId: ids.extraSet}] : [],
+            totalSize: 1,
+            done: true});
+          return;
+        }
+        if (/FROM PermissionSetGroupComponent WHERE PermissionSetGroupId IN/.test(query)) {
+          await fulfillSuccess(route, {records: [{PermissionSetGroupId: "0PG000000000001", PermissionSetId: ids.extraSet},
+            {PermissionSetGroupId: "0PG000000000001", PermissionSetId: "0QM000000000001"}],
+          totalSize: 2,
+          done: true});
+          return;
+        }
+        if (/FROM MutingPermissionSet\b/.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: "0QM000000000001", DeveloperName: "Restricted", MasterLabel: "Restricted"}], totalSize: 1, done: true});
+          return;
+        }
+        if (/FROM PermissionSet WHERE PermissionSetGroupId IN/.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: "0PS000000000004", PermissionSetGroupId: "0PG000000000001"}], totalSize: 1, done: true});
+          return;
+        }
+        // Who can run AccountService: the Standard User profile and the Sales Admin permission set.
+        if (/FROM SetupEntityAccess WHERE SetupEntityId = '01p000000000001AAA'/.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: "0J0000000000001", ParentId: ids.profileSet, SetupEntityId: "01p000000000001AAA", SetupEntityType: "ApexClass"},
+            {Id: "0J0000000000002", ParentId: ids.extraSet, SetupEntityId: "01p000000000001AAA", SetupEntityType: "ApexClass"}],
+          totalSize: 2,
+          done: true});
+          return;
+        }
         if (/FROM PermissionSet\b/i.test(query)) {
           const records = matchingSets(query);
           await fulfillSuccess(route, {records, totalSize: records.length, done: true});
@@ -306,8 +380,26 @@ test.describe("Permission Analysis", () => {
       if (url.includes("/tooling/query")) {
         const query = new URL(url).searchParams.get("q") || "";
         queries.push(query);
+        if (/FROM ApexClass WHERE (?:Id = '01p000000000001AAA'|Name LIKE '%Account)/.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: "01p000000000001AAA", Name: "AccountService", NamespacePrefix: null, Status: "Active"}], totalSize: 1, done: true});
+          return;
+        }
         if (/FROM EntityDefinition\b/i.test(query)) {
-          await fulfillSuccess(route, {records: [{DurableId: "Account", QualifiedApiName: "Account", Label: "Account"}], totalSize: 1, done: true});
+          // A name search finds Account by "acc"; an exact lookup always does.
+          const account = !/LIKE/i.test(query) || /LIKE '%acc/i.test(query);
+          await fulfillSuccess(route, {records: account ? [{DurableId: "Account", QualifiedApiName: "Account", Label: "Account"}] : [], totalSize: 1, done: true});
+          return;
+        }
+        // The custom fields changed most recently (the field question's suggestions).
+        if (/FROM CustomField ORDER BY LastModifiedDate DESC/.test(query)) {
+          await fulfillSuccess(route, {records: [{Id: "00N000000000001AAA",
+            DeveloperName: "Region",
+            NamespacePrefix: null,
+            TableEnumOrId: "Account",
+            LastModifiedDate: new Date(Date.now() - 93_600_000).toISOString(),
+            LastModifiedBy: {Name: "Ada Admin"}}],
+          totalSize: 1,
+          done: true});
           return;
         }
         if (/FROM FieldDefinition\b/i.test(query)) {
@@ -549,6 +641,78 @@ test.describe("Permission Analysis", () => {
     await expect(page.locator(".permission-analysis__selection")).toContainText("Account");
   });
 
+  test("clicking the search box lists each question's real subjects before anything is typed; typing narrows them", async ({page, extensionId}) => {
+    const errors = await openPage(page, extensionId);
+    const box = page.getByLabel("Permission analysis search");
+    const list = () => page.locator(".pa-recs");
+    const options = () => page.getByRole("listbox").getByRole("option");
+
+    // Object: the objects that can carry object permissions, the most records first.
+    await page.getByRole("tab", {name: /Object/}).click();
+    await box.click();
+    await expect(list().locator(".pa-recs__head")).toContainText("Objects with object permissions");
+    await expect(list().locator(".pa-recs__head")).toContainText("most records first");
+    await expect(options().locator("strong")).toHaveText(["Account", "Contact", "Opportunity", "Project"]);
+    await expect(options().first()).toContainText("1,200 records");
+    await expect(options().last()).toContainText("Custom");
+    await expect(box).toHaveAttribute("aria-expanded", "true");
+    // Typing narrows the list at once; the keyboard chooses.
+    await box.fill("proj");
+    await expect(options().locator("strong")).toHaveText(["Project"]);
+    await box.press("ArrowDown");
+    await expect(options().first()).toHaveAttribute("aria-selected", "true");
+    await box.press("Enter");
+    await expect(page.locator(".permission-analysis__selection")).toContainText("Project");
+    await expect(list()).toHaveCount(0);
+    // Clicking the box again offers the whole list, not just the chosen name; Escape closes it.
+    await box.click();
+    await expect(options()).toHaveCount(4);
+    await box.press("Escape");
+    await expect(list()).toHaveCount(0);
+
+    // Field: the custom fields changed most recently, and every field of an object typed as "Account.".
+    await page.getByRole("tab", {name: /Field/}).click();
+    await box.click();
+    await expect(list().locator(".pa-recs__head")).toContainText("Custom fields changed most recently");
+    await expect(options().first()).toContainText("Account.Region__c");
+    await expect(options().first()).toContainText("changed 26 h ago by Ada Admin");
+    await box.fill("Account.");
+    await expect(list().locator(".pa-recs__head")).toContainText("Fields on Account");
+    await expect(options().locator("strong")).toHaveText(["Industry"], {timeout: 10_000});
+
+    // Apex class and flow: the org's own code changed most recently; flows as Flow Intelligence lists them.
+    await page.getByRole("tab", {name: /Apex class/}).click();
+    await box.click();
+    await expect(options().first()).toContainText("AccountService");
+    await expect(options().first()).toContainText("API 62.0");
+    await page.getByRole("tab", {name: /Flow/}).click();
+    await box.click();
+    const flow = options().first();
+    await expect(flow).toContainText("Approve Refund");
+    await expect(flow.locator(".pa-recs__badge")).toHaveText("Active");
+    await expect(flow).toContainText("Screen flow");
+    await expect(flow).toContainText("Version 2");
+    await expect(flow).toContainText("Package: Unmanaged");
+    await flow.click();
+    await expect(page.locator(".permission-analysis__selection")).toContainText("Approve Refund");
+
+    // System permission: the high-privilege ones first.
+    await page.getByRole("tab", {name: /System permission/}).click();
+    await box.click();
+    await expect(options().first().locator(".pa-recs__badge")).toHaveText("High privilege");
+
+    // User: the users who signed in most recently; one click opens User Access 360.
+    await page.getByRole("tab", {name: /^User/}).click();
+    await page.getByLabel("Search users").click();
+    const users = page.getByRole("listbox", {name: "Signed in most recently"}).getByRole("option");
+    await expect(users).toHaveCount(1);
+    await expect(users.first()).toContainText("John Admin");
+    await expect(users.first()).toContainText(/signed in 2 h ago/);
+    await users.first().click();
+    await expect(page.locator(".ua360__header").getByRole("heading", {name: "John Admin", exact: true})).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   test("the access profile says how many permissions of each area are granted, by whom, and what triggers the level (QA TC_PERM_07)", async ({page, extensionId}) => {
     await openPage(page, extensionId);
     await openUser(page);
@@ -651,6 +815,59 @@ test.describe("Permission Analysis", () => {
     await searchAndChoose(page, "Account", "Account");
     await expect(page.getByText("Partial analysis.", {exact: false})).toBeVisible();
     await expect(page.getByText("missing evidence is not treated as denied", {exact: false})).toBeVisible();
+  });
+
+  test("Who has access: every path to an object by level, the group that mutes it, active users only, and CSV", async ({page, extensionId}) => {
+    await openPage(page, extensionId);
+    await page.getByRole("tab", {name: /Object/}).click();
+    await searchAndChoose(page, "Account", "Account");
+    const card = page.getByRole("region", {name: "Who has access"});
+    await expect(card.getByRole("heading", {name: "Who has access"})).toBeVisible();
+    // Edit first: who can change it.
+    await expect(card.getByRole("radio", {name: "Edit"})).toHaveAttribute("aria-checked", "true");
+    await expect(card.locator(".pa-paths__total")).toContainText("1 active user has Edit");
+    const paths = card.locator(".pa-path");
+    await expect(paths).toHaveCount(2);
+    await expect(paths.nth(0)).toContainText("Permission set");
+    await expect(paths.nth(0)).toContainText("Sales Admin");
+    await expect(paths.nth(0)).toContainText("Grants: Read, Create, Edit, View All");
+    await expect(paths.nth(0)).toContainText("Also in group: Support Bundle");
+    // The group contains Sales Admin, but its muting permission set removes Edit: not a grant.
+    await expect(paths.nth(1)).toContainText("Not passed on");
+    await expect(card).toContainText("Every path that gives Edit on Account");
+    await expect(paths.nth(1)).toContainText("Muted by Restricted: the group removes it from its users.");
+    await expect(card.locator(".pa-paths__kind--notPassed")).toContainText("1");
+    // Read: the profile is a path too.
+    await card.getByRole("radio", {name: "Read"}).click();
+    await expect(card.locator(".pa-path--profile")).toContainText("Standard User");
+    // The users behind a path, on demand.
+    await card.locator(".pa-path", {hasText: "Sales Admin"}).first().getByRole("button", {name: "Show users"}).click();
+    await expect(card.getByRole("table", {name: "Users through Sales Admin"})).toContainText("John Admin");
+    // CSV: one row per user per path.
+    const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", {name: "Export CSV"}).click()]);
+    expect(download.suggestedFilename()).toBe("who-has-access_Account_read.csv");
+    const csv = await readFile(await download.path(), "utf8");
+    expect(csv).toContain("Account,Read,John Admin,john@example.test,Yes,Permission set,Sales Admin,Yes,");
+    expect(csv).not.toContain(mockToken);
+    // The per-user matrix is still there below.
+    await expect(page.getByRole("heading", {name: "Users with object permission evidence"})).toBeVisible();
+  });
+
+  test("Who can run an Apex class: a deep link opens it, with each path and the group that does not pass it on", async ({page, extensionId}) => {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`chrome-extension://${extensionId}/permission-analysis.html?host=${mockHost}&mode=apexClass&subject=01p000000000001AAA`);
+    await expect(page.getByRole("tab", {name: /Apex class/})).toHaveAttribute("aria-selected", "true");
+    const card = page.getByRole("region", {name: "Who has access"});
+    await expect(card).toContainText("Every path that gives access to AccountService");
+    await expect(card.locator(".pa-path--profile")).toContainText("Standard User");
+    await expect(card.locator(".pa-path--permissionSet")).toContainText("Sales Admin");
+    await expect(card.locator(".pa-path--notPassed")).toContainText("Support Bundle");
+    await expect(card).toContainText("Apex class access matters when the class is called from a Visualforce page");
+    // The per-user matrix belongs to objects and fields; it is not shown here.
+    await expect(page.getByRole("heading", {name: /Users with/})).toHaveCount(0);
+    expect(queries.some(query => /FROM SetupEntityAccess WHERE SetupEntityId = '01p000000000001AAA'/.test(query))).toBe(true);
+    expect(errors).toEqual([]);
   });
 
   test("renders Salesforce-supplied names as inert text", async ({page, extensionId}) => {

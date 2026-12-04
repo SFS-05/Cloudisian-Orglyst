@@ -13,6 +13,7 @@ import {
   explainAccess, compareUsers, buildUserAccessReport, userAccessCsv
 } from "./shared/index.js";
 import {copyToClipboard} from "./utils.js";
+import {RecommendList, RECOMMEND_LIMIT} from "./components/RecommendList.js";
 
 const h = React.createElement;
 
@@ -320,12 +321,18 @@ export class UserAccess360 extends React.Component {
     this.compareTimer = null;
     this.searchController = null;
     this.userController = null;
+    this.recentController = null;
+    this.searchRow = null;
     this.mounted = false;
   }
 
   initialState() {
     return {
       term: "",
+      // The list the empty search box opens: the users who signed in most recently, from Salesforce.
+      recent: null,
+      recentOpen: false,
+      recentActive: -1,
       status: "all",
       results: [],
       hasMore: false,
@@ -414,6 +421,9 @@ export class UserAccess360 extends React.Component {
       this.openUser(initialUserId, false, options);
     } else if (initialSearch && initialSearch.trim()) {
       this.set({term: initialSearch.trim().slice(0, 80)}, () => this.search(0));
+    } else {
+      // Read them now, so they are there the moment the search box is clicked.
+      this.loadRecent();
     }
   }
 
@@ -423,7 +433,64 @@ export class UserAccess360 extends React.Component {
     clearTimeout(this.compareTimer);
     this.searchController?.abort();
     this.userController?.abort();
+    this.recentController?.abort();
   }
+
+  // --- the users the empty search box offers -----------------------------------------
+
+  loadRecent = async (forceRefresh = false) => {
+    const {browse} = this.props;
+    if (!browse || (!forceRefresh && (this.state.recent?.loading || this.state.recent?.data))) return;
+    this.recentController?.abort();
+    this.recentController = new AbortController();
+    const signal = this.recentController.signal;
+    this.set({recent: {loading: true, data: null, error: null}});
+    try {
+      const data = await browse.browse("user", {signal, forceRefresh});
+      if (!signal.aborted) this.set({recent: {loading: false, data, error: null}});
+    } catch (error) {
+      if (!signal.aborted && error?.category !== "cancelled") this.set({recent: {loading: false, data: null, error}});
+    }
+  };
+
+  /** Open while the box is empty; typing hands over to the full search below. */
+  openRecent = () => {
+    if (!this.props.browse || this.state.term.trim()) return;
+    if (!this.state.recentOpen) this.set({recentOpen: true, recentActive: -1});
+    this.loadRecent();
+  };
+
+  onSearchBlur = event => {
+    if (!this.searchRow?.contains(event.relatedTarget)) this.set({recentOpen: false, recentActive: -1});
+  };
+
+  chooseRecent = user => {
+    this.set({recentOpen: false, recentActive: -1});
+    this.openUser(user.id);
+  };
+
+  onSearchKey = event => {
+    const {recentOpen, recentActive, recent} = this.state;
+    const items = recent?.data?.items || [];
+    const step = event.key === "ArrowDown" ? 1 : (event.key === "ArrowUp" ? -1 : 0);
+    if (step && !this.state.term.trim()) {
+      event.preventDefault();
+      if (!recentOpen) {
+        this.openRecent();
+        return;
+      }
+      const count = Math.min(items.length, RECOMMEND_LIMIT);
+      if (count) this.set({recentActive: (recentActive + step + count) % count});
+    } else if (event.key === "Enter") {
+      if (recentOpen && recentActive >= 0 && items[recentActive]) {
+        event.preventDefault();
+        this.chooseRecent(items[recentActive]);
+      } else this.search(0);
+    } else if (event.key === "Escape" && recentOpen) {
+      event.preventDefault();
+      this.set({recentOpen: false, recentActive: -1});
+    }
+  };
 
   set(update, callback) {
     if (this.mounted) this.setState(update, callback);
@@ -433,7 +500,8 @@ export class UserAccess360 extends React.Component {
 
   onTermChange = event => {
     const term = event.target.value;
-    this.set({term});
+    // Typing hands over to the full search; clearing the box brings the recent users back.
+    this.set({term, recentOpen: !term.trim() && Boolean(this.props.browse), recentActive: -1});
     clearTimeout(this.searchTimer);
     this.searchTimer = setTimeout(() => this.search(0), 350);
   };
@@ -802,13 +870,34 @@ export class UserAccess360 extends React.Component {
         h("div", null, h("h2", null, "Find a Salesforce user"),
           h("p", {className: "permission-analysis__muted"},
             "Search by name, username, email, alias, federation ID, profile, role, license, or paste a User Id (005…)."))),
-      h("div", {className: "ua360__search-row"},
-        h("input", {type: "search",
-          value: term,
-          placeholder: "e.g. faizan, john@company.com, 005…",
-          "aria-label": "Search users",
-          onChange: this.onTermChange,
-          onKeyDown: event => event.key === "Enter" && this.search(0)}),
+      h("div", {className: "ua360__search-row", ref: element => { this.searchRow = element; }},
+        h("div", {className: "ua360__search-box"},
+          h("input", {type: "search",
+            value: term,
+            placeholder: "e.g. faizan, john@company.com, 005…",
+            autoComplete: "off",
+            role: "combobox",
+            "aria-label": "Search users",
+            "aria-autocomplete": "list",
+            "aria-expanded": this.state.recentOpen ? "true" : "false",
+            "aria-controls": "ua360-recent",
+            "aria-activedescendant": this.state.recentOpen && this.state.recentActive >= 0 ? `ua360-recent-${this.state.recentActive}` : undefined,
+            onFocus: this.openRecent,
+            onClick: this.openRecent,
+            onBlur: this.onSearchBlur,
+            onChange: this.onTermChange,
+            onKeyDown: this.onSearchKey}),
+          this.state.recentOpen ? h(RecommendList, {id: "ua360-recent",
+            title: this.state.recent?.data?.title || "Signed in most recently",
+            order: this.state.recent?.data?.order || "active users, latest sign-in first",
+            items: this.state.recent?.data?.items || [],
+            loading: Boolean(this.state.recent?.loading),
+            error: this.state.recent?.error || null,
+            active: this.state.recentActive,
+            hint: "Type a name, username, email or Id to search every user.",
+            empty: "No active user has signed in yet, or Salesforce does not show their sign-ins to you.",
+            onChoose: this.chooseRecent,
+            onActive: index => this.set({recentActive: index})}) : null),
         h(Filters, {label: "Status",
           value: status,
           options: [["all", "All"], ["active", "Active"], ["inactive", "Inactive"]],

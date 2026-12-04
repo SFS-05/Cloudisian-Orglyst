@@ -22,6 +22,7 @@ export async function servicesFor(sfHost, sfConn, apiVersion) {
     const capabilities = new engines.SalesforceCapabilityLayer({sfConn, apiVersion, cacheStore, sfConnDefaults: {forbiddenBanner: false}});
     const userAccess = new engines.UserAccessService({capabilities, orgId: sfHost, cacheStore});
     const page = new engines.PageContextService({capabilities, userAccess, orgId: sfHost});
+    const objectAnalysis = new engines.ObjectAnalysisService({capabilities, pageService: page});
     servicesByHost.set(sfHost, {engines,
       capabilities,
       userAccess,
@@ -30,7 +31,9 @@ export async function servicesFor(sfHost, sfConn, apiVersion) {
       // Record edits carry the same optional headers as "Show all data" edits (Options > Rest Header).
       preview: new engines.RecordPreviewService({capabilities, host: sfHost, updateHeaders: updateHeaders()}),
       record360: new engines.Record360Service({capabilities, host: sfHost}),
-      objectAnalysis: new engines.ObjectAnalysisService({capabilities, pageService: page}),
+      objectAnalysis,
+      // Impact Explorer: objects reuse Object & impact; flows reuse User Access 360.
+      impact: new engines.ImpactExplorerService({capabilities, objectAnalysis, userAccess, host: sfHost}),
       monitor: null,
       risks: null,
       cacheStore,
