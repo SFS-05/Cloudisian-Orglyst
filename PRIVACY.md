@@ -48,4 +48,4 @@ Orglyst is built on Salesforce Inspector Reloaded (MIT license). Orglyst is not 
 
 ## Contact
 
-Questions about this policy: **[add Cloudisian's support email before publishing]**
+Questions about this policy: **info@cloudisian.net**
